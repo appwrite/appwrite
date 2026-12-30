@@ -404,11 +404,11 @@ class Exception extends \Exception
     public const string VIDEO_NOT_VALID = 'video_not_valid';
     public const string VIDEO_PROFILE_NOT_FOUND = 'video_profile_not_found';
     public const string VIDEO_PROFILE_ALREADY_EXISTS = 'video_profile_already_exists';
-    public const string VIDEO_PROVIDER_NOT_FOUND = 'video_provider_not_found';
-    public const string VIDEO_PROVIDER_ALREADY_EXISTS = 'video_provider_already_exists';
-    public const string VIDEO_PROVIDER_INCORRECT_TYPE = 'video_provider_incorrect_type';
-    public const string VIDEO_PROVIDER_MISSING_CREDENTIALS = 'video_provider_missing_credentials';
-    public const string VIDEO_PROVIDER_CONFLICT = 'video_provider_conflict';
+    public const string VIDEO_DRM_PROVIDER_NOT_FOUND = 'video_drm_provider_not_found';
+    public const string VIDEO_DRM_PROVIDER_ALREADY_EXISTS = 'video_drm_provider_already_exists';
+    public const string VIDEO_DRM_PROVIDER_INCORRECT_TYPE = 'video_drm_provider_incorrect_type';
+    public const string VIDEO_DRM_PROVIDER_MISSING_CREDENTIALS = 'video_drm_provider_missing_credentials';
+    public const string VIDEO_DRM_PROVIDER_CONFLICT = 'video_drm_provider_conflict';
     public const string VIDEO_CODEC_DISABLED = 'video_codec_disabled';
     public const string VIDEO_CODEC_OUTPUT_UNSUPPORTED = 'video_codec_output_unsupported';
     public const string VIDEO_RENDITION_NOT_FOUND = 'video_rendition_not_found';

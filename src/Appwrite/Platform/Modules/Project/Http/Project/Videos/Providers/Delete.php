@@ -22,7 +22,7 @@ class Delete extends Action
 
     public static function getName()
     {
-        return 'deleteVideoProvider';
+        return 'deleteVideoDrmProvider';
     }
 
     public function __construct()
@@ -30,16 +30,16 @@ class Delete extends Action
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_DELETE)
             ->setHttpPath('/v1/project/videos/providers/:providerId')
-            ->desc('Delete video provider')
+            ->desc('Delete video DRM provider')
             ->groups(['api', 'project'])
             ->label('scope', 'project.videos.drm.providers.write')
             ->label('event', 'projects.[projectId].providers.[providerId].delete')
-            ->label('audits.event', 'project.video-provider.delete')
-            ->label('audits.resource', 'project.video-provider/{request.providerId}')
+            ->label('audits.event', 'project.video-drm-provider.delete')
+            ->label('audits.resource', 'project.video-drm-provider/{request.providerId}')
             ->label('sdk', new Method(
                 namespace: 'project',
                 group: 'providers',
-                name: 'deleteVideoProvider',
+                name: 'deleteVideoDrmProvider',
                 description: <<<EOT
                 Disconnect a video DRM provider and destroy its credentials. Protected videos stay encrypted: their keys are kept, so connecting a provider again licenses them again.
                 EOT,
@@ -52,7 +52,7 @@ class Delete extends Action
                 ],
                 contentType: ContentType::NONE,
             ))
-            ->param('providerId', '', new UID(), 'Video provider unique ID.')
+            ->param('providerId', '', new UID(), 'Video DRM provider unique ID.')
             ->inject('response')
             ->inject('dbForProject')
             ->inject('project')
@@ -72,19 +72,19 @@ class Delete extends Action
         $provider = $authorization->skip(fn () => $dbForProject->getDocument('videosDrmProviders', $providerId));
 
         if ($provider->isEmpty()) {
-            throw new Exception(Exception::VIDEO_PROVIDER_NOT_FOUND);
+            throw new Exception(Exception::VIDEO_DRM_PROVIDER_NOT_FOUND);
         }
 
         $deleted = $authorization->skip(fn () => $dbForProject->deleteDocument('videosDrmProviders', $provider->getId()));
 
         if (!$deleted) {
-            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove video provider from DB');
+            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove video DRM provider from DB');
         }
 
         $queueForEvents
             ->setParam('projectId', $project->getId())
             ->setParam('providerId', $provider->getId())
-            ->setPayload($response->output($provider, Response::MODEL_VIDEO_PROVIDER));
+            ->setPayload($response->output($provider, Response::MODEL_VIDEO_DRM_PROVIDER));
 
         $response->noContent();
     }

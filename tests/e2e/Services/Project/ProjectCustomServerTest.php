@@ -3975,9 +3975,9 @@ final class ProjectCustomServerTest extends Scope
      * Providers hold what licenses a project's videos, so they have scopes of
      * their own: reading and writing videos gives neither.
      */
-    public function testVideoProvidersKeyWithoutScopes(): void
+    public function testVideoDrmProvidersKeyWithoutScopes(): void
     {
-        $this->clearVideoProviders();
+        $this->clearVideoDrmProviders();
         // getNewKey() works on the cached project, so it has to exist first.
         $projectId = $this->getProject()['$id'];
         $headers = [
@@ -4021,6 +4021,6 @@ final class ProjectCustomServerTest extends Scope
 
         $deleted = $this->client->call(Client::METHOD_DELETE, '/project/videos/providers/' . $written['body']['$id'], $reader);
         $this->assertSame(401, $deleted['headers']['status-code']);
-        $this->assertSame(1, $this->countVideoProviders());
+        $this->assertSame(1, $this->countVideoDrmProviders());
     }
 }

@@ -3301,7 +3301,7 @@
             "name",
             "bundleIdentifier"
         ],
-        "project.createAxinomVideoProvider": [
+        "project.createAxinomVideoDrmProvider": [
             "providerId",
             "name",
             "communicationKeyId",
@@ -3313,7 +3313,7 @@
             "duration",
             "enabled"
         ],
-        "project.createClearKeyVideoProvider": [
+        "project.createClearKeyVideoDrmProvider": [
             "providerId",
             "name",
             "enabled"
@@ -3382,11 +3382,11 @@
         "project.deleteVariable": [
             "variableId"
         ],
+        "project.deleteVideoDrmProvider": [
+            "providerId"
+        ],
         "project.deleteVideoProfile": [
             "profileId"
-        ],
-        "project.deleteVideoProvider": [
-            "providerId"
         ],
         "project.get": [],
         "project.getEmailTemplate": [
@@ -3412,11 +3412,11 @@
         "project.getVariable": [
             "variableId"
         ],
+        "project.getVideoDrmProvider": [
+            "providerId"
+        ],
         "project.getVideoProfile": [
             "profileId"
-        ],
-        "project.getVideoProvider": [
-            "providerId"
         ],
         "project.listEmailTemplates": [
             "queries",
@@ -3446,11 +3446,11 @@
             "queries",
             "total"
         ],
-        "project.listVideoProfiles": [
+        "project.listVideoDrmProviders": [
             "queries",
             "total"
         ],
-        "project.listVideoProviders": [
+        "project.listVideoProfiles": [
             "queries",
             "total"
         ],
@@ -3469,7 +3469,7 @@
             "methodId",
             "enabled"
         ],
-        "project.updateAxinomVideoProvider": [
+        "project.updateAxinomVideoDrmProvider": [
             "providerId",
             "name",
             "communicationKeyId",
@@ -3481,7 +3481,7 @@
             "duration",
             "enabled"
         ],
-        "project.updateClearKeyVideoProvider": [
+        "project.updateClearKeyVideoDrmProvider": [
             "providerId",
             "name",
             "enabled"
@@ -7951,7 +7951,7 @@
             "name",
             "bundleIdentifier"
         ],
-        "project.createAxinomVideoProvider": [
+        "project.createAxinomVideoDrmProvider": [
             "providerId",
             "name",
             "communicationKeyId",
@@ -7963,7 +7963,7 @@
             "duration",
             "enabled"
         ],
-        "project.createClearKeyVideoProvider": [
+        "project.createClearKeyVideoDrmProvider": [
             "providerId",
             "name",
             "enabled"
@@ -8025,11 +8025,11 @@
         "project.deleteVariable": [
             "variableId"
         ],
+        "project.deleteVideoDrmProvider": [
+            "providerId"
+        ],
         "project.deleteVideoProfile": [
             "profileId"
-        ],
-        "project.deleteVideoProvider": [
-            "providerId"
         ],
         "project.get": [],
         "project.getEmailTemplate": [
@@ -8055,11 +8055,11 @@
         "project.getVariable": [
             "variableId"
         ],
+        "project.getVideoDrmProvider": [
+            "providerId"
+        ],
         "project.getVideoProfile": [
             "profileId"
-        ],
-        "project.getVideoProvider": [
-            "providerId"
         ],
         "project.listEmailTemplates": [
             "queries",
@@ -8089,11 +8089,11 @@
             "queries",
             "total"
         ],
-        "project.listVideoProfiles": [
+        "project.listVideoDrmProviders": [
             "queries",
             "total"
         ],
-        "project.listVideoProviders": [
+        "project.listVideoProfiles": [
             "queries",
             "total"
         ],
@@ -8112,7 +8112,7 @@
             "methodId",
             "enabled"
         ],
-        "project.updateAxinomVideoProvider": [
+        "project.updateAxinomVideoDrmProvider": [
             "providerId",
             "name",
             "communicationKeyId",
@@ -8124,7 +8124,7 @@
             "duration",
             "enabled"
         ],
-        "project.updateClearKeyVideoProvider": [
+        "project.updateClearKeyVideoDrmProvider": [
             "providerId",
             "name",
             "enabled"

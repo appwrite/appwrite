@@ -43,9 +43,9 @@ abstract class Base extends Action
         Authorization $authorization,
         Event $queueForEvents,
         PublicURL $publicURL,
-        Provider $videoProvider,
+        Provider $videoDrmProvider,
     ): void {
-        $this->assertAllowed($type, $videoProvider);
+        $this->assertAllowed($type, $videoDrmProvider);
         $this->assertEndpoints($options, $publicURL);
 
         // One account per type. Asked before the enable rules, which would
@@ -55,7 +55,7 @@ abstract class Base extends Action
         ]));
 
         if (!$existing->isEmpty()) {
-            throw new Exception(Exception::VIDEO_PROVIDER_ALREADY_EXISTS);
+            throw new Exception(Exception::VIDEO_DRM_PROVIDER_ALREADY_EXISTS);
         }
 
         $providerId = $providerId === 'unique()' ? Id::unique() : $providerId;
@@ -70,12 +70,12 @@ abstract class Base extends Action
             'search' => \implode(' ', [$providerId, $name, $type]),
         ]);
 
-        $this->assertSavable($document, $dbForProject, $authorization, $videoProvider);
+        $this->assertSavable($document, $dbForProject, $authorization, $videoDrmProvider);
 
         try {
             $provider = $authorization->skip(fn () => $dbForProject->createDocument('videosDrmProviders', $document));
         } catch (DuplicateException) {
-            throw new Exception(Exception::VIDEO_PROVIDER_ALREADY_EXISTS);
+            throw new Exception(Exception::VIDEO_DRM_PROVIDER_ALREADY_EXISTS);
         }
 
         $queueForEvents
@@ -84,7 +84,7 @@ abstract class Base extends Action
 
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)
-            ->dynamic($provider, Response::MODEL_VIDEO_PROVIDER);
+            ->dynamic($provider, Response::MODEL_VIDEO_DRM_PROVIDER);
     }
 
     /**
@@ -106,25 +106,25 @@ abstract class Base extends Action
         Authorization $authorization,
         Event $queueForEvents,
         PublicURL $publicURL,
-        Provider $videoProvider,
+        Provider $videoDrmProvider,
     ): void {
         $this->assertEndpoints($options, $publicURL);
 
         // The provider's row is the lock, held from the read to the write, so
         // two changes to one provider never overwrite each other: each merges
         // into what the other stored.
-        $provider = $dbForProject->withTransaction(function () use ($type, $providerId, $name, $enabled, $credentials, $options, $dbForProject, $authorization, $videoProvider): Document {
+        $provider = $dbForProject->withTransaction(function () use ($type, $providerId, $name, $enabled, $credentials, $options, $dbForProject, $authorization, $videoDrmProvider): Document {
             $provider = $authorization->skip(fn () => $dbForProject->getDocument('videosDrmProviders', $providerId, forUpdate: true));
 
             if ($provider->isEmpty()) {
-                throw new Exception(Exception::VIDEO_PROVIDER_NOT_FOUND);
+                throw new Exception(Exception::VIDEO_DRM_PROVIDER_NOT_FOUND);
             }
 
             if ($provider->getAttribute('provider') !== $type) {
-                throw new Exception(Exception::VIDEO_PROVIDER_INCORRECT_TYPE);
+                throw new Exception(Exception::VIDEO_DRM_PROVIDER_INCORRECT_TYPE);
             }
 
-            $this->assertAllowed($type, $videoProvider);
+            $this->assertAllowed($type, $videoDrmProvider);
 
             $stored = (array) $provider->getAttribute('credentials', []);
             $settings = (array) $provider->getAttribute('options', []);
@@ -160,7 +160,7 @@ abstract class Base extends Action
                 $updates['enabled'] = $enabled;
             }
 
-            $this->assertSavable(new Document(\array_merge($provider->getArrayCopy(), $updates)), $dbForProject, $authorization, $videoProvider);
+            $this->assertSavable(new Document(\array_merge($provider->getArrayCopy(), $updates)), $dbForProject, $authorization, $videoDrmProvider);
 
             return $authorization->skip(fn () => $dbForProject->updateDocument('videosDrmProviders', $provider->getId(), new Document($updates)));
         });
@@ -169,13 +169,13 @@ abstract class Base extends Action
             ->setParam('projectId', $project->getId())
             ->setParam('providerId', $provider->getId());
 
-        $response->dynamic($provider, Response::MODEL_VIDEO_PROVIDER);
+        $response->dynamic($provider, Response::MODEL_VIDEO_DRM_PROVIDER);
     }
 
-    private function assertAllowed(string $type, Provider $videoProvider): void
+    private function assertAllowed(string $type, Provider $videoDrmProvider): void
     {
-        if (!$videoProvider->allowed($type)) {
-            throw new Exception(Exception::GENERAL_NOT_IMPLEMENTED, 'The ' . $type . ' video provider is only available in development mode.');
+        if (!$videoDrmProvider->allowed($type)) {
+            throw new Exception(Exception::GENERAL_NOT_IMPLEMENTED, 'The ' . $type . ' video DRM provider is only available in development mode.');
         }
     }
 
@@ -208,9 +208,9 @@ abstract class Base extends Action
      * can be used with, and an enabled provider has everything its type needs
      * and fits beside the providers already enabled.
      */
-    private function assertSavable(Document $document, Database $dbForProject, Authorization $authorization, Provider $videoProvider): void
+    private function assertSavable(Document $document, Database $dbForProject, Authorization $authorization, Provider $videoDrmProvider): void
     {
-        $invalid = $videoProvider->invalid($document);
+        $invalid = $videoDrmProvider->invalid($document);
 
         if ($invalid !== null) {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, $invalid);
@@ -220,10 +220,10 @@ abstract class Base extends Action
             return;
         }
 
-        $missing = $videoProvider->missing($document);
+        $missing = $videoDrmProvider->missing($document);
 
         if ($missing !== []) {
-            throw new Exception(Exception::VIDEO_PROVIDER_MISSING_CREDENTIALS, 'The video provider cannot be enabled without: ' . \implode(', ', $missing) . '.');
+            throw new Exception(Exception::VIDEO_DRM_PROVIDER_MISSING_CREDENTIALS, 'The video DRM provider cannot be enabled without: ' . \implode(', ', $missing) . '.');
         }
 
         $enabled = $authorization->skip(fn () => $dbForProject->find('videosDrmProviders', [
@@ -231,10 +231,10 @@ abstract class Base extends Action
             Query::limit(APP_LIMIT_SUBQUERY),
         ]));
 
-        $conflict = $videoProvider->conflict($document, $enabled);
+        $conflict = $videoDrmProvider->conflict($document, $enabled);
 
         if ($conflict !== null) {
-            throw new Exception(Exception::VIDEO_PROVIDER_CONFLICT, $conflict);
+            throw new Exception(Exception::VIDEO_DRM_PROVIDER_CONFLICT, $conflict);
         }
     }
 

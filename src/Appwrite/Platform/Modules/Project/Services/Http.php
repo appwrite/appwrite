@@ -258,13 +258,13 @@ class Http extends Service
         $this->addAction('deleteVideoProfile', DeleteProfile::class);
 
         // Video DRM providers
-        $this->addAction('createAxinomVideoProvider', CreateAxinomProvider::class);
-        $this->addAction('updateAxinomVideoProvider', UpdateAxinomProvider::class);
-        $this->addAction('createClearKeyVideoProvider', CreateClearKeyProvider::class);
-        $this->addAction('updateClearKeyVideoProvider', UpdateClearKeyProvider::class);
-        $this->addAction('listVideoProviders', ListProviders::class);
-        $this->addAction('getVideoProvider', GetProvider::class);
-        $this->addAction('deleteVideoProvider', DeleteProvider::class);
+        $this->addAction('createAxinomVideoDrmProvider', CreateAxinomProvider::class);
+        $this->addAction('updateAxinomVideoDrmProvider', UpdateAxinomProvider::class);
+        $this->addAction('createClearKeyVideoDrmProvider', CreateClearKeyProvider::class);
+        $this->addAction('updateClearKeyVideoDrmProvider', UpdateClearKeyProvider::class);
+        $this->addAction('listVideoDrmProviders', ListProviders::class);
+        $this->addAction('getVideoDrmProvider', GetProvider::class);
+        $this->addAction('deleteVideoDrmProvider', DeleteProvider::class);
 
         // Auth Methods
         $this->addAction('updateProjectAuthMethod', UpdateAuthMethod::class);

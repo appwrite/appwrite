@@ -27,7 +27,7 @@ class Update extends Base
 
     public static function getName()
     {
-        return 'updateAxinomVideoProvider';
+        return 'updateAxinomVideoDrmProvider';
     }
 
     public function __construct()
@@ -35,29 +35,29 @@ class Update extends Base
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_PATCH)
             ->setHttpPath('/v1/project/videos/providers/axinom/:providerId')
-            ->desc('Update Axinom video provider')
+            ->desc('Update Axinom video DRM provider')
             ->groups(['api', 'project'])
             ->label('scope', 'project.videos.drm.providers.write')
             ->label('event', 'projects.[projectId].providers.[providerId].update')
-            ->label('audits.event', 'project.video-provider.update')
-            ->label('audits.resource', 'project.video-provider/{request.providerId}')
+            ->label('audits.event', 'project.video-drm-provider.update')
+            ->label('audits.resource', 'project.video-drm-provider/{request.providerId}')
             ->label('sdk', new Method(
                 namespace: 'project',
                 group: 'providers',
-                name: 'updateAxinomVideoProvider',
+                name: 'updateAxinomVideoDrmProvider',
                 description: <<<EOT
-                Update an Axinom video provider. Leave out what should stay as it is. Changing an endpoint requires the communication key again, since it is only used for the licence services it was given for.
+                Update an Axinom video DRM provider. Leave out what should stay as it is. Changing an endpoint requires the communication key again, since it is only used for the licence services it was given for.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
                     new SDKResponse(
                         code: Response::STATUS_CODE_OK,
-                        model: Response::MODEL_VIDEO_PROVIDER,
+                        model: Response::MODEL_VIDEO_DRM_PROVIDER,
                     )
                 ],
             ))
-            ->param('providerId', '', new UID(), 'Video provider unique ID.')
-            ->param('name', null, new Nullable(new Text(128)), 'Video provider name. Max length: 128 chars.', true)
+            ->param('providerId', '', new UID(), 'Video DRM provider unique ID.')
+            ->param('name', null, new Nullable(new Text(128)), 'Video DRM provider name. Max length: 128 chars.', true)
             ->param('communicationKeyId', null, new Nullable(new Text(36, 0)), 'ID of the tenant\'s communication key, a GUID. Pass an empty string to clear it.', true)
             ->param('communicationKey', null, new Nullable(new Text(44, 0)), 'The tenant\'s communication key, 32 bytes in base64. Pass an empty string to clear it. Stored encrypted and never returned.', true)
             ->param('widevineEndpoint', null, new Nullable(new Text(2048, 0)), 'URL of the tenant\'s Widevine licence service. Pass an empty string to license no Widevine device.', true)
@@ -72,7 +72,7 @@ class Update extends Base
             ->inject('authorization')
             ->inject('queueForEvents')
             ->inject('publicURL')
-            ->inject('videoProvider')
+            ->inject('videoDrmProvider')
             ->callback($this->action(...));
     }
 
@@ -93,7 +93,7 @@ class Update extends Base
         Authorization $authorization,
         Event $queueForEvents,
         PublicURL $publicURL,
-        Provider $videoProvider
+        Provider $videoDrmProvider
     ): void {
         $this->update(
             Provider::AXINOM,
@@ -115,7 +115,7 @@ class Update extends Base
             $authorization,
             $queueForEvents,
             $publicURL,
-            $videoProvider,
+            $videoDrmProvider,
         );
     }
 }

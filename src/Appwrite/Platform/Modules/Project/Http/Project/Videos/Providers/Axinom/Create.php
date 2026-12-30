@@ -26,7 +26,7 @@ class Create extends Base
 
     public static function getName()
     {
-        return 'createAxinomVideoProvider';
+        return 'createAxinomVideoDrmProvider';
     }
 
     public function __construct()
@@ -34,16 +34,16 @@ class Create extends Base
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST)
             ->setHttpPath('/v1/project/videos/providers/axinom')
-            ->desc('Create Axinom video provider')
+            ->desc('Create Axinom video DRM provider')
             ->groups(['api', 'project'])
             ->label('scope', 'project.videos.drm.providers.write')
             ->label('event', 'projects.[projectId].providers.[providerId].create')
-            ->label('audits.event', 'project.video-provider.create')
-            ->label('audits.resource', 'project.video-provider/{response.$id}')
+            ->label('audits.event', 'project.video-drm-provider.create')
+            ->label('audits.resource', 'project.video-drm-provider/{response.$id}')
             ->label('sdk', new Method(
                 namespace: 'project',
                 group: 'providers',
-                name: 'createAxinomVideoProvider',
+                name: 'createAxinomVideoDrmProvider',
                 description: <<<EOT
                 Connect an Axinom DRM tenant, which licenses protected videos for Widevine, PlayReady and FairPlay. Appwrite passes each device's licence request to the tenant's licence service of that system, together with the video's key, encrypted and signed with the tenant's communication key. The provider licenses the systems it has an endpoint for, and FairPlay only with its certificate. The communication key is stored encrypted and never returned.
                 EOT,
@@ -51,12 +51,12 @@ class Create extends Base
                 responses: [
                     new SDKResponse(
                         code: Response::STATUS_CODE_CREATED,
-                        model: Response::MODEL_VIDEO_PROVIDER,
+                        model: Response::MODEL_VIDEO_DRM_PROVIDER,
                     )
                 ],
             ))
-            ->param('providerId', '', new CustomId(), 'Video provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars.')
-            ->param('name', '', new Text(128), 'Video provider name. Max length: 128 chars.')
+            ->param('providerId', '', new CustomId(), 'Video DRM provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars.')
+            ->param('name', '', new Text(128), 'Video DRM provider name. Max length: 128 chars.')
             ->param('communicationKeyId', '', new Text(36, 36), 'ID of the tenant\'s communication key, a GUID.')
             ->param('communicationKey', '', new Text(44, 44), 'The tenant\'s communication key, 32 bytes in base64. Stored encrypted and never returned.')
             ->param('widevineEndpoint', '', new Text(2048, 0), 'URL of the tenant\'s Widevine licence service, as `https://[tenant].drm-widevine-licensing.axprod.net/AcquireLicense`. Leave empty to license no Widevine device.', true)
@@ -71,7 +71,7 @@ class Create extends Base
             ->inject('authorization')
             ->inject('queueForEvents')
             ->inject('publicURL')
-            ->inject('videoProvider')
+            ->inject('videoDrmProvider')
             ->callback($this->action(...));
     }
 
@@ -92,7 +92,7 @@ class Create extends Base
         Authorization $authorization,
         Event $queueForEvents,
         PublicURL $publicURL,
-        Provider $videoProvider
+        Provider $videoDrmProvider
     ): void {
         $this->create(
             Provider::AXINOM,
@@ -114,7 +114,7 @@ class Create extends Base
             $authorization,
             $queueForEvents,
             $publicURL,
-            $videoProvider,
+            $videoDrmProvider,
         );
     }
 }

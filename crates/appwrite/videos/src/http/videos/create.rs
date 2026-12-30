@@ -6,7 +6,7 @@ params! { Params {
     file_id: param!("fileId", Uid, "Source file unique ID."),
     name: param!("name", Text(2048, ""), "Video name. Defaults to the source file name. Max length: 2048 chars."),
     permissions: param!("permissions", VideoPermissions, "An array of permission strings. By default, only the current user is granted all permissions. [Learn more about permissions](https://appwrite.io/docs/permissions)."),
-    protection: param!("protection", ProtectionChoice, "How the video is protected. `drm` encrypts its renditions, which then play only with a licence from one of the project's video providers. Only API keys and console users can protect a video."),
+    protection: param!("protection", ProtectionChoice, "How the video is protected. `drm` encrypts its renditions, which then play only with a licence from one of the project's video DRM providers. Only API keys and console users can protect a video."),
 } }
 
 pub const ROUTE: Route = route!(

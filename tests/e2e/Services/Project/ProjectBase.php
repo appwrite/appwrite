@@ -6977,7 +6977,7 @@ trait ProjectBase
         return \trim((string) \file_get_contents(__DIR__ . '/../../../resources/drm/private-key.txt'));
     }
 
-    private function clearVideoProviders(): void
+    private function clearVideoDrmProviders(): void
     {
         $list = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $this->buildHeaders());
         $this->assertSame(200, $list['headers']['status-code']);
@@ -6991,7 +6991,7 @@ trait ProjectBase
      * @param array<string, mixed> $params
      * @return array<string, mixed>
      */
-    private function createVideoProvider(string $type, array $params = []): array
+    private function createVideoDrmProvider(string $type, array $params = []): array
     {
         $defaults = match ($type) {
             'axinom' => [
@@ -7011,20 +7011,20 @@ trait ProjectBase
     /**
      * @return array<string, mixed>
      */
-    private function getVideoProvider(string $providerId): array
+    private function getVideoDrmProvider(string $providerId): array
     {
         $response = $this->client->call(Client::METHOD_GET, '/project/videos/providers/' . $providerId, $this->buildHeaders());
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertNoVideoProviderSecrets($response);
+        $this->assertNoVideoDrmProviderSecrets($response);
 
         return $response['body'];
     }
 
-    private function countVideoProviders(): int
+    private function countVideoDrmProviders(): int
     {
         $list = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $this->buildHeaders());
         $this->assertSame(200, $list['headers']['status-code']);
-        $this->assertNoVideoProviderSecrets($list);
+        $this->assertNoVideoDrmProviderSecrets($list);
         $this->assertCount($list['body']['total'], $list['body']['providers']);
 
         return $list['body']['total'];
@@ -7035,7 +7035,7 @@ trait ProjectBase
      *
      * @param array<string, mixed> $response
      */
-    private function assertNoVideoProviderSecrets(array $response): void
+    private function assertNoVideoDrmProviderSecrets(array $response): void
     {
         $body = (string) \json_encode($response['body'], JSON_UNESCAPED_SLASHES);
 
@@ -7044,9 +7044,9 @@ trait ProjectBase
         $this->assertStringNotContainsString('communicationKey"', $body);
     }
 
-    public function testCreateAxinomVideoProvider(): void
+    public function testCreateAxinomVideoDrmProvider(): void
     {
-        $this->clearVideoProviders();
+        $this->clearVideoDrmProviders();
         $options = [
             'communicationKeyId' => self::VIDEO_AXINOM_KEY_ID,
             'widevineEndpoint' => self::VIDEO_WIDEVINE_ENDPOINT,
@@ -7056,48 +7056,48 @@ trait ProjectBase
             'duration' => 3600,
         ];
 
-        $created = $this->createVideoProvider('axinom', $options);
+        $created = $this->createVideoDrmProvider('axinom', $options);
 
         $this->assertSame(201, $created['headers']['status-code'], \json_encode($created['body']) ?: '');
         $this->assertSame('axinom', $created['body']['provider']);
         $this->assertSame('Axinom', $created['body']['name']);
         $this->assertTrue($created['body']['enabled']);
         $this->assertSame($options, $created['body']['options']);
-        $this->assertNoVideoProviderSecrets($created);
+        $this->assertNoVideoDrmProviderSecrets($created);
 
-        $stored = $this->getVideoProvider($created['body']['$id']);
+        $stored = $this->getVideoDrmProvider($created['body']['$id']);
         $this->assertSame($created['body']['$id'], $stored['$id']);
         $this->assertSame($options, $stored['options']);
         $this->assertTrue($stored['enabled']);
-        $this->assertSame(1, $this->countVideoProviders());
+        $this->assertSame(1, $this->countVideoDrmProviders());
     }
 
     /**
      * An enabled provider licenses something: it has the tenant's key and at
      * least one licence service, and FairPlay comes with its certificate.
      */
-    public function testAxinomVideoProviderEnabledNeedsEverything(): void
+    public function testAxinomVideoDrmProviderEnabledNeedsEverything(): void
     {
-        $this->clearVideoProviders();
+        $this->clearVideoDrmProviders();
 
         // Test for FAILURE
 
-        $noService = $this->createVideoProvider('axinom', ['widevineEndpoint' => '']);
+        $noService = $this->createVideoDrmProvider('axinom', ['widevineEndpoint' => '']);
         $this->assertSame(400, $noService['headers']['status-code']);
-        $this->assertSame('video_provider_missing_credentials', $noService['body']['type']);
+        $this->assertSame('video_drm_provider_missing_credentials', $noService['body']['type']);
         $this->assertStringContainsString('a licence service endpoint', $noService['body']['message']);
 
-        $noCertificate = $this->createVideoProvider('axinom', ['fairplayEndpoint' => self::VIDEO_FAIRPLAY_ENDPOINT]);
+        $noCertificate = $this->createVideoDrmProvider('axinom', ['fairplayEndpoint' => self::VIDEO_FAIRPLAY_ENDPOINT]);
         $this->assertSame(400, $noCertificate['headers']['status-code']);
-        $this->assertSame('video_provider_missing_credentials', $noCertificate['body']['type']);
+        $this->assertSame('video_drm_provider_missing_credentials', $noCertificate['body']['type']);
         $this->assertStringContainsString('fairplayCertificate', $noCertificate['body']['message']);
 
-        $this->assertSame(0, $this->countVideoProviders());
+        $this->assertSame(0, $this->countVideoDrmProviders());
 
         // Test for SUCCESS
 
         // Switched off, it may wait for what it lacks.
-        $waiting = $this->createVideoProvider('axinom', ['widevineEndpoint' => '', 'enabled' => false]);
+        $waiting = $this->createVideoDrmProvider('axinom', ['widevineEndpoint' => '', 'enabled' => false]);
         $this->assertSame(201, $waiting['headers']['status-code'], \json_encode($waiting['body']) ?: '');
         $this->assertFalse($waiting['body']['enabled']);
         $id = $waiting['body']['$id'];
@@ -7105,8 +7105,8 @@ trait ProjectBase
 
         $early = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), ['enabled' => true]);
         $this->assertSame(400, $early['headers']['status-code']);
-        $this->assertSame('video_provider_missing_credentials', $early['body']['type']);
-        $this->assertFalse($this->getVideoProvider($id)['enabled']);
+        $this->assertSame('video_drm_provider_missing_credentials', $early['body']['type']);
+        $this->assertFalse($this->getVideoDrmProvider($id)['enabled']);
 
         $complete = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
             'playreadyEndpoint' => self::VIDEO_PLAYREADY_ENDPOINT,
@@ -7114,17 +7114,17 @@ trait ProjectBase
             'enabled' => true,
         ]);
         $this->assertSame(200, $complete['headers']['status-code'], \json_encode($complete['body']) ?: '');
-        $this->assertNoVideoProviderSecrets($complete);
+        $this->assertNoVideoDrmProviderSecrets($complete);
 
-        $stored = $this->getVideoProvider($id);
+        $stored = $this->getVideoDrmProvider($id);
         $this->assertTrue($stored['enabled']);
         $this->assertSame(self::VIDEO_PLAYREADY_ENDPOINT, $stored['options']['playreadyEndpoint']);
         $this->assertArrayNotHasKey('widevineEndpoint', $stored['options']);
     }
 
-    public function testCreateAxinomVideoProviderInvalidCredentials(): void
+    public function testCreateAxinomVideoDrmProviderInvalidCredentials(): void
     {
-        $this->clearVideoProviders();
+        $this->clearVideoDrmProviders();
         $certificate = (string) \base64_decode(self::videoFairPlayCertificate(), true);
         $privateKey = (string) \base64_decode(self::videoFairPlayPrivateKey(), true);
 
@@ -7146,7 +7146,7 @@ trait ProjectBase
         foreach ($refused as $what => $params) {
             // Switched off as well: what cannot be used is not stored to wait.
             foreach ([true, false] as $enabled) {
-                $response = $this->createVideoProvider('axinom', \array_merge($params, ['enabled' => $enabled]));
+                $response = $this->createVideoDrmProvider('axinom', \array_merge($params, ['enabled' => $enabled]));
 
                 $this->assertSame(400, $response['headers']['status-code'], $what);
                 $this->assertSame('general_argument_invalid', $response['body']['type'], $what);
@@ -7155,20 +7155,20 @@ trait ProjectBase
             }
         }
 
-        $this->assertSame(0, $this->countVideoProviders());
+        $this->assertSame(0, $this->countVideoDrmProviders());
     }
 
     /**
      * Appwrite connects to a licence service on the project's behalf, so the
      * address is one it may connect to.
      */
-    public function testCreateAxinomVideoProviderPrivateEndpoint(): void
+    public function testCreateAxinomVideoDrmProviderPrivateEndpoint(): void
     {
-        $this->clearVideoProviders();
+        $this->clearVideoDrmProviders();
 
         foreach (['widevineEndpoint', 'playreadyEndpoint', 'fairplayEndpoint'] as $param) {
             foreach (['http://10.0.0.1/AcquireLicense', 'https://192.168.1.10/AcquireLicense', 'http://localhost.example/AcquireLicense', 'ftp://example.com/AcquireLicense', 'AcquireLicense'] as $endpoint) {
-                $response = $this->createVideoProvider('axinom', [$param => $endpoint, 'enabled' => false]);
+                $response = $this->createVideoDrmProvider('axinom', [$param => $endpoint, 'enabled' => false]);
 
                 $this->assertSame(400, $response['headers']['status-code'], $param . ' ' . $endpoint);
                 $this->assertSame('general_argument_invalid', $response['body']['type'], $param . ' ' . $endpoint);
@@ -7176,34 +7176,34 @@ trait ProjectBase
             }
         }
 
-        $this->assertSame(0, $this->countVideoProviders());
+        $this->assertSame(0, $this->countVideoDrmProviders());
 
         // An update is held to the same.
-        $id = $this->createVideoProvider('axinom')['body']['$id'];
+        $id = $this->createVideoDrmProvider('axinom')['body']['$id'];
 
         $moved = $this->client->call(Client::METHOD_PATCH, '/project/videos/providers/axinom/' . $id, $this->buildHeaders(), [
             'widevineEndpoint' => 'https://192.168.1.10/AcquireLicense',
             'communicationKey' => self::VIDEO_AXINOM_KEY,
         ]);
         $this->assertSame(400, $moved['headers']['status-code']);
-        $this->assertSame(self::VIDEO_WIDEVINE_ENDPOINT, $this->getVideoProvider($id)['options']['widevineEndpoint']);
+        $this->assertSame(self::VIDEO_WIDEVINE_ENDPOINT, $this->getVideoDrmProvider($id)['options']['widevineEndpoint']);
     }
 
     /**
      * The e2e stack runs in development mode, the only one that offers it.
      */
-    public function testCreateClearKeyVideoProvider(): void
+    public function testCreateClearKeyVideoDrmProvider(): void
     {
-        $this->clearVideoProviders();
+        $this->clearVideoDrmProviders();
 
-        $created = $this->createVideoProvider('clearkey');
+        $created = $this->createVideoDrmProvider('clearkey');
 
         $this->assertSame(201, $created['headers']['status-code'], \json_encode($created['body']) ?: '');
         $this->assertSame('clearkey', $created['body']['provider']);
         $this->assertTrue($created['body']['enabled']);
         $this->assertSame([], $created['body']['options']);
 
-        $stored = $this->getVideoProvider($created['body']['$id']);
+        $stored = $this->getVideoDrmProvider($created['body']['$id']);
         $this->assertSame('clearkey', $stored['provider']);
         $this->assertSame('Clearkey', $stored['name']);
 
@@ -7213,47 +7213,47 @@ trait ProjectBase
         ]);
         $this->assertSame(200, $renamed['headers']['status-code'], \json_encode($renamed['body']) ?: '');
 
-        $stored = $this->getVideoProvider($stored['$id']);
+        $stored = $this->getVideoDrmProvider($stored['$id']);
         $this->assertSame('Clear Key', $stored['name']);
         $this->assertFalse($stored['enabled']);
     }
 
-    public function testCreateVideoProviderOncePerType(): void
+    public function testCreateVideoDrmProviderOncePerType(): void
     {
-        $this->clearVideoProviders();
+        $this->clearVideoDrmProviders();
         $id = Id::unique();
 
-        $this->assertSame(201, $this->createVideoProvider('axinom', ['providerId' => $id, 'name' => 'First tenant'])['headers']['status-code']);
+        $this->assertSame(201, $this->createVideoDrmProvider('axinom', ['providerId' => $id, 'name' => 'First tenant'])['headers']['status-code']);
 
         // Test for FAILURE
 
-        $second = $this->createVideoProvider('axinom', ['name' => 'Second tenant']);
+        $second = $this->createVideoDrmProvider('axinom', ['name' => 'Second tenant']);
         $this->assertSame(409, $second['headers']['status-code']);
-        $this->assertSame('video_provider_already_exists', $second['body']['type']);
+        $this->assertSame('video_drm_provider_already_exists', $second['body']['type']);
 
         // Switched off, a second one is one too many all the same.
-        $waiting = $this->createVideoProvider('axinom', ['name' => 'Second tenant', 'enabled' => false]);
+        $waiting = $this->createVideoDrmProvider('axinom', ['name' => 'Second tenant', 'enabled' => false]);
         $this->assertSame(409, $waiting['headers']['status-code']);
 
-        $sameId = $this->createVideoProvider('clearkey', ['providerId' => $id]);
+        $sameId = $this->createVideoDrmProvider('clearkey', ['providerId' => $id]);
         $this->assertSame(409, $sameId['headers']['status-code']);
-        $this->assertSame('video_provider_already_exists', $sameId['body']['type']);
+        $this->assertSame('video_drm_provider_already_exists', $sameId['body']['type']);
 
-        $this->assertSame(1, $this->countVideoProviders());
-        $this->assertSame('First tenant', $this->getVideoProvider($id)['name']);
-        $this->assertSame('axinom', $this->getVideoProvider($id)['provider']);
+        $this->assertSame(1, $this->countVideoDrmProviders());
+        $this->assertSame('First tenant', $this->getVideoDrmProvider($id)['name']);
+        $this->assertSame('axinom', $this->getVideoDrmProvider($id)['provider']);
 
         // Test for SUCCESS
 
         // Each type licenses systems of its own, so one of each stands beside the other.
-        $this->assertSame(201, $this->createVideoProvider('clearkey')['headers']['status-code']);
-        $this->assertSame(2, $this->countVideoProviders());
+        $this->assertSame(201, $this->createVideoDrmProvider('clearkey')['headers']['status-code']);
+        $this->assertSame(2, $this->countVideoDrmProviders());
     }
 
-    public function testUpdateAxinomVideoProvider(): void
+    public function testUpdateAxinomVideoDrmProvider(): void
     {
-        $this->clearVideoProviders();
-        $id = $this->createVideoProvider('axinom', ['duration' => 3600])['body']['$id'];
+        $this->clearVideoDrmProviders();
+        $id = $this->createVideoDrmProvider('axinom', ['duration' => 3600])['body']['$id'];
         $path = '/project/videos/providers/axinom/' . $id;
 
         // Left out, a value is kept.
@@ -7262,9 +7262,9 @@ trait ProjectBase
             'duration' => 600,
         ]);
         $this->assertSame(200, $renamed['headers']['status-code'], \json_encode($renamed['body']) ?: '');
-        $this->assertNoVideoProviderSecrets($renamed);
+        $this->assertNoVideoDrmProviderSecrets($renamed);
 
-        $stored = $this->getVideoProvider($id);
+        $stored = $this->getVideoDrmProvider($id);
         $this->assertSame('Axinom production', $stored['name']);
         $this->assertTrue($stored['enabled']);
         $this->assertSame([
@@ -7276,7 +7276,7 @@ trait ProjectBase
         // Zero leaves the duration to the tenant, so none is stored.
         $unlimited = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), ['duration' => 0]);
         $this->assertSame(200, $unlimited['headers']['status-code']);
-        $this->assertArrayNotHasKey('duration', $this->getVideoProvider($id)['options']);
+        $this->assertArrayNotHasKey('duration', $this->getVideoDrmProvider($id)['options']);
 
         // Without its key the provider cannot stay enabled, and nothing of the change is kept.
         $cleared = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
@@ -7284,31 +7284,31 @@ trait ProjectBase
             'communicationKey' => '',
         ]);
         $this->assertSame(400, $cleared['headers']['status-code']);
-        $this->assertSame('video_provider_missing_credentials', $cleared['body']['type']);
-        $this->assertSame('Axinom production', $this->getVideoProvider($id)['name']);
-        $this->assertTrue($this->getVideoProvider($id)['enabled']);
+        $this->assertSame('video_drm_provider_missing_credentials', $cleared['body']['type']);
+        $this->assertSame('Axinom production', $this->getVideoDrmProvider($id)['name']);
+        $this->assertTrue($this->getVideoDrmProvider($id)['enabled']);
 
         $disabled = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
             'communicationKey' => '',
             'enabled' => false,
         ]);
         $this->assertSame(200, $disabled['headers']['status-code']);
-        $this->assertFalse($this->getVideoProvider($id)['enabled']);
+        $this->assertFalse($this->getVideoDrmProvider($id)['enabled']);
 
         // The key is gone, so enabling asks for it by name.
         $enabled = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), ['enabled' => true]);
         $this->assertSame(400, $enabled['headers']['status-code']);
-        $this->assertSame('video_provider_missing_credentials', $enabled['body']['type']);
+        $this->assertSame('video_drm_provider_missing_credentials', $enabled['body']['type']);
         $this->assertStringContainsString('communicationKey', $enabled['body']['message']);
-        $this->assertFalse($this->getVideoProvider($id)['enabled']);
+        $this->assertFalse($this->getVideoDrmProvider($id)['enabled']);
 
         $restored = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
             'communicationKey' => self::VIDEO_AXINOM_KEY,
             'enabled' => true,
         ]);
         $this->assertSame(200, $restored['headers']['status-code']);
-        $this->assertNoVideoProviderSecrets($restored);
-        $this->assertTrue($this->getVideoProvider($id)['enabled']);
+        $this->assertNoVideoDrmProviderSecrets($restored);
+        $this->assertTrue($this->getVideoDrmProvider($id)['enabled']);
 
         // What cannot be used is not stored over what can.
         $invalid = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
@@ -7316,17 +7316,17 @@ trait ProjectBase
         ]);
         $this->assertSame(400, $invalid['headers']['status-code']);
         $this->assertSame('general_argument_invalid', $invalid['body']['type']);
-        $this->assertSame(self::VIDEO_AXINOM_KEY_ID, $this->getVideoProvider($id)['options']['communicationKeyId']);
+        $this->assertSame(self::VIDEO_AXINOM_KEY_ID, $this->getVideoDrmProvider($id)['options']['communicationKeyId']);
     }
 
     /**
      * A stored key is only reused for the licence services it was given for:
      * whoever may change a provider cannot have it sign for a service of theirs.
      */
-    public function testUpdateAxinomVideoProviderEndpointNeedsTheKey(): void
+    public function testUpdateAxinomVideoDrmProviderEndpointNeedsTheKey(): void
     {
-        $this->clearVideoProviders();
-        $id = $this->createVideoProvider('axinom')['body']['$id'];
+        $this->clearVideoDrmProviders();
+        $id = $this->createVideoDrmProvider('axinom')['body']['$id'];
         $path = '/project/videos/providers/axinom/' . $id;
 
         // Test for FAILURE
@@ -7347,7 +7347,7 @@ trait ProjectBase
         $this->assertSame([
             'communicationKeyId' => self::VIDEO_AXINOM_KEY_ID,
             'widevineEndpoint' => self::VIDEO_WIDEVINE_ENDPOINT,
-        ], $this->getVideoProvider($id)['options']);
+        ], $this->getVideoDrmProvider($id)['options']);
 
         // Test for SUCCESS
 
@@ -7357,8 +7357,8 @@ trait ProjectBase
             'communicationKey' => self::VIDEO_AXINOM_KEY,
         ]);
         $this->assertSame(200, $given['headers']['status-code'], \json_encode($given['body']) ?: '');
-        $this->assertNoVideoProviderSecrets($given);
-        $this->assertSame('https://example.org/widevine/AcquireLicense', $this->getVideoProvider($id)['options']['widevineEndpoint']);
+        $this->assertNoVideoDrmProviderSecrets($given);
+        $this->assertSame('https://example.org/widevine/AcquireLicense', $this->getVideoDrmProvider($id)['options']['widevineEndpoint']);
 
         // Sent again as it is stored, an endpoint is not changed.
         $same = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
@@ -7371,7 +7371,7 @@ trait ProjectBase
         $cleared = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), ['widevineEndpoint' => '']);
         $this->assertSame(200, $cleared['headers']['status-code']);
 
-        $stored = $this->getVideoProvider($id);
+        $stored = $this->getVideoDrmProvider($id);
         $this->assertSame('Same services', $stored['name']);
         $this->assertTrue($stored['enabled']);
         $this->assertSame([
@@ -7380,10 +7380,10 @@ trait ProjectBase
         ], $stored['options']);
     }
 
-    public function testUpdateVideoProviderIncorrectType(): void
+    public function testUpdateVideoDrmProviderIncorrectType(): void
     {
-        $this->clearVideoProviders();
-        $id = $this->createVideoProvider('axinom')['body']['$id'];
+        $this->clearVideoDrmProviders();
+        $id = $this->createVideoDrmProvider('axinom')['body']['$id'];
 
         $response = $this->client->call(Client::METHOD_PATCH, '/project/videos/providers/clearkey/' . $id, $this->buildHeaders(), [
             'name' => 'Clear Key',
@@ -7391,21 +7391,21 @@ trait ProjectBase
         ]);
 
         $this->assertSame(400, $response['headers']['status-code']);
-        $this->assertSame('video_provider_incorrect_type', $response['body']['type']);
+        $this->assertSame('video_drm_provider_incorrect_type', $response['body']['type']);
 
-        $stored = $this->getVideoProvider($id);
+        $stored = $this->getVideoDrmProvider($id);
         $this->assertSame('Axinom', $stored['name']);
         $this->assertSame('axinom', $stored['provider']);
         $this->assertTrue($stored['enabled']);
     }
 
-    public function testListVideoProviders(): void
+    public function testListVideoDrmProviders(): void
     {
-        $this->clearVideoProviders();
-        $this->assertSame(201, $this->createVideoProvider('axinom', ['name' => 'Tenant'])['headers']['status-code']);
-        $this->assertSame(201, $this->createVideoProvider('clearkey', ['name' => 'Development', 'enabled' => false])['headers']['status-code']);
+        $this->clearVideoDrmProviders();
+        $this->assertSame(201, $this->createVideoDrmProvider('axinom', ['name' => 'Tenant'])['headers']['status-code']);
+        $this->assertSame(201, $this->createVideoDrmProvider('clearkey', ['name' => 'Development', 'enabled' => false])['headers']['status-code']);
 
-        $this->assertSame(2, $this->countVideoProviders());
+        $this->assertSame(2, $this->countVideoDrmProviders());
 
         $enabled = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $this->buildHeaders(), [
             'queries' => [Query::equal('enabled', [true])->toString()],
@@ -7436,28 +7436,28 @@ trait ProjectBase
         }
     }
 
-    public function testVideoProviderNotFound(): void
+    public function testVideoDrmProviderNotFound(): void
     {
         $response = $this->client->call(Client::METHOD_GET, '/project/videos/providers/unknown', $this->buildHeaders());
         $this->assertSame(404, $response['headers']['status-code']);
-        $this->assertSame('video_provider_not_found', $response['body']['type']);
+        $this->assertSame('video_drm_provider_not_found', $response['body']['type']);
 
         foreach (['axinom', 'clearkey'] as $type) {
             $update = $this->client->call(Client::METHOD_PATCH, '/project/videos/providers/' . $type . '/unknown', $this->buildHeaders(), ['name' => 'x']);
             $this->assertSame(404, $update['headers']['status-code'], $type);
-            $this->assertSame('video_provider_not_found', $update['body']['type'], $type);
+            $this->assertSame('video_drm_provider_not_found', $update['body']['type'], $type);
         }
 
         $delete = $this->client->call(Client::METHOD_DELETE, '/project/videos/providers/unknown', $this->buildHeaders());
         $this->assertSame(404, $delete['headers']['status-code']);
-        $this->assertSame('video_provider_not_found', $delete['body']['type']);
+        $this->assertSame('video_drm_provider_not_found', $delete['body']['type']);
     }
 
-    public function testDeleteVideoProvider(): void
+    public function testDeleteVideoDrmProvider(): void
     {
-        $this->clearVideoProviders();
-        $id = $this->createVideoProvider('axinom')['body']['$id'];
-        $other = $this->createVideoProvider('clearkey')['body']['$id'];
+        $this->clearVideoDrmProviders();
+        $id = $this->createVideoDrmProvider('axinom')['body']['$id'];
+        $other = $this->createVideoDrmProvider('clearkey')['body']['$id'];
 
         $deleted = $this->client->call(Client::METHOD_DELETE, '/project/videos/providers/' . $id, $this->buildHeaders());
         $this->assertSame(204, $deleted['headers']['status-code']);
@@ -7469,10 +7469,10 @@ trait ProjectBase
         $this->assertSame(404, $again['headers']['status-code']);
 
         // The other provider is untouched, and the type is free again.
-        $this->assertSame($other, $this->getVideoProvider($other)['$id']);
-        $this->assertSame(1, $this->countVideoProviders());
-        $this->assertSame(201, $this->createVideoProvider('axinom')['headers']['status-code']);
-        $this->assertSame(2, $this->countVideoProviders());
+        $this->assertSame($other, $this->getVideoDrmProvider($other)['$id']);
+        $this->assertSame(1, $this->countVideoDrmProviders());
+        $this->assertSame(201, $this->createVideoDrmProvider('axinom')['headers']['status-code']);
+        $this->assertSame(2, $this->countVideoDrmProviders());
     }
 
     // =========================================================================

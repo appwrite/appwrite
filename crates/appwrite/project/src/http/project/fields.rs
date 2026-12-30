@@ -66,7 +66,7 @@ pub(super) enum Field {
     PrivateKey,
     MicrosoftPrompt,
     KakaoPrompt,
-    VideoProviderEnabled,
+    VideoDrmProviderEnabled,
     CommunicationKeyId,
     UpdatedCommunicationKeyId,
     CommunicationKey,
@@ -225,7 +225,9 @@ impl Parameter for Field {
             Self::KakaoPrompt => {
                 json!({"validator":"WhiteList","default":null,"optional":true,"nullable":true,"arrayMax":4,"values":["none","login","create","select_account"],"strict":true,"enum":{"name":"ProjectOAuth2KakaoPrompt"}})
             }
-            Self::VideoProviderEnabled => json!({"validator":"Boolean","default":true,"optional":true,"loose":false}),
+            Self::VideoDrmProviderEnabled => {
+                json!({"validator":"Boolean","default":true,"optional":true,"loose":false})
+            }
             Self::CommunicationKeyId => json!({"validator":"Text","default":"","max":36,"min":36}),
             Self::UpdatedCommunicationKeyId => {
                 json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":36,"min":0})

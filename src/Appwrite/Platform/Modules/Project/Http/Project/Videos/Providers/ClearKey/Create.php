@@ -29,7 +29,7 @@ class Create extends Base
 
     public static function getName()
     {
-        return 'createClearKeyVideoProvider';
+        return 'createClearKeyVideoDrmProvider';
     }
 
     public function __construct()
@@ -37,16 +37,16 @@ class Create extends Base
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST)
             ->setHttpPath('/v1/project/videos/providers/clearkey')
-            ->desc('Create Clear Key video provider')
+            ->desc('Create Clear Key video DRM provider')
             ->groups(['api', 'project'])
             ->label('scope', 'project.videos.drm.providers.write')
             ->label('event', 'projects.[projectId].providers.[providerId].create')
-            ->label('audits.event', 'project.video-provider.create')
-            ->label('audits.resource', 'project.video-provider/{response.$id}')
+            ->label('audits.event', 'project.video-drm-provider.create')
+            ->label('audits.resource', 'project.video-drm-provider/{response.$id}')
             ->label('sdk', new Method(
                 namespace: 'project',
                 group: 'providers',
-                name: 'createClearKeyVideoProvider',
+                name: 'createClearKeyVideoDrmProvider',
                 description: <<<EOT
                 Connect the W3C Clear Key system, which hands keys to the browser in the open. Available in development mode only.
                 EOT,
@@ -54,14 +54,14 @@ class Create extends Base
                 responses: [
                     new SDKResponse(
                         code: Response::STATUS_CODE_CREATED,
-                        model: Response::MODEL_VIDEO_PROVIDER,
+                        model: Response::MODEL_VIDEO_DRM_PROVIDER,
                     )
                 ],
                 // Development mode only. Preview SDK builds show it.
                 hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
             ))
-            ->param('providerId', '', new CustomId(), 'Video provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars.')
-            ->param('name', '', new Text(128), 'Video provider name. Max length: 128 chars.')
+            ->param('providerId', '', new CustomId(), 'Video DRM provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars.')
+            ->param('name', '', new Text(128), 'Video DRM provider name. Max length: 128 chars.')
             ->param('enabled', true, new Boolean(), 'Whether the provider licenses protected videos.', true)
             ->inject('response')
             ->inject('dbForProject')
@@ -69,7 +69,7 @@ class Create extends Base
             ->inject('authorization')
             ->inject('queueForEvents')
             ->inject('publicURL')
-            ->inject('videoProvider')
+            ->inject('videoDrmProvider')
             ->callback($this->action(...));
     }
 
@@ -83,7 +83,7 @@ class Create extends Base
         Authorization $authorization,
         Event $queueForEvents,
         PublicURL $publicURL,
-        Provider $videoProvider
+        Provider $videoDrmProvider
     ): void {
         $this->create(
             Provider::CLEARKEY,
@@ -98,7 +98,7 @@ class Create extends Base
             $authorization,
             $queueForEvents,
             $publicURL,
-            $videoProvider,
+            $videoDrmProvider,
         );
     }
 }

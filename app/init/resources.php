@@ -41,7 +41,7 @@ use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\InstallationTokens;
 use Appwrite\Vcs\RepositoryWebhooks;
-use Appwrite\Video\Provider as VideoProvider;
+use Appwrite\Video\Provider as VideoDrmProvider;
 use Executor\Executor;
 use OpenRuntimes\Orchestrator\Jobs;
 use Psr\Http\Client\ClientInterface;
@@ -142,7 +142,7 @@ $container->set('publicHostname', function () {
 
 $container->set('publicURL', fn (PublicHostname $publicHostname) => new PublicURL($publicHostname), ['publicHostname']);
 
-$container->set('videoProvider', fn () => new VideoProvider(Http::isDevelopment()), []);
+$container->set('videoDrmProvider', fn () => new VideoDrmProvider(Http::isDevelopment()), []);
 
 $container->set('deploymentHostname', fn () => new DeploymentHostname(
     System::getEnv('_APP_DOMAIN', ''),

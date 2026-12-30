@@ -176,7 +176,7 @@
                     "examples": [[]]
                 },
                 "protection": {
-                    "description": "How the video is protected: `none`, or `drm` when its renditions are encrypted and play only with a licence from one of the project's video providers.",
+                    "description": "How the video is protected: `none`, or `drm` when its renditions are encrypted and play only with a licence from one of the project's video DRM providers.",
                     "type": "string",
                     "enum": ["none", "drm"],
                     "title": "VideoProtection",

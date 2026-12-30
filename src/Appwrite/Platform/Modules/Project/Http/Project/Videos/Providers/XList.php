@@ -7,7 +7,7 @@ use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
-use Appwrite\Utopia\Database\Validator\Queries\VideoProviders;
+use Appwrite\Utopia\Database\Validator\Queries\VideoDrmProviders;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -27,7 +27,7 @@ class XList extends Action
 
     public static function getName()
     {
-        return 'listVideoProviders';
+        return 'listVideoDrmProviders';
     }
 
     public function __construct()
@@ -35,13 +35,13 @@ class XList extends Action
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)
             ->setHttpPath('/v1/project/videos/providers')
-            ->desc('List video providers')
+            ->desc('List video DRM providers')
             ->groups(['api', 'project'])
             ->label('scope', 'project.videos.drm.providers.read')
             ->label('sdk', new Method(
                 namespace: 'project',
                 group: 'providers',
-                name: 'listVideoProviders',
+                name: 'listVideoDrmProviders',
                 description: <<<EOT
                 List the DRM providers connected to the project, which license its protected videos. Credentials are never returned.
                 EOT,
@@ -49,11 +49,11 @@ class XList extends Action
                 responses: [
                     new SDKResponse(
                         code: Response::STATUS_CODE_OK,
-                        model: Response::MODEL_VIDEO_PROVIDER_LIST,
+                        model: Response::MODEL_VIDEO_DRM_PROVIDER_LIST,
                     )
                 ],
             ))
-            ->param('queries', [], new VideoProviders(), 'Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of ' . APP_LIMIT_ARRAY_PARAMS_SIZE . ' queries are allowed, each ' . APP_LIMIT_ARRAY_ELEMENT_SIZE . ' characters long. You may filter on the following attributes: ' . \implode(', ', VideoProviders::ALLOWED_ATTRIBUTES), true)
+            ->param('queries', [], new VideoDrmProviders(), 'Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of ' . APP_LIMIT_ARRAY_PARAMS_SIZE . ' queries are allowed, each ' . APP_LIMIT_ARRAY_ELEMENT_SIZE . ' characters long. You may filter on the following attributes: ' . \implode(', ', VideoDrmProviders::ALLOWED_ATTRIBUTES), true)
             ->param('total', true, new Boolean(true), 'When set to false, the total count returned will be 0 and will not be calculated.', true)
             ->inject('response')
             ->inject('dbForProject')
@@ -117,6 +117,6 @@ class XList extends Action
         $response->dynamic(new Document([
             'providers' => $providers,
             'total' => $total,
-        ]), Response::MODEL_VIDEO_PROVIDER_LIST);
+        ]), Response::MODEL_VIDEO_DRM_PROVIDER_LIST);
     }
 }

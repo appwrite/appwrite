@@ -27,7 +27,7 @@ class Update extends Base
 
     public static function getName()
     {
-        return 'updateClearKeyVideoProvider';
+        return 'updateClearKeyVideoDrmProvider';
     }
 
     public function __construct()
@@ -35,31 +35,31 @@ class Update extends Base
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_PATCH)
             ->setHttpPath('/v1/project/videos/providers/clearkey/:providerId')
-            ->desc('Update Clear Key video provider')
+            ->desc('Update Clear Key video DRM provider')
             ->groups(['api', 'project'])
             ->label('scope', 'project.videos.drm.providers.write')
             ->label('event', 'projects.[projectId].providers.[providerId].update')
-            ->label('audits.event', 'project.video-provider.update')
-            ->label('audits.resource', 'project.video-provider/{request.providerId}')
+            ->label('audits.event', 'project.video-drm-provider.update')
+            ->label('audits.resource', 'project.video-drm-provider/{request.providerId}')
             ->label('sdk', new Method(
                 namespace: 'project',
                 group: 'providers',
-                name: 'updateClearKeyVideoProvider',
+                name: 'updateClearKeyVideoDrmProvider',
                 description: <<<EOT
-                Update a Clear Key video provider. Available in development mode only.
+                Update a Clear Key video DRM provider. Available in development mode only.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
                     new SDKResponse(
                         code: Response::STATUS_CODE_OK,
-                        model: Response::MODEL_VIDEO_PROVIDER,
+                        model: Response::MODEL_VIDEO_DRM_PROVIDER,
                     )
                 ],
                 // Development mode only. Preview SDK builds show it.
                 hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
             ))
-            ->param('providerId', '', new UID(), 'Video provider unique ID.')
-            ->param('name', null, new Nullable(new Text(128)), 'Video provider name. Max length: 128 chars.', true)
+            ->param('providerId', '', new UID(), 'Video DRM provider unique ID.')
+            ->param('name', null, new Nullable(new Text(128)), 'Video DRM provider name. Max length: 128 chars.', true)
             ->param('enabled', null, new Nullable(new Boolean()), 'Whether the provider licenses protected videos.', true)
             ->inject('response')
             ->inject('dbForProject')
@@ -67,7 +67,7 @@ class Update extends Base
             ->inject('authorization')
             ->inject('queueForEvents')
             ->inject('publicURL')
-            ->inject('videoProvider')
+            ->inject('videoDrmProvider')
             ->callback($this->action(...));
     }
 
@@ -81,7 +81,7 @@ class Update extends Base
         Authorization $authorization,
         Event $queueForEvents,
         PublicURL $publicURL,
-        Provider $videoProvider
+        Provider $videoDrmProvider
     ): void {
         $this->update(
             Provider::CLEARKEY,
@@ -96,7 +96,7 @@ class Update extends Base
             $authorization,
             $queueForEvents,
             $publicURL,
-            $videoProvider,
+            $videoDrmProvider,
         );
     }
 }

@@ -17,7 +17,7 @@ use Utopia\Database\Document;
  * systems a row licenses have to be the same on both sides.
  *
  * An edition that licenses through services of its own extends this with its
- * type and replaces the `videoProvider` resource.
+ * type and replaces the `videoDrmProvider` resource.
  */
 class Provider
 {

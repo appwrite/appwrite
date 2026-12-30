@@ -775,17 +775,17 @@
             }
         },
         "providers": {
-            "$model": "videoProvider",
+            "$model": "videoDrmProvider",
             "$resource": true,
-            "$description": "This event triggers on any project video provider event.",
+            "$description": "This event triggers on any project video DRM provider event.",
             "create": {
-                "$description": "This event triggers when a video provider is created."
+                "$description": "This event triggers when a video DRM provider is created."
             },
             "update": {
-                "$description": "This event triggers when a video provider is updated."
+                "$description": "This event triggers when a video DRM provider is updated."
             },
             "delete": {
-                "$description": "This event triggers when a video provider is deleted."
+                "$description": "This event triggers when a video DRM provider is deleted."
             }
         }
     }

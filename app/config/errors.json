@@ -1693,29 +1693,29 @@
         "description": "A video profile with the same ID, or the same width, height, bitrates, and codec, already exists.",
         "code": 409
     },
-    "video_provider_not_found": {
-        "name": "video_provider_not_found",
-        "description": "Video provider with the requested ID could not be found.",
+    "video_drm_provider_not_found": {
+        "name": "video_drm_provider_not_found",
+        "description": "Video DRM provider with the requested ID could not be found.",
         "code": 404
     },
-    "video_provider_already_exists": {
-        "name": "video_provider_already_exists",
-        "description": "A video provider with the same ID or of the same type already exists. A project connects one provider of each type.",
+    "video_drm_provider_already_exists": {
+        "name": "video_drm_provider_already_exists",
+        "description": "A video DRM provider with the same ID or of the same type already exists. A project connects one provider of each type.",
         "code": 409
     },
-    "video_provider_incorrect_type": {
-        "name": "video_provider_incorrect_type",
-        "description": "Video provider with the requested ID is of the incorrect type. Use the update route of the provider's own type.",
+    "video_drm_provider_incorrect_type": {
+        "name": "video_drm_provider_incorrect_type",
+        "description": "Video DRM provider with the requested ID is of the incorrect type. Use the update route of the provider's own type.",
         "code": 400
     },
-    "video_provider_missing_credentials": {
-        "name": "video_provider_missing_credentials",
-        "description": "The video provider cannot be enabled until everything its type needs has been given.",
+    "video_drm_provider_missing_credentials": {
+        "name": "video_drm_provider_missing_credentials",
+        "description": "The video DRM provider cannot be enabled until everything its type needs has been given.",
         "code": 400
     },
-    "video_provider_conflict": {
-        "name": "video_provider_conflict",
-        "description": "Another enabled video provider already licenses one of the same DRM systems. Disable it first.",
+    "video_drm_provider_conflict": {
+        "name": "video_drm_provider_conflict",
+        "description": "Another enabled video DRM provider already licenses one of the same DRM systems. Disable it first.",
         "code": 409
     },
     "video_codec_disabled": {
@@ -1790,7 +1790,7 @@
     },
     "video_protection_unavailable": {
         "name": "video_protection_unavailable",
-        "description": "No enabled video provider can license this video for the requested DRM system. Connect and enable a provider in the project settings.",
+        "description": "No enabled video DRM provider can license this video for the requested DRM system. Connect and enable a provider in the project settings.",
         "code": 409
     },
     "video_protection_in_use": {

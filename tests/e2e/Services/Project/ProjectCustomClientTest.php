@@ -21,7 +21,7 @@ final class ProjectCustomClientTest extends Scope
     /**
      * @return \Iterator<string, array{string, string}>
      */
-    public static function videoProviderRoutes(): \Iterator
+    public static function videoDrmProviderRoutes(): \Iterator
     {
         yield 'list' => [Client::METHOD_GET, '/project/videos/providers'];
         yield 'get' => [Client::METHOD_GET, '/project/videos/providers/any'];
@@ -35,7 +35,7 @@ final class ProjectCustomClientTest extends Scope
     /**
      * What a refused request left behind, as the project's own key sees it.
      */
-    private function countVideoProviders(): int
+    private function countVideoDrmProviders(): int
     {
         $list = $this->client->call(Client::METHOD_GET, '/project/videos/providers', [
             'content-type' => 'application/json',
@@ -47,8 +47,8 @@ final class ProjectCustomClientTest extends Scope
         return $list['body']['total'];
     }
 
-    #[DataProvider('videoProviderRoutes')]
-    public function testVideoProvidersSessionRefused(string $method, string $path): void
+    #[DataProvider('videoDrmProviderRoutes')]
+    public function testVideoDrmProvidersSessionRefused(string $method, string $path): void
     {
         $response = $this->client->call($method, $path, \array_merge([
             'content-type' => 'application/json',
@@ -56,11 +56,11 @@ final class ProjectCustomClientTest extends Scope
         ], $this->getHeaders()), ['providerId' => 'unique()', 'name' => 'x']);
 
         $this->assertSame(401, $response['headers']['status-code']);
-        $this->assertSame(0, $this->countVideoProviders());
+        $this->assertSame(0, $this->countVideoDrmProviders());
     }
 
-    #[DataProvider('videoProviderRoutes')]
-    public function testVideoProvidersGuestRefused(string $method, string $path): void
+    #[DataProvider('videoDrmProviderRoutes')]
+    public function testVideoDrmProvidersGuestRefused(string $method, string $path): void
     {
         $response = $this->client->call($method, $path, [
             'content-type' => 'application/json',
@@ -69,6 +69,6 @@ final class ProjectCustomClientTest extends Scope
         ], ['providerId' => 'unique()', 'name' => 'x']);
 
         $this->assertSame(401, $response['headers']['status-code']);
-        $this->assertSame(0, $this->countVideoProviders());
+        $this->assertSame(0, $this->countVideoDrmProviders());
     }
 }

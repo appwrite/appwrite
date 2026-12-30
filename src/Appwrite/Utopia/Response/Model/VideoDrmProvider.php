@@ -6,11 +6,11 @@ use Appwrite\Utopia\Response;
 use Appwrite\Utopia\Response\Model;
 use Utopia\Database\Document;
 
-class VideoProvider extends Model
+class VideoDrmProvider extends Model
 {
     public function __construct()
     {
-        parent::__construct(Response::MODEL_VIDEO_PROVIDER);
+        parent::__construct(Response::MODEL_VIDEO_DRM_PROVIDER);
     }
 
     /**

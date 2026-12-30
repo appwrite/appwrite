@@ -530,7 +530,7 @@ fn video() -> Model {
     model.required(
         "protection",
         "enum",
-        "How the video is protected: `none`, or `drm` when its renditions are encrypted and play only with a licence from one of the project's video providers.",
+        "How the video is protected: `none`, or `drm` when its renditions are encrypted and play only with a licence from one of the project's video DRM providers.",
         "none",
         "none",
     );
@@ -572,12 +572,12 @@ fn video_profile() -> Model {
     model
 }
 
-fn video_provider() -> Model {
-    let mut model = Model::named("Video provider");
-    model.required("$id", "string", "Video provider ID.", "", "5e5ea5c16897e");
-    model.required("$createdAt", "datetime", "Video provider creation time in ISO 8601 format.", "", DATETIME);
-    model.required("$updatedAt", "datetime", "Video provider update date in ISO 8601 format.", "", DATETIME);
-    model.required("name", "string", "Video provider name.", "", "Axinom");
+fn video_drm_provider() -> Model {
+    let mut model = Model::named("Video DRM provider");
+    model.required("$id", "string", "Video DRM provider ID.", "", "5e5ea5c16897e");
+    model.required("$createdAt", "datetime", "Video DRM provider creation time in ISO 8601 format.", "", DATETIME);
+    model.required("$updatedAt", "datetime", "Video DRM provider update date in ISO 8601 format.", "", DATETIME);
+    model.required("name", "string", "Video DRM provider name.", "", "Axinom");
     model.required("provider", "string", "DRM provider type, such as `axinom`.", "", "axinom");
     model.required("enabled", "boolean", "Whether the provider licenses protected videos.", false, true);
     model.optional(
@@ -711,7 +711,7 @@ pub fn register_reviews_models(models: &mut Models) {
     models.insert("video".into(), video());
     models.insert("videoCodec".into(), video_codec());
     models.insert("videoProfile".into(), video_profile());
-    models.insert("videoProvider".into(), video_provider());
+    models.insert("videoDrmProvider".into(), video_drm_provider());
     models.insert("videoRendition".into(), video_rendition());
     models.insert("videoCaption".into(), video_caption());
     models.insert("mock".into(), mock());
