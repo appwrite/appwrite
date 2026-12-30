@@ -261,7 +261,11 @@ Videos:
 Errors:
   - 'crates/appwrite/errors/**'
   - 'apps/worker-errors/**'
+  - 'apps/worker-functions/**'
   - 'src/Appwrite/Errors/**'
+  - 'src/Appwrite/Bus/Listeners/Errors.php'
+  - 'src/Appwrite/Event/Message/Error.php'
+  - 'src/Appwrite/Event/Publisher/Error.php'
   - 'tests/e2e/Services/Errors/**'
 
 VCSGitea:
@@ -431,8 +435,8 @@ worker-functions:
   - 'Cargo.toml'
   - 'rust-toolchain.toml'
   - 'apps/worker-functions/**'
-  - 'crates/appwrite/runtimes/**'
-  - 'crates/utopia/{async,auth,cache,circuit-breaker,client,config,database,dsn,lock,php-std,pools,queue,span,system,telemetry,validators}/**'
+  - 'crates/appwrite/{errors,runtimes}/**'
+  - 'crates/utopia/{async,auth,cache,circuit-breaker,client,config,database,dsn,lock,php-std,pools,queue,span,system,telemetry,user-agent,validators}/**'
 
 worker-mails:
   - 'Cargo.toml'

@@ -12,6 +12,7 @@ use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Event\Publisher\Certificate as CertificatePublisher;
 use Appwrite\Event\Publisher\Database as DatabasePublisher;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
+use Appwrite\Event\Publisher\Error as ErrorPublisher;
 use Appwrite\Event\Publisher\Execution as ExecutionPublisher;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Event\Publisher\Jobs as JobsPublisher;
@@ -232,6 +233,11 @@ $container->set('publisherForUsage', fn (Publisher $publisher) => new UsagePubli
 $container->set('publisherForExecutions', fn (Publisher $publisher) => new ExecutionPublisher(
     $publisher,
     new Queue(System::getEnv('_APP_EXECUTIONS_QUEUE_NAME', Event::EXECUTIONS_QUEUE_NAME))
+), ['publisher']);
+
+$container->set('publisherForErrors', fn (Publisher $publisher) => new ErrorPublisher(
+    $publisher,
+    new Queue(System::getEnv('_APP_ERRORS_QUEUE_NAME', Event::ERRORS_QUEUE_NAME))
 ), ['publisher']);
 
 $container->set('publisherForFunctions', fn (Publisher $publisher) => new FunctionPublisher(

@@ -50,6 +50,8 @@ class Event
 
     public const EXECUTIONS_QUEUE_NAME = 'v1-executions';
 
+    public const ERRORS_QUEUE_NAME = 'v1-errors';
+
     public const MIGRATIONS_QUEUE_NAME = 'v1-migrations';
 
     public const VIDEOS_QUEUE_NAME = 'v1-videos';

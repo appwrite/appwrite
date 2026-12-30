@@ -1,6 +1,7 @@
 *
 !Cargo.toml
 !rust-toolchain.toml
+!crates/appwrite/errors
 !crates/appwrite/runtimes
 !crates/utopia/async
 !crates/utopia/auth
@@ -17,6 +18,7 @@
 !crates/utopia/span
 !crates/utopia/system
 !crates/utopia/telemetry
+!crates/utopia/user-agent
 !crates/utopia/validators
 !apps/worker-functions
 **/target

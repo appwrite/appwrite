@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use appwrite_errors::event::{Client, Event, Level, Message, Project as ErrorsProject};
 use md5::{Digest, Md5};
 use php_std::Value as PhpValue;
 use redis::aio::ConnectionManager;
@@ -26,6 +27,9 @@ pub const ALLOWLIST_HEADERS_REQUEST: &[&str] =
 
 /// `FUNCTION_ALLOWLIST_HEADERS_RESPONSE`.
 pub const ALLOWLIST_HEADERS_RESPONSE: &[&str] = &["content-type", "content-length"];
+
+/// How much of a failed execution's error output goes to `v1-errors`, from its end.
+const ERROR_TAIL: usize = 64 * 1024;
 
 /// `Appwrite\Event\Redelivery::TTL` (7 days).
 pub const REDELIVERY_TTL_SECS: i64 = 60 * 60 * 24 * 7;
@@ -599,6 +603,58 @@ pub fn build_execution_message(project: &ProjectContext, execution: &Map<String,
     })
 }
 
+/// Builds the `v1-errors` message (`appwrite_errors::event::Message`) of a failed execution, or
+/// of one that wrote to stderr; `None` for any other. `worker-errors` reads the trace from it.
+pub fn build_error_message(
+    project: &ProjectContext,
+    function: &FunctionRecord,
+    execution: &Map<String, Value>,
+) -> Option<Value> {
+    let status = val_str(execution.get("status"));
+    let errors = val_str(execution.get("errors"));
+    if status != "failed" && errors.is_empty() {
+        return None;
+    }
+    let execution_id = val_str(execution.get("$id"));
+    let message = if errors.is_empty() {
+        let code = execution.get("responseStatusCode").and_then(Value::as_i64).unwrap_or(0);
+        format!("The execution failed with status code {code}.")
+    } else {
+        // The error a runtime caught is the last thing it wrote.
+        let mut start = errors.len().saturating_sub(ERROR_TAIL);
+        while !errors.is_char_boundary(start) {
+            start += 1;
+        }
+        errors[start..].to_owned()
+    };
+    let runtime = function.runtime.split('-').next().unwrap_or_default();
+    let message = Message {
+        project: ErrorsProject { id: project.id.clone(), sequence: project.sequence.clone() },
+        event: Event {
+            // A redelivered execution makes the same event, which the errors worker stores once.
+            event_id: hex::encode(Md5::digest(execution_id.as_bytes())),
+            timestamp: val_str(execution.get("$updatedAt")),
+            level: if status == "failed" { Level::Error } else { Level::Warning },
+            platform: runtime.to_owned(),
+            message,
+            transaction: val_str(execution.get("requestPath")),
+            release: val_str(execution.get("deploymentId")),
+            tags: [("trigger", val_str(execution.get("trigger"))), ("runtime", function.runtime.clone())]
+                .into_iter()
+                .filter(|(_, value)| !value.is_empty())
+                .map(|(key, value)| (key.to_owned(), value))
+                .collect(),
+            resource_type: "function".to_owned(),
+            resource_id: function.id.clone(),
+            execution_id,
+            ..Event::default()
+        },
+        received_at: utopia_database::datetime::now(),
+        client: Client::default(),
+    };
+    serde_json::to_value(message).ok()
+}
+
 /// Builds the `v1-webhooks` message (`Appwrite\Event\Webhook`).
 pub fn build_webhook_message(
     project: &ProjectContext,
@@ -810,11 +866,13 @@ pub struct Publishers {
     executions: Arc<Publisher>,
     usage: Arc<Publisher>,
     webhooks: Arc<Publisher>,
+    errors: Arc<Publisher>,
     pubsub: Option<ConnectionManager>,
     pub functions_queue: String,
     pub executions_queue: String,
     pub usage_queue: String,
     pub webhooks_queue: String,
+    pub errors_queue: String,
 }
 
 impl Publishers {
@@ -834,11 +892,14 @@ impl Publishers {
         let executions_dsn = config.resolve_queue_dsn(config.queue.executions_dsn.as_ref());
         let usage_dsn = config.resolve_queue_dsn(config.queue.usage_dsn.as_ref());
         let webhooks_dsn = config.resolve_queue_dsn(config.queue.webhooks_dsn.as_ref());
+        let errors_dsn = config.resolve_queue_dsn(config.queue.errors_dsn.as_ref());
 
         let functions = get_or_connect(functions_dsn).await?;
         let executions = get_or_connect(executions_dsn).await?;
         let usage = get_or_connect(usage_dsn).await?;
         let webhooks = get_or_connect(webhooks_dsn).await?;
+        // Disabled capture never publishes, so its broker need not be reachable.
+        let errors = if config.errors() { get_or_connect(errors_dsn).await? } else { functions.clone() };
 
         let pubsub = match config.resolve_pubsub_dsn() {
             Some(pubsub_url) => {
@@ -854,11 +915,13 @@ impl Publishers {
             executions,
             usage,
             webhooks,
+            errors,
             pubsub,
             functions_queue: config.queue.functions_name.clone(),
             executions_queue: config.queue.executions_name.clone(),
             usage_queue: config.queue.usage_name.clone(),
             webhooks_queue: config.queue.webhooks_name.clone(),
+            errors_queue: config.queue.errors_name.clone(),
         })
     }
 
@@ -876,6 +939,10 @@ impl Publishers {
 
     pub async fn publish_webhook(&self, payload: &Value) -> Result<String, String> {
         self.webhooks.publish(&self.webhooks_queue, payload).await.map_err(|e| e.to_string())
+    }
+
+    pub async fn publish_error(&self, payload: &Value) -> Result<String, String> {
+        self.errors.publish(&self.errors_queue, payload).await.map_err(|e| e.to_string())
     }
 
     pub async fn publish_realtime(&self, messages: &[Value]) -> Result<(), String> {
@@ -1069,5 +1136,42 @@ mod tests {
         assert!(should_drop_execution_log(Some(383496), &rates));
         assert!(!should_drop_execution_log(Some(1), &rates));
         assert!(!should_drop_execution_log(Some(999), &rates));
+    }
+
+    #[test]
+    fn reports_a_failed_or_noisy_execution_to_errors() {
+        let project = ProjectContext { id: "proj1".into(), sequence: "10".into(), ..Default::default() };
+        let function = FunctionRecord { id: "fn1".into(), runtime: "python-3.12".into(), ..Default::default() };
+        let mut execution = Map::new();
+        execution.insert("$id".into(), json!("ex1"));
+        execution.insert("$updatedAt".into(), json!("2026-12-29 10:00:00.000"));
+        execution.insert("deploymentId".into(), json!("dep1"));
+        execution.insert("trigger".into(), json!("schedule"));
+        execution.insert("status".into(), json!("completed"));
+        execution.insert("errors".into(), json!(""));
+        assert!(build_error_message(&project, &function, &execution).is_none());
+
+        execution.insert("status".into(), json!("failed"));
+        execution.insert("responseStatusCode".into(), json!(500));
+        let message: Message =
+            serde_json::from_value(build_error_message(&project, &function, &execution).unwrap()).unwrap();
+        assert_eq!((message.project.id.as_str(), message.project.sequence.as_str()), ("proj1", "10"));
+        let event = &message.event;
+        assert_eq!(event.event_id, hex::encode(Md5::digest(b"ex1")));
+        assert_eq!((event.release.as_str(), event.platform.as_str(), event.level), ("dep1", "python", Level::Error));
+        assert_eq!(
+            (event.resource_type.as_str(), event.resource_id.as_str(), event.execution_id.as_str()),
+            ("function", "fn1", "ex1")
+        );
+        assert_eq!(event.message, "The execution failed with status code 500.");
+        assert_eq!(event.tags["trigger"], "schedule");
+
+        execution.insert("status".into(), json!("completed"));
+        execution.insert("errors".into(), json!(format!("{}ValueError: é", "x".repeat(ERROR_TAIL))));
+        let message: Message =
+            serde_json::from_value(build_error_message(&project, &function, &execution).unwrap()).unwrap();
+        assert_eq!(message.event.level, Level::Warning);
+        assert!(message.event.message.ends_with("ValueError: é"));
+        assert!(message.event.message.len() <= ERROR_TAIL);
     }
 }

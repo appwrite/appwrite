@@ -77,6 +77,7 @@ pub trait Listener: Send + Sync {
 /// CE's listeners, in the order of `app/listeners.php`.
 pub fn listeners() -> Vec<Box<dyn Listener>> {
     vec![
+        Box::new(listeners::Errors),
         Box::new(listeners::ExecutionCancelledCleanup),
         Box::new(listeners::Log),
         Box::new(listeners::Mails),

@@ -49,7 +49,7 @@ use crate::db::{Databases, ScheduleStore};
 pub use crate::events::ProjectContext;
 use crate::events::{
     ALLOWLIST_HEADERS_REQUEST, ALLOWLIST_HEADERS_RESPONSE, DeploymentPayload, FunctionMessage, FunctionRecord,
-    Publishers, Redelivery, UserContext, build_execution_message, build_function_event_message,
+    Publishers, Redelivery, UserContext, build_error_message, build_execution_message, build_function_event_message,
     build_realtime_messages, build_usage_message, build_webhook_message, execution_public_payload,
     filter_allowlisted_headers, generate_execution_update_events, should_drop_execution_log, strip_reserved_headers,
     truncate_output,
@@ -1002,6 +1002,14 @@ async fn dispatch_execution_completed(
     execution: &Map<String, Value>,
     spec: crate::runtimes::Specification,
 ) {
+    // Before sampling, so every failure is reported.
+    if state.config.errors()
+        && let Some(error_msg) = build_error_message(project, function, execution)
+        && let Err(err) = state.publishers.publish_error(&error_msg).await
+    {
+        span.set("execution.capture.error", err);
+    }
+
     if should_drop_execution_log(project.sequence_i64(), &state.sample_rates) {
         span.set("execution.sampled", true);
     } else {

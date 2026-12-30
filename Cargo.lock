@@ -7736,6 +7736,7 @@ name = "worker-functions"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
+ "appwrite-errors",
  "appwrite-runtimes",
  "base64 0.22.1",
  "getrandom 0.3.4",

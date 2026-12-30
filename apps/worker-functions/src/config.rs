@@ -47,6 +47,10 @@ pub struct Config {
     #[key(env = "_APP_UPDATE_TEAM_ACCESS", path = "update_team_access", default = "disabled")]
     pub update_team_access: String,
 
+    /// `disabled` turns Errors off: failed executions are then not reported to `v1-errors`.
+    #[key(env = "_APP_ERRORS", path = "errors", default = "enabled")]
+    pub errors: String,
+
     /// Where utopia-queue's OTLP metrics are exported. Without it they are no-ops.
     #[key(env = "_APP_TELEMETRY_ENDPOINT_METRICS", path = "telemetry.metrics")]
     pub metrics: Option<String>,
@@ -95,6 +99,9 @@ pub struct QueueConfig {
     #[key(env = "_APP_WEBHOOK_QUEUE_NAME", path = "queue.webhooks", Text::new(256), default = "v1-webhooks")]
     pub webhooks_name: String,
 
+    #[key(env = "_APP_ERRORS_QUEUE_NAME", path = "queue.errors", Text::new(256), default = "v1-errors")]
+    pub errors_name: String,
+
     /// Shared queue connection DSN (`[name=]nats://...` or `redis://...`).
     #[key(env = "_APP_CONNECTIONS_QUEUE", path = "queue.default_dsn")]
     pub default_dsn: Option<Secret<String>>,
@@ -114,6 +121,10 @@ pub struct QueueConfig {
     /// Override DSN for `v1-webhooks`.
     #[key(env = "_APP_CONNECTIONS_QUEUE_WEBHOOKS", path = "queue.webhooks_dsn")]
     pub webhooks_dsn: Option<Secret<String>>,
+
+    /// Override DSN for `v1-errors`.
+    #[key(env = "_APP_CONNECTIONS_QUEUE_ERRORS", path = "queue.errors_dsn")]
+    pub errors_dsn: Option<Secret<String>>,
 }
 
 /// OpenRuntimes Executor connection settings.
@@ -358,6 +369,10 @@ impl Config {
     /// Whether `teams.accessedAt` should be updated alongside `projects.accessedAt`.
     pub fn update_team_access(&self) -> bool {
         self.update_team_access.eq_ignore_ascii_case("enabled")
+    }
+
+    pub fn errors(&self) -> bool {
+        self.errors.trim() != "disabled"
     }
 
     /// `http` if `_APP_OPTIONS_FORCE_HTTPS == "disabled"`, else `https`.
