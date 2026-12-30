@@ -1,20 +1,18 @@
 //! Staged operations whose data is stored sealed (`StagedData`): they read and commit as the ones
-//! stored as they are, and both can be in one transaction.
-//!
-//! On its own in this file: `_APP_OPENSSL_KEY_V1` is read from the environment once per process.
+//! stored as they are, both can be in one transaction, and writes to a collection with an
+//! encrypted attribute are staged that way.
 
 mod support;
 
 use serde_json::json;
-use support::{document, key, remove_databases, send_json, stack, transaction_collections};
-use utopia_database::Value;
+use support::{column, document, key, remove_databases, send_json, stack, transaction_collections};
+use utopia_database::{Attribute, PermissionType, Value};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
 
 #[utopia_async::test]
 async fn sealed_operations_read_and_commit_as_the_ones_stored_as_they_are() {
-    // SAFETY: the only test of this process, before anything else reads the environment.
-    unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", "server-key") };
+    support::set_encryption_key();
     let stack = stack("tx-sealed").await;
     let db = &stack.seeded.db;
     transaction_collections(db).await;
@@ -28,7 +26,7 @@ async fn sealed_operations_read_and_commit_as_the_ones_stored_as_they_are() {
 
     let sealed = |data: serde_json::Value| {
         let data = json!({"transaction": sequence, "data": data});
-        json!({"$sealed": appwrite_core::crypto::encrypt("server-key", "1", data.to_string().as_bytes())})
+        json!({"$sealed": appwrite_core::crypto::encrypt(support::OPENSSL_KEY, "1", data.to_string().as_bytes())})
     };
     let operations = [
         ("create", "new", sealed(json!({"$id": "new", "title": "Sealed", "pages": 7}))),
@@ -65,4 +63,64 @@ async fn sealed_operations_read_and_commit_as_the_ones_stored_as_they_are() {
         assert_eq!(stack.get(&format!("{BOOKS}/{id}"), &keyed).await.body["title"], title);
     }
     remove_databases("tx-sealed");
+}
+
+/// Writes to a collection with an encrypted attribute are staged encrypted, by each endpoint, and
+/// committed; those to one without are staged as they are.
+#[utopia_async::test]
+async fn writes_to_a_collection_with_an_encrypted_attribute_are_staged_sealed() {
+    support::set_encryption_key();
+    let stack = stack("tx-seal").await;
+    let (db, legacy) = (&stack.seeded.db, &stack.seeded.legacy);
+    transaction_collections(db).await;
+    let any = ["read(\"any\")"];
+    let mut secret = Attribute::string("secret", 1024);
+    secret.filters = vec!["encrypt".to_owned()];
+    let columns = vec![column(Attribute::string("title", 128), "string"), column(secret, "string")];
+    support::collection_of(db, legacy, "legacy", "safes", &any, false, true, columns).await;
+    let fields = [("status", Value::from("pending")), ("operations", Value::Int(0)), ("type", Value::from("legacy"))];
+    db.authorization().skip(db.create_document("transactions", document("t1", &[], &fields))).await.unwrap();
+
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let safes = "/v1/databases/legacy/collections/safes/documents";
+    let of = |action: &str, collection: &str, id: &str, data: serde_json::Value| json!({"action": action, "databaseId": "legacy", "collectionId": collection, "documentId": id, "data": data});
+    for (method, target, body) in [
+        (
+            "POST",
+            safes.to_owned(),
+            json!({"documentId": "s1", "data": {"title": "One", "secret": "plain-one"}, "transactionId": "t1"}),
+        ),
+        ("PATCH", format!("{safes}/s1"), json!({"data": {"secret": "plain-two"}, "transactionId": "t1"})),
+        (
+            "POST",
+            "/v1/databases/transactions/t1/operations".to_owned(),
+            json!({"operations": [
+                of("create", "safes", "s2", json!({"title": "Two", "secret": "plain-three"})),
+                of("create", "books", "n1", json!({"title": "Not secret"})),
+            ]}),
+        ),
+    ] {
+        let answer = send_json(&stack.platform, method, &target, &keyed, Some(&body)).await;
+        assert!(answer.status < 300, "{method} {target}: {}", answer.raw);
+    }
+
+    let logs =
+        db.skip_filters(None::<&[&str]>, db.find("transactionLogs", Vec::new(), PermissionType::Read)).await.unwrap();
+    let stored: Vec<String> =
+        logs.iter().map(|log| utopia_database::value::to_text(log.get("data").unwrap())).collect();
+    assert_eq!(stored.len(), 4);
+    assert!(!stored.iter().any(|data| data.contains("plain-")), "{stored:?}");
+    assert_eq!(stored.iter().filter(|data| data.contains("$sealed")).count(), 3, "{stored:?}");
+    assert!(stored.iter().any(|data| data.contains("Not secret")), "{stored:?}");
+
+    let staged = stack.get(&format!("{safes}/s1?transactionId=t1"), &keyed).await;
+    assert_eq!(staged.body["secret"], "plain-two", "{}", staged.raw);
+    let commit = json!({"commit": true});
+    let committed = send_json(&stack.platform, "PATCH", "/v1/databases/transactions/t1", &keyed, Some(&commit)).await;
+    assert_eq!(committed.body["status"], "committed", "{}", committed.raw);
+    for (id, secret) in [("s1", "plain-two"), ("s2", "plain-three")] {
+        assert_eq!(stack.get(&format!("{safes}/{id}"), &keyed).await.body["secret"], secret);
+    }
+    remove_databases("tx-seal");
 }

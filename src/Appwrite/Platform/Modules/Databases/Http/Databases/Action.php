@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Databases\Http\Databases;
 
+use Appwrite\Databases\StagedData;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action as AppwriteAction;
 use Appwrite\Utopia\Cache\ListCache;
@@ -312,10 +313,12 @@ class Action extends AppwriteAction
      * cannot claim the transaction between these checks and the write.
      *
      * @param array<Document> $logs
+     * @param array<Document> $collections The collections of the operations, which tell what is stored encrypted
      * @throws Exception
      */
-    protected function stage(Database $dbForProject, string $transactionId, array $logs, int $max, bool $readBack = false): Document
+    protected function stage(Database $dbForProject, string $transactionId, array $logs, array $collections, int $max, bool $readBack = false): Document
     {
+        $logs = StagedData::seal($logs, $collections);
         $current = new Document();
         $expired = false;
 

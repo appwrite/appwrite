@@ -1319,7 +1319,9 @@ async fn project_keys(platform: &Database) {
     static ONCE: std::sync::Once = std::sync::Once::new();
     // SAFETY: set once, before anything reads the environment. 32 bytes in base64, as `Wrapper\Env` needs.
     ONCE.call_once(|| unsafe {
-        std::env::set_var("_APP_OPENSSL_KEY_V3", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+        std::env::set_var("_APP_OPENSSL_KEY_V3", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=");
+        // What staged operations are encrypted with.
+        std::env::set_var("_APP_OPENSSL_KEY_V1", OPENSSL_KEY);
     });
     let mut attributes: Vec<Attribute> = [
         "projectInternalId",

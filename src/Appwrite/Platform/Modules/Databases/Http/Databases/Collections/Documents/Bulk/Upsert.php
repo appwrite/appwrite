@@ -165,7 +165,7 @@ class Upsert extends Action
                 'data' => $documents,
             ]);
 
-            $this->stage($dbForProject, $transactionId, [$staged], $maxBatch);
+            $this->stage($dbForProject, $transactionId, [$staged], [$collection], $maxBatch);
 
             $queueForEvents->reset();
 

@@ -189,7 +189,7 @@ pub(crate) async fn change(
         data.put("value", value.clone());
         data.put(change.bound(), bound.unwrap_or(Value::Null));
         let log = staging::log(&parents, &transaction, Some(&document_id), action, data.into_array());
-        staging::stage(context, &db, id, vec![log], max).await?;
+        staging::stage(context, &db, id, &parents, log, max).await?;
 
         // PHP returns the requested delta. The row changes and publishes its event at commit.
         context.events().event = Some(String::new());

@@ -252,7 +252,7 @@ pub(crate) async fn create(context: &mut ActionContext<'_>, api: Api, creation: 
                 .map_err(|error| staging::refused(error, api, &collection_id))?;
         }
         let log = staging::log(&parents, &transaction, Some(&id), "create", document.array_copy());
-        staging::stage(context, &db, transaction_id, vec![log], max).await?;
+        staging::stage(context, &db, transaction_id, &parents, log, max).await?;
         let answer = staging::answer(api, &id, &collection_id, &database_id, &[document.as_array()]);
         let mut response = model::render_document(context.render(), api, answer)?;
         response.set_status(StatusCode::CREATED);
