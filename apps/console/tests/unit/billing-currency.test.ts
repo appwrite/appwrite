@@ -26,6 +26,8 @@ import {
   formatDedicatedMonthlyPrice,
 } from '@/lib/database-create-pricing'
 import { mapDedicatedDatabaseSpecifications } from '@/lib/database-specs'
+// The countries the server's locale answers `eu: true` for.
+import euCountries from '../../../../app/config/locale/eu.json'
 
 describe('formatCurrency', () => {
   test('keeps USD output unchanged', () => {
@@ -125,16 +127,20 @@ describe('getCountryCurrency', () => {
     // Joined the euro area in 2023 and 2026.
     ['HR', 'EUR'],
     ['BG', 'EUR'],
-    // In the EU with a currency of their own.
-    ['SE', 'USD'],
-    ['PL', 'USD'],
-    ['DK', 'USD'],
+    // Uses the euro outside the EU.
+    ['ME', 'EUR'],
+    // In Europe, outside the EU.
     ['CH', 'USD'],
+    ['NO', 'USD'],
     ['US', 'USD'],
     ['IN', 'USD'],
     [null, 'USD'],
   ])('%p pays in %p', (country, currency) => {
     expect(getCountryCurrency(country)).toBe(currency)
+  })
+
+  test.each(euCountries)('%p is in the EU and pays in euros', (country) => {
+    expect(getCountryCurrency(country)).toBe('EUR')
   })
 })
 
