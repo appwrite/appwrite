@@ -41,6 +41,7 @@ pub const ROUTES: &[(Route, u8)] = &[
     (account::email::update::ROUTE, 48),
     (account::phone::update::ROUTE, 50),
     (account::prefs::update::ROUTE, 5),
+    (account::receipts::update::ROUTE, 73),
     (account::status::update::ROUTE, 6),
     (account::recovery::create::ROUTE, 57),
     (account::recovery::update::ROUTE, 58),

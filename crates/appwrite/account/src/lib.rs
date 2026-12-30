@@ -243,6 +243,7 @@ mod tests {
             ("PUT", "/v1/account/passkeys/:passkeyId/verification", "updatePasskeyVerification"),
             ("POST", "/v1/account/tokens/qr", "createQRToken"),
             ("PATCH", "/v1/account/tokens/qr/:tokenId/status", "updateQRTokenStatus"),
+            ("PATCH", "/v1/account/receipts/:type", "updateReceipts"),
         ];
         assert_eq!(routes, expected);
     }

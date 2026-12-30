@@ -14,6 +14,7 @@ pub mod passkeys;
 pub mod password;
 pub mod phone;
 pub mod prefs;
+pub mod receipts;
 pub mod recovery;
 pub mod sessions;
 pub mod status;
