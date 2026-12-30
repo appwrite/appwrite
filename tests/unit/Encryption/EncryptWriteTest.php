@@ -11,6 +11,7 @@ use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Migration\Version\V25;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Encryption\Fakes\RecordingSQLite;
 use Tests\Unit\Encryption\Fakes\SealedDatabase;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
@@ -25,9 +26,11 @@ use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
+use Utopia\DI\Container;
 use Utopia\Pools\Adapter\Stack;
 use Utopia\Pools\Group;
 use Utopia\Pools\Pool;
+use Utopia\Queue\Message;
 use Utopia\Registry\Registry;
 
 /**
@@ -549,6 +552,106 @@ final class EncryptWriteTest extends TestCase
         $this->assertSame('secret', $this->read($this->dbForPlatform, 'webhooks', 'hook', 'httpPass'));
     }
 
+    /**
+     * @param 'request'|'worker' $process
+     */
+    #[DataProvider('processes')]
+    public function testAPlatformRowOfTheProjectBeingServedNeedsNoVersionQuery(string $process): void
+    {
+        $connection = $this->startRecording();
+        $alpha = $this->newProject('alpha');
+        $database = $this->platformServing('alpha', $process);
+
+        $connection->finds = [];
+        foreach ($this->projectRows($alpha) as $collection => [$attribute, $row]) {
+            $database->getAuthorization()->skip(fn () => $database->createDocument($collection, new Document(['$id' => 'one', $attribute => 'plain text', ...$row])));
+            // An update encrypts the row's value again, whatever it changes
+            $database->getAuthorization()->skip(fn () => $database->updateDocument($collection, 'one', new Document(['name' => 'after'])));
+        }
+        $this->assertNotContains('projects', $connection->finds);
+
+        foreach ($this->projectRows($alpha) as $collection => [$attribute]) {
+            $this->assertSame($alpha . ':1', $this->stored($this->dbForPlatform, $collection, 'one', $attribute)['key'], $collection);
+            $this->assertSame('plain text', $this->read($this->dbForPlatform, $collection, 'one', $attribute), $collection);
+        }
+    }
+
+    /**
+     * @param 'request'|'worker' $process
+     */
+    #[DataProvider('processes')]
+    public function testAPlatformRowOfAnotherProjectIsWrittenWithThatProjectsVersion(string $process): void
+    {
+        $connection = $this->startRecording();
+        $this->newProject('alpha');
+        $beta = $this->newProject('beta');
+        $this->rotate('beta', 2);
+        $database = $this->platformServing('alpha', $process);
+
+        foreach ($this->projectRows($beta) as $collection => [$attribute, $row]) {
+            $connection->finds = [];
+            $database->getAuthorization()->skip(fn () => $database->createDocument($collection, new Document(['$id' => 'one', $attribute => 'plain text', ...$row])));
+
+            $this->assertSame(['projects'], $connection->finds, $collection);
+            $this->assertSame($beta . ':2', $this->stored($this->dbForPlatform, $collection, 'one', $attribute)['key'], $collection);
+        }
+    }
+
+    /**
+     * @param 'request'|'worker' $process
+     */
+    #[DataProvider('processes')]
+    public function testAPlatformRowOfAProjectReadBeforeItHadAKeyTakesTheVersionOfItsRow(string $process): void
+    {
+        $connection = $this->startRecording();
+        $alpha = $this->keylessProject('alpha');
+        $database = $this->platformServing('alpha', $process);
+        $this->rotate('alpha', 1);
+
+        $connection->finds = [];
+        $database->getAuthorization()->skip(fn () => $database->createDocument('webhooks', new Document(['$id' => 'one', 'projectInternalId' => $alpha, 'httpPass' => 'plain text'])));
+
+        $this->assertSame(['projects'], $connection->finds);
+        $this->assertSame($alpha . ':1', $this->stored($this->dbForPlatform, 'webhooks', 'one', 'httpPass')['key']);
+    }
+
+    /**
+     * @param 'request'|'worker' $process
+     */
+    #[DataProvider('processes')]
+    public function testProjectsServedAtTheSameTimeKeepTheirOwnVersions(string $process): void
+    {
+        // Both draw the pool's one connection in turn
+        $connection = $this->startRecording();
+        $projects = ['alpha' => $this->newProject('alpha'), 'beta' => $this->newProject('beta')];
+        $this->rotate('beta', 2);
+        $databases = [];
+        foreach (\array_keys($projects) as $id) {
+            $databases[$id] = $this->platformServing($id, $process);
+        }
+
+        $connection->finds = [];
+        foreach (['first', 'second'] as $round) {
+            foreach ($projects as $id => $sequence) {
+                $databases[$id]->getAuthorization()->skip(fn () => $databases[$id]->createDocument('webhooks', new Document(['$id' => $id . $round, 'projectInternalId' => $sequence, 'httpPass' => 'plain text'])));
+            }
+        }
+        $this->assertNotContains('projects', $connection->finds);
+
+        foreach (['first', 'second'] as $round) {
+            $this->assertSame($projects['alpha'] . ':1', $this->stored($this->dbForPlatform, 'webhooks', 'alpha' . $round, 'httpPass')['key']);
+            $this->assertSame($projects['beta'] . ':2', $this->stored($this->dbForPlatform, 'webhooks', 'beta' . $round, 'httpPass')['key']);
+        }
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function processes(): array
+    {
+        return ['a request' => ['request'], 'a job' => ['worker']];
+    }
+
     public function testConsoleValuesUseTheConsoleKey(): void
     {
         $this->projectKeys->create(new Document(['$id' => Owner::CONSOLE_PROJECT, '$sequence' => Owner::CONSOLE_PROJECT]), 1);
@@ -665,6 +768,88 @@ final class EncryptWriteTest extends TestCase
         $this->assertSame($smtp, $project->getAttribute('smtp'));
 
         return $project->getSequence();
+    }
+
+    /**
+     * The platform of {@see self::start()} on a SQLite connection that records its queries, with the
+     * collections whose rows belong to a project.
+     */
+    private function startRecording(): RecordingSQLite
+    {
+        $connection = new RecordingSQLite();
+        $this->start(static fn (): Adapter => $connection);
+
+        $schemas = [
+            'installations' => ['projectInternalId', 'personalAccessToken'],
+            'schedules' => ['projectInternalId', 'data'],
+            'keys' => ['resourceInternalId', 'secret'],
+        ];
+        foreach ($schemas as $collection => [$owner, $attribute]) {
+            $this->dbForPlatform->createCollection(Collection::create(id: $collection, attributes: [
+                Attribute::id(key: $owner),
+                Attribute::string(key: 'resourceType', size: 128),
+                Attribute::string(key: 'name', size: 128),
+                Attribute::text(key: $attribute, size: 65535, filters: ['encrypt']),
+            ]));
+        }
+
+        return $connection;
+    }
+
+    /**
+     * Each kind of platform row a project writes: its encrypted attribute, and what names its project.
+     *
+     * @return array<string, array{string, array<string, string>}>
+     */
+    private function projectRows(string $sequence): array
+    {
+        return [
+            'webhooks' => ['httpPass', ['projectInternalId' => $sequence]],
+            'installations' => ['personalAccessToken', ['projectInternalId' => $sequence]],
+            'schedules' => ['data', ['resourceType' => SCHEDULE_RESOURCE_TYPE_FUNCTION, 'projectInternalId' => $sequence]],
+            'keys' => ['secret', ['resourceType' => RESOURCE_TYPE_PROJECTS, 'resourceInternalId' => $sequence]],
+        ];
+    }
+
+    /**
+     * The `dbForPlatform` of a request or a job of a project, from the resources that process registers.
+     *
+     * @param 'request'|'worker' $process
+     */
+    private function platformServing(string $projectId, string $process): Database
+    {
+        $register = $GLOBALS['register'];
+        $container = new Container();
+        $container->set('register', static fn (): Registry => $register);
+        $container->set('pools', static fn (): Group => $register->get('pools'));
+        $container->set('cache', static fn (): Cache => $register->get('cache'));
+        $container->set('console', static fn (): Document => new Document(['$id' => 'console', '$sequence' => 'console']));
+
+        if ($process === 'worker') {
+            (require __DIR__ . '/../../../app/init/worker/message.php')($container);
+            $container->set('message', static fn (): Message => new Message(['pid' => 'pid', 'queue' => 'v1-tests', 'timestamp' => 0, 'payload' => ['project' => ['$id' => $projectId]]]));
+        } else {
+            (require __DIR__ . '/../../../app/init/resources/request.php')($container);
+            $container->set('authorization', static fn (): Authorization => new Authorization());
+            $container->set('projectId', static fn (): string => $projectId);
+            // As the request's own, without its statement timeout, which SQLite does not have
+            $container->set('dbForPlatform', static fn (Factory $databaseFactory): Database => $databaseFactory->platform(), ['databaseFactory']);
+        }
+
+        $this->assertSame($projectId, $container->get('project')->getId());
+
+        return $container->get('dbForPlatform');
+    }
+
+    /**
+     * Give a project the key of a version, and make it the one it writes with.
+     */
+    private function rotate(string $id, int $version): void
+    {
+        $this->skip(function () use ($id, $version): void {
+            $this->projectKeys->create($this->dbForPlatform->getDocument('projects', $id), $version);
+            $this->dbForPlatform->updateDocument('projects', $id, new Document(['encryptionKeyVersion' => $version]));
+        });
     }
 
     /**
