@@ -290,7 +290,7 @@ pub fn log(id: &str, site: &str, status: &str, created: &str) -> Json {
     })
 }
 
-fn database_file(test: &str, name: &str) -> std::path::PathBuf {
+pub fn database_file(test: &str, name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("appwrite-sites-{}-{test}-{name}.sqlite", std::process::id()))
 }
 

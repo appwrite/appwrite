@@ -260,11 +260,9 @@ class Create extends Base
             $repository = $dbForPlatform->createDocument('repositories', $repository);
 
             try {
-                $repositoryWebhooks->ensure($providerAdapter, $installation, $dbForPlatform, $providerRepositoryId, $owner, $repositoryName);
+                $repositoryWebhooks->ensure($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
             } catch (\Throwable $error) {
-                // Don't leave an orphaned repositories document behind -- it
-                // would make the next retry's connection count look like a
-                // repeat, silently skipping webhook creation.
+                // A link left behind would count as the one that has the webhook when this is tried again
                 $dbForPlatform->deleteDocument('repositories', $repository->getId());
                 throw $error;
             }

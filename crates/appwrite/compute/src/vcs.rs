@@ -160,8 +160,8 @@ pub async fn link(
         ("providerPullRequestIds", strings(&[])),
     ])?;
     let link = db.create_document("repositories", link).await?;
-    if let Err(error) = ensure_webhook(context.config(), &db, adapter, installation, id, repository).await {
-        // A link left behind would count as one that has the webhook when this is tried again.
+    if let Err(error) = ensure_webhook(context.config(), &db, adapter, installation, &link, repository).await {
+        // A link left behind would count as the one that has the webhook when this is tried again.
         db.delete_document("repositories", link.id()).await?;
         return Err(error);
     }
@@ -175,18 +175,22 @@ async fn ensure_webhook(
     db: &Database,
     adapter: &dyn Git,
     installation: &Document,
-    id: &str,
+    link: &Document,
     repository: &Repository,
 ) -> Result<()> {
     let scopes = adapter.supported_webhook_scopes();
     if scopes.contains(&WebhookScope::Installation) || !scopes.contains(&WebhookScope::Repository) {
         return Ok(());
     }
+    // Links stored at the same moment see each other, so the order they were stored in decides which
+    // is the first.
     let links = vec![
         Query::equal("installationInternalId", [sequence_text(installation)]),
-        Query::equal("providerRepositoryId", [id]),
+        Query::equal("providerRepositoryId", [link.string_or_empty("providerRepositoryId")]),
+        Query::order_asc("$sequence", None),
     ];
-    if db.count("repositories", links, Some(2)).await? > 1 {
+    let first = db.find_one("repositories", links).await?;
+    if !first.is_empty() && first.id() != link.id() {
         return Ok(());
     }
 

@@ -161,7 +161,7 @@ class Create extends Action
         // An app gets every delivery of its installation; any other provider sends the pull
         // requests and comments reviews need only to a webhook on the repository itself.
         try {
-            $authorization->skip(fn () => $repositoryWebhooks->ensure($vcs, $installation, $dbForPlatform, $providerRepositoryId, $owner, $repositoryName));
+            $authorization->skip(fn () => $repositoryWebhooks->ensure($vcs, $installation, $dbForPlatform, $repository, $owner, $repositoryName));
         } catch (\Throwable $error) {
             $authorization->skip(fn () => $dbForPlatform->deleteDocument('repositories', $repository->getId()));
             throw $error;

@@ -16,11 +16,15 @@ class RepositoryWebhooks
     ) {
     }
 
+    /**
+     * Creates the webhook of a repository whose provider has none for the whole installation, with
+     * the first link to it. The caller stores the link before this, and removes it on failure.
+     */
     public function ensure(
         Git $adapter,
         Document $installation,
         Database $dbForPlatform,
-        string $providerRepositoryId,
+        Document $repository,
         string $owner,
         string $repositoryName,
     ): void {
@@ -34,13 +38,14 @@ class RepositoryWebhooks
             return;
         }
 
-        // The caller persists the current repository connection before this check.
-        $connections = $dbForPlatform->count('repositories', [
+        // Links stored at the same moment see each other, so the order they were stored in decides which is the first.
+        $first = $dbForPlatform->findOne('repositories', [
             Query::equal('installationInternalId', [$installation->getSequence()]),
-            Query::equal('providerRepositoryId', [$providerRepositoryId]),
-        ], 2);
+            Query::equal('providerRepositoryId', [$repository->getAttribute('providerRepositoryId')]),
+            Query::orderAsc('$sequence'),
+        ]);
 
-        if ($connections > 1) {
+        if (!$first->isEmpty() && $first->getId() !== $repository->getId()) {
             return;
         }
 
