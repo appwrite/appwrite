@@ -2183,6 +2183,12 @@
                 "filters": [
                     "subQueryCaptions"
                 ]
+            },
+            {
+                "key": "protection",
+                "type": "string",
+                "size": 16,
+                "default": "none"
             }
         ],
         "indexes": [
@@ -2369,6 +2375,12 @@
                 "key": "codec",
                 "type": "string",
                 "size": 255
+            },
+            {
+                "key": "encryption",
+                "type": "string",
+                "size": 16,
+                "default": ""
             },
             {
                 "key": "size",
@@ -2724,6 +2736,124 @@
                 "type": "key",
                 "attributes": [
                     "captionInternalId"
+                ]
+            }
+        ]
+    },
+    "videosDrmProviders": {
+        "$collection": "_metadata",
+        "$id": "videosDrmProviders",
+        "name": "Videos DRM Providers",
+        "attributes": [
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128
+            },
+            {
+                "key": "provider",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "enabled",
+                "type": "boolean",
+                "default": false
+            },
+            {
+                "key": "credentials",
+                "type": "string",
+                "size": 16384,
+                "default": [],
+                "filters": [
+                    "json",
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "options",
+                "type": "string",
+                "size": 16384,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_provider",
+                "type": "unique",
+                "attributes": [
+                    "provider"
+                ]
+            },
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "videosDrmKeys": {
+        "$collection": "_metadata",
+        "$id": "videosDrmKeys",
+        "name": "Videos DRM Keys",
+        "attributes": [
+            {
+                "key": "videoId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "videoInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "scheme",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "kid",
+                "type": "string",
+                "size": 32,
+                "required": true
+            },
+            {
+                "key": "value",
+                "type": "string",
+                "size": 512,
+                "required": true,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "iv",
+                "type": "string",
+                "size": 32
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_video_scheme",
+                "type": "unique",
+                "attributes": [
+                    "videoInternalId",
+                    "scheme"
                 ]
             }
         ]

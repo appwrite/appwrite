@@ -1,6 +1,7 @@
 //! `project_keys::file_key()` opens the file keys PHP wrapped with a project key
 //! (`tests/resources/encryption/file-key-vectors.json`) to the key PHP wrapped, for any
-//! file of the project and in no other project, as `Storage\Encryption::unwrap()` does.
+//! file of the project and in no other project, as `Storage\Encryption::unwrap()` does, and
+//! `new_file_key()` wraps a new one as `Storage\Encryption::create()` does.
 //!
 //! On its own in this file: `_APP_OPENSSL_KEY_V3` is read from the environment once per process.
 
@@ -101,4 +102,43 @@ async fn file_keys_open_in_their_project() {
         // The error never carries the wrapped key.
         assert!(!error.contains(&text(&reject["envelope"], "key")), "{name}");
     }
+}
+
+#[utopia_async::test]
+async fn a_new_file_key_is_wrapped_by_the_projects_current_key() {
+    let fixture: Json = serde_json::from_str(FIXTURE).unwrap();
+    let platform = platform(&fixture).await;
+    let version = vec![Attribute::integer("encryptionKeyVersion")];
+    let projects = Collection::create("projects", "projects", version, vec![], None, false, Default::default());
+    platform.create_collection(projects.unwrap()).await.unwrap();
+
+    let refused = |why: &str| Err(format!("Unable to load the project key: {why}"));
+    let missing = project_keys::new_file_key(&platform, "1").await;
+    assert_eq!(missing, refused("Project 1 not found, refusing to encrypt."));
+
+    let mut project = Document::default();
+    project.put("$id", Value::from("project1"));
+    project.put("encryptionKeyVersion", Value::Int(0));
+    platform.authorization().skip(platform.create_document("projects", project)).await.unwrap();
+    let unkeyed = project_keys::new_file_key(&platform, "1").await;
+    assert_eq!(unkeyed, refused("Project 1 has no encryption key version, refusing to encrypt."));
+
+    let at = async |version: i64| {
+        let mut patch = Document::default();
+        patch.put("encryptionKeyVersion", Value::Int(version));
+        platform.authorization().skip(platform.update_document("projects", "project1", patch)).await.unwrap();
+        project_keys::new_file_key(&platform, "1").await
+    };
+    assert_eq!(at(2).await, refused("Project key 1-2 not found."));
+
+    let (first, second) = (at(1).await.unwrap(), at(1).await.unwrap());
+    let mut keys = Vec::new();
+    for envelope in [&first, &second] {
+        let envelope = envelope.as_object().unwrap();
+        assert_eq!(envelope.keys().map(String::as_str).collect::<Vec<_>>(), ["key", "projectKey"]);
+        assert_eq!(envelope["projectKey"], "1:1");
+        keys.push(project_keys::file_key(&platform, envelope, "1", "any").await.unwrap());
+        assert_eq!(keys[keys.len() - 1].len(), 32);
+    }
+    assert!(keys[0] != keys[1] && first["key"] != second["key"], "every file has a key of its own");
 }

@@ -48,6 +48,7 @@ export interface RowContextMenuRow {
   data: Record<string, string | number | boolean | unknown>
   $createdAt?: string
   $updatedAt?: string
+  $permissions?: string[]
 }
 
 interface RowContextMenuProps {
@@ -129,6 +130,8 @@ export function RowContextMenu({
         dbKind,
         tableId,
         data as Record<string, unknown>,
+        undefined,
+        row.$permissions,
       )
     },
     onSuccess: async () => {

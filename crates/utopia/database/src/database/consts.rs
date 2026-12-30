@@ -66,15 +66,12 @@ pub const JOIN_DOCUMENT_SECURITY: &str = "joinDocumentSecurity";
 /// Maps each joined collection to the attributes a join without a select
 /// returns (`Database::JOIN_ATTRIBUTES`).
 pub const JOIN_ATTRIBUTES: &str = "joinAttributes";
+/// Maps each joined collection to the definitions of its
+/// [`JOIN_ATTRIBUTES`], by key (`Database::JOIN_DEFINITIONS`).
+pub const JOIN_DEFINITIONS: &str = "joinDefinitions";
 /// Under shared tables, maps each joined collection to the attributes its
 /// lookup indexes lead with (`Database::JOIN_INDEXED`).
 pub const JOIN_INDEXED: &str = "joinIndexed";
-
-/// Set on the collection of a distinct read that selects encrypted
-/// attributes: each hidden column to carry a row's `$id` in, mapped to the
-/// join alias it is read from (`""` for the collection read) and those
-/// attributes.
-pub(crate) const DISTINCT_ROW_IDS: &str = "distinctRowIds";
 
 /// The built-in filters (`Database::DEFAULT_FILTERS`).
 pub const DEFAULT_FILTERS: [&str; 7] = ["json", "datetime", "point", "linestring", "polygon", "vector", "object"];

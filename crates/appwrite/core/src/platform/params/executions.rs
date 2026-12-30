@@ -3,10 +3,12 @@
 use super::ActionContext;
 use crate::auth::execution_session;
 use crate::database::documents::User;
+use crate::platform::{ExecutionFailure, ExecutionStatus};
 use serde_json::Value;
 
 impl ActionContext<'_> {
-    pub fn execution_store(&self) -> &crate::executions::Store {
+    /// The ClickHouse of the executions, or why there is none.
+    pub fn executions(&self) -> &Result<utopia_clickhouse::Client, String> {
         &self.0.state.executions
     }
 
@@ -60,8 +62,16 @@ impl ActionContext<'_> {
     }
 
     /// Keeps the status a synchronous execution ended with for [`crate::platform::Hooks::measure`].
-    pub fn execution_ended(&mut self, status: &'static str) {
-        self.0.extensions.insert(crate::platform::ExecutionStatus(status));
+    pub fn execution_ended(&mut self, failure: Option<ExecutionFailure>) -> &'static str {
+        let status = if let Some(failure) = failure {
+            tracing::warn!(kind = failure.kind(), "Synchronous function execution failed");
+            self.0.extensions.insert(failure);
+            "failed"
+        } else {
+            "completed"
+        };
+        self.0.extensions.insert(ExecutionStatus(status));
+        status
     }
 
     pub fn execution_publish_failed(&self, step: &'static str) {

@@ -12,6 +12,7 @@ publish = false
 getrandom = "0.3"
 hex = "0.4"
 memchr.workspace = true
+php-std.workspace = true
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 utopia-client.workspace = true
 

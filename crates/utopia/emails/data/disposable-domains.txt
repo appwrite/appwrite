@@ -11937,6 +11937,7 @@ apptestqa.com
 apptip.net
 apptonic.tech
 apptova.com
+appwrite.email
 appxapi.com
 appxilo.com
 appxoly.tk

@@ -14,7 +14,7 @@ use utopia_database::{Database, Document, Value};
 
 use support::{
     ADA, Arguments, Commands, get, key, messages, platform, platform_cloud, pools, raw, recording_redis,
-    remove_databases, seed, send, send_json, send_multipart, settle,
+    remove_databases, seed, seed_with_key, send, send_json, send_multipart, settle,
 };
 
 fn temp_file(test: &str, name: &str, bytes: &[u8]) -> PathBuf {
@@ -296,7 +296,7 @@ async fn create_file_uploads_encrypts_compresses_and_reads_back_with_events_and_
     let _uploads = configure_uploads_env();
     let name = "create_happy";
     let pools = pools(name).await;
-    let (_, db) = seed(&pools).await;
+    let (_, db) = seed_with_key(&pools).await;
 
     set_bucket_fields(
         &db,
@@ -372,7 +372,7 @@ async fn create_file_chunked_upload_resumes_and_completes_idempotently() {
     let _uploads = configure_uploads_env();
     let name = "create_chunked";
     let pools = pools(name).await;
-    let (_, db) = seed(&pools).await;
+    let (_, db) = seed_with_key(&pools).await;
 
     // Enable segmented encryption (default true) and verify 2-chunk upload (> 5 MiB).
     set_bucket_fields(
@@ -465,7 +465,7 @@ async fn create_file_enforces_validators_permissions_extensions_and_signatures()
     let _uploads = configure_uploads_env();
     let name = "create_guards";
     let pools = pools(name).await;
-    let (_, db) = seed(&pools).await;
+    let (_, db) = seed_with_key(&pools).await;
 
     // Allow `.PNG` (mixed case with leading dot) only, cap size at 100 bytes, grant Ada create permission on `secure`.
     set_bucket_fields(
@@ -597,7 +597,7 @@ async fn create_file_rejects_out_of_range_content_range() {
     let _uploads = configure_uploads_env();
     let name = "storage-writes-out-of-range-content-range";
     let pools = pools(name).await;
-    let (_, _db) = seed(&pools).await;
+    let (_, _db) = seed_with_key(&pools).await;
     let app =
         platform(&pools, Arc::new(Memory::new()), recording_redis(Commands::default(), Arguments::default()), None)
             .await;

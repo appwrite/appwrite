@@ -97,6 +97,12 @@ final class SigningKey
      */
     public static function decode(string $token, string $algo = 'HS256', int $maxAge = 3600, int $leeway = 0): array
     {
+        // adhocore/jwt uses the header's `alg` and `kid` as array keys, which throws a TypeError for a JSON array or object
+        $header = \json_decode(\base64_decode(\strtr(\explode('.', $token)[0], '-_', '+/')), true);
+        if (\is_array($header) && (\is_array($header['alg'] ?? null) || \is_array($header['kid'] ?? null))) {
+            throw new JWTException('Invalid token: Malformed header', JWT::ERROR_TOKEN_INVALID);
+        }
+
         $error = new JWTException('Signing key cannot be empty', JWT::ERROR_KEY_EMPTY);
 
         foreach (self::accepted() as $key) {

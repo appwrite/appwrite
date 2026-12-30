@@ -467,6 +467,14 @@ fn optional_bool(a: &Array, name: &str) -> Result<Option<bool>, Vec<u8>> {
     }
 }
 
+impl Credential {
+    /// The COSE algorithm of the credential's stored public key.
+    pub fn algorithm(&self) -> Result<i64, Error> {
+        let record = Record::decode(&self.record)?;
+        PublicKey::from_cbor(&record.public_key).and_then(|key| key.algorithm()).map(Algorithm::id).map_err(passkey)
+    }
+}
+
 impl Record {
     /// `decodeRecord()`.
     fn decode(record: &Array) -> Result<Record, Error> {
@@ -1015,10 +1023,7 @@ impl Ceremony {
                     ("displayName", Value::Str(Str::copy_from(display_name))),
                 ])),
             ),
-            (
-                "pubKeyCredParams",
-                Value::Array([params(Algorithm::Es256), params(Algorithm::Rs256)].into_iter().collect()),
-            ),
+            ("pubKeyCredParams", Value::Array(Algorithm::ALL.into_iter().map(params).collect())),
             (
                 "authenticatorSelection",
                 Value::Array(object(vec![
