@@ -5,15 +5,16 @@ import { Label } from '@/components/ui/label'
 import {
   calculateDedicatedDatabaseMonthlyCost,
   DEDICATED_DB_HA_REPLICA_OPTIONS,
+  formatDedicatedAddonPrice,
   MAX_DEDICATED_DB_HA_REPLICA_COUNT,
   type DedicatedDatabaseCreatePricing,
 } from '@/lib/database-create-pricing'
-import { formatDedicatedAddonPrice } from '@/lib/database-price-format'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
 import { useT } from '@/lib/i18n/translate'
 
 type CreateDatabaseDedicatedOptionsProps = {
-  basePriceUsd: number
+  basePrice: number
+  currency: string
   pricing: DedicatedDatabaseCreatePricing
   replicaCount: number
   onReplicaCountChange: (count: number) => void
@@ -30,7 +31,8 @@ function getReplicaOption(count: number) {
 }
 
 export function CreateDatabaseDedicatedOptions({
-  basePriceUsd,
+  basePrice,
+  currency,
   pricing,
   replicaCount,
   onReplicaCountChange,
@@ -40,19 +42,19 @@ export function CreateDatabaseDedicatedOptions({
 }: CreateDatabaseDedicatedOptionsProps) {
   const t = useT()
   const replicaOption = getReplicaOption(replicaCount)
-  const replicaAddonUsd = calculateDedicatedDatabaseMonthlyCost({
-    basePriceUsd,
+  const replicaAddon = calculateDedicatedDatabaseMonthlyCost({
+    basePrice,
     replicaCount,
     pitrEnabled: false,
     pricing,
-  }).haReplicasUsd
+  }).haReplicas
 
   const pitrCost = calculateDedicatedDatabaseMonthlyCost({
-    basePriceUsd,
+    basePrice,
     replicaCount: 0,
     pitrEnabled: true,
     pricing,
-  }).pitrUsd
+  }).pitr
 
   const haReplicaRatePercent = Math.round(pricing.haReplicaRate * 100)
   const pitrRatePercent = Math.round(pricing.pitrRate * 100)
@@ -140,7 +142,7 @@ export function CreateDatabaseDedicatedOptions({
                   </Button>
                 </div>
                 <span className="text-[13px] font-semibold tabular-nums text-foreground">
-                  {formatDedicatedAddonPrice(replicaAddonUsd)}
+                  {formatDedicatedAddonPrice(replicaAddon, currency)}
                 </span>
               </div>
             </div>
@@ -198,8 +200,8 @@ export function CreateDatabaseDedicatedOptions({
                 />
                 <span className="text-[13px] font-semibold tabular-nums text-foreground">
                   {pitrEnabled
-                    ? formatDedicatedAddonPrice(pitrCost)
-                    : formatDedicatedAddonPrice(0)}
+                    ? formatDedicatedAddonPrice(pitrCost, currency)
+                    : formatDedicatedAddonPrice(0, currency)}
                 </span>
               </div>
             </div>

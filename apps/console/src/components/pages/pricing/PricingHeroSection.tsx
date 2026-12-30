@@ -1,21 +1,26 @@
 'use client'
 
 import { HomeSoftLights } from '@/components/pages/home/HomeSoftLights'
+import { BillingIntervalToggle } from '@/components/global/shared/BillingIntervalToggle'
+import type { BillingInterval } from '@/lib/billing/annual-plans'
 import { useT } from '@/lib/i18n/translate'
-import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
-import { cn } from '@/lib/utils'
-import {
-  PricingCardsGrid,
-  getPricingPlanCardsContainerClassName,
-  pricingHeroThreePlansContainerClassName,
-} from './_components/PricingShared'
+import { getPricingAnnualSavings } from '@/lib/pricing/plans'
+import { getVisiblePricingPlans } from '@/lib/pricing/start-plan'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
+import { PricingCardsGrid } from './_components/PricingShared'
 import { PricingAiActions } from './_components/PricingAiActions'
 import { PricingSectionHeading } from './_components/PricingSectionHeading'
 import { PricingServicesAvatars } from './_components/PricingServicesAvatars'
 
-export function PricingHeroSection() {
+export function PricingHeroSection({
+  interval,
+  onIntervalChange,
+}: {
+  interval: BillingInterval
+  onIntervalChange: (interval: BillingInterval) => void
+}) {
   const t = useT()
-  const { ready, showStartPlan } = useStartPlanVisibility()
+  const { ready, showStartPlan, currency } = useVisitorPricing()
   return (
     <section className="relative isolate overflow-hidden border-b border-border bg-background pb-14 pt-10 sm:pb-16 sm:pt-14 lg:pb-20">
       <HomeSoftLights variant="pricing" />
@@ -35,19 +40,21 @@ export function PricingHeroSection() {
           )}
         />
         <PricingAiActions />
+        <BillingIntervalToggle
+          value={interval}
+          onValueChange={onIntervalChange}
+          savings={getPricingAnnualSavings(
+            getVisiblePricingPlans(showStartPlan),
+            currency,
+          )}
+          savingsReady={ready}
+          surface="pricing"
+          className="mx-auto mt-8 sm:mt-10"
+        />
       </div>
 
-      <div
-        className={cn(
-          'relative z-[1] mt-8 sm:mt-10 lg:mt-12',
-          getPricingPlanCardsContainerClassName(
-            ready,
-            showStartPlan,
-            pricingHeroThreePlansContainerClassName,
-          ),
-        )}
-      >
-        <PricingCardsGrid />
+      <div className="relative z-[1] mt-8 sm:mt-10">
+        <PricingCardsGrid interval={interval} />
       </div>
 
       <div className="relative z-[1] mx-auto w-full max-w-7xl px-4 sm:px-6">

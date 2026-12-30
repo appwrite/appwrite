@@ -16,6 +16,8 @@ export type OrganizationSetupPhase =
 
 export type OrganizationSetupProgressState = {
   mode: 'create' | 'upgrade' | 'downgrade'
+  /** The same plan paid the other way, which is no downgrade to people. */
+  intervalSwitch?: boolean
   phase: OrganizationSetupPhase
   organizationName?: string
   planLabel: string
@@ -188,7 +190,7 @@ export function OrganizationSetupProgress({
   const headline =
     progress.mode === 'create'
       ? t('Setting up your organization')
-      : progress.mode === 'downgrade'
+      : progress.mode === 'downgrade' && !progress.intervalSwitch
         ? t('Downgrading your plan')
       : t('Updating your plan')
 

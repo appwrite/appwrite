@@ -4,6 +4,7 @@ import { setupQueryClientRouterIntegration } from './integrations/tanstack-query
 
 import { ErrorComponent } from './components/error/Component'
 import { NotFound } from './components/error/NotFound'
+import { rememberHistorySteps } from '@/lib/analytics'
 import {
   scheduleClearStaleChunkReloadGuard,
   tryReloadForStaleChunk,
@@ -52,6 +53,7 @@ async function buildRouter() {
   // augmentation type-imports this module; static import can TDZ under SSR).
   const { routeTree } = await loadRouteTreeModule()
 
+  rememberHistorySteps()
   const router = createRouter({
     routeTree,
     context: { ...rqContext },

@@ -3,7 +3,7 @@ import { getBillingPlanResourceLimit } from '@/lib/billing/project-breakdown-res
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import { isCloudDedicatedDatabasesEnabled } from '@/lib/database-routes'
 import { formatCompactCount } from '@/lib/usage/format-metric'
-import { formatDollars, localizeDigits } from '@/lib/i18n/currency'
+import { getActiveLanguage } from '@/lib/i18n/active-language'
 
 /**
  * Plan fields for dedicated databases. Typed as an extension until every SDK
@@ -151,14 +151,12 @@ export function formatDatabaseOperationOverageRate(
   rate: PlanDatabaseOperationOverageRate,
 ): string {
   const digits = rate.priceUsd > 0 && rate.priceUsd < 0.1 ? 3 : 2
-  const price = new Intl.NumberFormat('en-US', {
+  const locale = getActiveLanguage() === 'pt-br' ? 'pt-BR' : 'en-US'
+  const price = new Intl.NumberFormat(locale, {
     style: 'currency',
     currency: rate.currency || 'USD',
     minimumFractionDigits: digits,
     maximumFractionDigits: 3,
   }).format(rate.priceUsd)
-  const amount = price.startsWith('$')
-    ? formatDollars(price.slice(1))
-    : localizeDigits(price)
-  return `${amount} / ${formatCompactCount(rate.perOps)}`
+  return `${price} / ${formatCompactCount(rate.perOps)}`
 }

@@ -6,7 +6,10 @@ use serde_json::{Map, Value};
 use super::Job;
 use crate::auth::{ApiKey, KeyType, roles};
 use crate::database::documents::User;
-use crate::platform::context::Mode;
+use crate::platform::context::{AuditData, Mode};
+
+/// The longest a detail is (`Audit::DATA_MAX_LENGTH`), in characters.
+const DATA_MAX_LENGTH: usize = 256;
 
 impl Job {
     pub(super) async fn audit(&self) {
@@ -23,10 +26,25 @@ impl Job {
                 render_template(audit.resource, &self.audit_user_id, &self.project.id, &self.audit_request, &response)
             })
             .filter(|resource| !resource.is_empty() && resource != audit.resource);
-        let Some(resource) = rendered.or_else(|| self.audit_resource.clone().filter(|r| !r.is_empty())) else {
-            return;
-        };
-        let message = serde_json::json!({
+        if let Some(resource) = rendered.or_else(|| self.audit_resource.clone().filter(|r| !r.is_empty())) {
+            let mut data = self.audit_data.clone();
+            if data.method.is_empty() {
+                data.method = self.route.labels().audit_method.to_owned();
+            }
+            self.publish_audit(audit.event, &resource, data).await;
+        }
+        for other in &self.audit_events {
+            self.publish_audit(other.event, &other.resource, other.data.clone()).await;
+        }
+    }
+
+    async fn publish_audit(&self, event: &str, resource: &str, mut data: AuditData) {
+        for value in [&mut data.method, &mut data.provider, &mut data.provider_email, &mut data.linked_at] {
+            if let Some((end, _)) = value.char_indices().nth(DATA_MAX_LENGTH) {
+                value.truncate(end);
+            }
+        }
+        let mut message = serde_json::json!({
             "project": self.project.message_payload(),
             "user": self.audit_actor,
             "impersonatorUser": self.impersonator,
@@ -34,12 +52,17 @@ impl Job {
             "mode": if self.mode == Mode::Admin { "admin" } else { "default" },
             "ip": self.request.ip,
             "userAgent": self.user_agent,
-            "event": audit.event,
+            "event": event,
             "hostname": self.hostname,
             "sdk": self.request.sdk,
             "sdkVersion": self.request.sdk_version,
             "reason": self.request.reason,
         });
+        // Most events have no details: the key is left out to keep their messages small.
+        let data = serde_json::json!(data);
+        if data.as_object().is_some_and(|data| !data.is_empty()) {
+            message["data"] = data;
+        }
         self.publish(&self.state.config.queue_audits, &message).await;
     }
 }

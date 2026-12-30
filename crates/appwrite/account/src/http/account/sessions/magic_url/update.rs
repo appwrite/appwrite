@@ -31,7 +31,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].sessions.[sessionId].create",
     audit: audit("session.create", "user/{response.userId}"),
     groups: GROUPS_SESSION,
-    labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, audit_method: "magic-url", ..Labels::NONE },
     dry_run: true,
     summary: "Update magic URL session",
     description: "/docs/references/account/create-session-legacy.md",

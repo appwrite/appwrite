@@ -890,8 +890,8 @@ export const ptBrSharedUiDictionary: Record<string, string> = {
     'Quatro réplicas de leitura para tráfego de leitura em larga escala e mais capacidade de failover.',
   'Maximum self-serve replica count for high-traffic production environments.':
     'Número máximo de réplicas sem falar com vendas, para ambientes de produção com alto tráfego.',
-  '$10 of compute credits for database usage included every month.':
-    'US$ 10 em créditos de computação para uso de bancos de dados incluídos todo mês.',
+  '{credit} of compute credits for database usage included every month.':
+    '{credit} em créditos de computação para uso de bancos de dados incluídos todo mês.',
   'Save the current SQL as a personal or team query':
     'Salve o SQL atual como uma consulta pessoal ou da equipe',
   'Redo the last undone SQL editor change':

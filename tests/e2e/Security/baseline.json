@@ -74,6 +74,7 @@
         "DELETE /v1/users/:userId",
         "DELETE /v1/users/:userId/mfa/authenticators/:type",
         "DELETE /v1/users/:userId/passkeys/:passkeyId",
+        "DELETE /v1/users/:userId/password",
         "DELETE /v1/users/:userId/sessions",
         "DELETE /v1/users/:userId/sessions/:sessionId",
         "DELETE /v1/users/:userId/targets/:targetId",

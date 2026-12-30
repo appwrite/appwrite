@@ -22,6 +22,7 @@ import {
   calculateDedicatedDatabaseMonthlyCost,
   DEDICATED_DB_HA_REPLICA_OPTIONS,
   getDedicatedDatabaseCreatePricing,
+  getSpecificationCurrency,
   MAX_DEDICATED_DB_HA_REPLICA_COUNT,
 } from '@/lib/database-create-pricing'
 import {
@@ -684,14 +685,14 @@ export function MysqlDatabasePitrCard({
     organizationPlan,
     specification,
   )
-  const basePriceUsd = specification?.price ?? 0
+  const basePrice = specification?.price ?? 0
 
   const pitrCost = calculateDedicatedDatabaseMonthlyCost({
-    basePriceUsd,
+    basePrice,
     replicaCount: 0,
     pitrEnabled: true,
     pricing,
-  }).pitrUsd
+  }).pitr
   const pitrRatePercent = Math.round(pricing.pitrRate * 100)
 
   const showPitrChargeAlert =
@@ -780,7 +781,10 @@ export function MysqlDatabasePitrCard({
               <p>
                 {t('Enabling PITR will incur an additional charge of')}{' '}
                 <span className="font-medium text-foreground">
-                  {formatCurrency(pitrCost, 'USD')} {t('per month')}
+                  {formatCurrency(
+                    pitrCost,
+                    getSpecificationCurrency(specification),
+                  )} {t('per month')}
                 </span>{' '}
                 ({pitrRatePercent}% {t('of your database price')}).
               </p>

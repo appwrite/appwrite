@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { WarningAlert } from '@/components/global/shared/WarningAlert'
-import { AlertTriangle } from '@/lib/icons'
+import { AlertTriangle, Info } from '@/lib/icons'
 import { toast } from 'sonner'
 import { WizardLayout } from '@/components/global/shared/WizardLayout'
 import {
@@ -27,8 +27,10 @@ import {
   useCreateOrganization,
   usePaymentMethods,
   useOrganizations,
+  useBillingCurrency,
   deleteOrganization,
 } from '@/lib/react-query/hooks'
+import { getPlanPriceIn } from '@/lib/billing/currency'
 import { useSelectableBillingPlans } from '@/hooks/use-selectable-billing-plans'
 import { prefetchOrganizationOverviewData } from '@/lib/organization-overview-prefetch'
 import {
@@ -58,6 +60,11 @@ import { DowngradeAddonWarning } from './change-plan/DowngradeAddonWarning'
 import { DowngradeUsageWarning } from './change-plan/DowngradeUsageWarning'
 import { DowngradePlanLossWarning } from './change-plan/DowngradePlanLossWarning'
 import { resolveOrgToDelete } from '@/lib/billing/free-plan-conflict'
+import {
+  getPlanInterval,
+  isAnnualPlanId,
+  isIntervalSwitch,
+} from '@/lib/billing/annual-plans'
 import { linkSourcesBeforeUpgrade } from '@/lib/marketing/utm'
 import {
   fetchDeletedOrganizationImpact,
@@ -100,6 +107,11 @@ import {
   getUnresolvableResources,
   type PlanChangeLimits,
 } from '@/lib/billing/plan-change-compliance'
+import {
+  getPlanAddonCurrency,
+  getPlanAddonPrice,
+} from '@/lib/billing/plan-addon-charge'
+import { formatCurrency } from './utils'
 import { fetchOrganizationDomains } from '@/lib/react-query/hooks/domains'
 import { fetchOrganizationMemberships } from '@/lib/react-query/hooks/teams'
 import { ValidateCreditModal } from './change-plan/ValidateCredit'
@@ -120,7 +132,9 @@ import {
   getBillingPlanDisplayLabel,
   getPlanCanonicalFromRecord,
   isFreePlanRef,
+  isMovingToFreePlan,
   resolveBillingPlanRecord,
+  withoutRefusedAnnualPlans,
 } from '@/lib/utils/plan-filter'
 import type { Models } from '@appwrite.io/console'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
@@ -131,7 +145,6 @@ import {
   type UpgradeAttempt,
 } from '@/hooks/use-upgrade-page-analytics'
 import { useT } from '@/lib/i18n/translate'
-import { formatDollars } from '@/lib/i18n/currency'
 
 /**
  * ChangePlanWizardFullscreen Component
@@ -148,7 +161,7 @@ function usesFreeOrganizationSlot(org: {
   plan?: string
   billingPlanDowngrade?: unknown
 }) {
-  return org.plan === 'free' || !!org.billingPlanDowngrade
+  return org.plan === 'free' || isMovingToFreePlan(org)
 }
 
 function getInitialDowngradeProgressPhase({
@@ -323,10 +336,18 @@ export function ChangePlanWizardFullscreen() {
   const { organizations } = useOrganizations()
   const {
     billingPlans,
-    selectablePlans,
-    isLoading: plansLoading,
+    selectablePlans: visiblePlans,
+    isLoading: catalogLoading,
   } = useSelectableBillingPlans(isCreateMode ? null : organization?.billingPlan)
-
+  const selectablePlans = useMemo(
+    () =>
+      withoutRefusedAnnualPlans(
+        visiblePlans,
+        isCreateMode ? null : organization?.billingPlan,
+        plan?.$id ? { ...visiblePlans, [plan.$id]: plan } : visiblePlans,
+      ),
+    [visiblePlans, isCreateMode, organization?.billingPlan, plan],
+  )
   // A free org, including one with a scheduled downgrade to Free, occupies
   // the account's single free-organization slot.
   const hasFreeOrgs = useMemo(() => {
@@ -390,6 +411,26 @@ export function ChangePlanWizardFullscreen() {
   const [selectedCoupon, setSelectedCoupon] = useState<Models.Coupon | null>(
     null,
   )
+  const {
+    currency: billingCurrency,
+    isLoading: currencyLoading,
+    couponInUsd,
+  } = useBillingCurrency(organization, { coupon: !!selectedCoupon })
+  const plansLoading = catalogLoading || currencyLoading
+  /** The currency `planId` is priced and billed in: USD when it has no price in the chosen one. */
+  const getPlanCurrency = (planId: string | null | undefined) =>
+    getPlanPriceIn(
+      resolveBillingPlanRecord(planId, billingPlans),
+      billingCurrency,
+    ).currency
+  /** Ad conversions are reported in USD only. */
+  const getAdsConversionPrice = (planId: string) => {
+    const { price, currency } = getPlanPriceIn(
+      resolveBillingPlanRecord(planId, selectablePlans),
+      billingCurrency,
+    )
+    return currency === 'USD' ? price : undefined
+  }
   const [paymentMethodId, setPaymentMethodId] = useState<string | undefined>(
     undefined,
   )
@@ -578,6 +619,11 @@ export function ChangePlanWizardFullscreen() {
     selectedPlanIsFree,
     currentPlanIsFree,
   ])
+
+  // The same plan paid the other way: nothing is lost, so none of the
+  // downgrade checks and warnings apply.
+  const intervalSwitch =
+    !isCreateMode && isIntervalSwitch(currentPlanEnum, selectedPlan)
 
   const showFreePlanConflict =
     selectedPlanIsFree && hasFreeOrgs && !!otherFreeOrg && isDowngrade
@@ -817,6 +863,8 @@ export function ChangePlanWizardFullscreen() {
     shouldFetchUpdateEstimationDebounced ? orgId : null,
     shouldFetchUpdateEstimationDebounced ? debouncedPlanChangePlan : null,
     shouldFetchUpdateEstimationDebounced ? estimationCouponId : undefined,
+    undefined,
+    getPlanCurrency(debouncedPlanChangePlan),
   )
 
   const createEstimation = useEstimationCreateOrganization(
@@ -826,6 +874,7 @@ export function ChangePlanWizardFullscreen() {
     shouldFetchCreateEstimationDebounced
       ? debouncedEstimationPaymentMethodId
       : null,
+    getPlanCurrency(debouncedEstimationPlan),
   )
 
   const estimation = isCreateMode ? createEstimation : updateEstimation
@@ -861,24 +910,20 @@ export function ChangePlanWizardFullscreen() {
   }, [billingPlans, selectedPlan])
   const targetPlanInfo = targetBillingPlan as Record<string, unknown> | null
 
-  const extraSeatPrice =
-    typeof targetPlanInfo?.addons === 'object' &&
-    targetPlanInfo.addons !== null &&
-    'seats' in targetPlanInfo.addons &&
-    typeof targetPlanInfo.addons.seats === 'object' &&
-    targetPlanInfo.addons.seats !== null &&
-    'price' in targetPlanInfo.addons.seats
-      ? targetPlanInfo.addons.seats.price
-      : undefined
+  const extraSeatPrice = getPlanAddonPrice(targetBillingPlan, 'seats')
   const needsDowngradeValidation =
-    isDowngrade && !!selectedPlan && orgToDelete?.$id !== orgId
+    isDowngrade &&
+    !intervalSwitch &&
+    !!selectedPlan &&
+    orgToDelete?.$id !== orgId
   const shouldCollectDowngradeFeedback = isDowngrade && selectedPlanIsFree
 
   // Server-side compliance for the target plan. `canChangePlan` being false is
   // expected while the user still has resources to delete - the selection UI
   // below resolves that before submit. Only the issues the console cannot
   // resolve are hard blockers.
-  const planChangeLimits = isCreateMode ? null : updateEstimation.limits
+  const planChangeLimits =
+    isCreateMode || intervalSwitch ? null : updateEstimation.limits
   const unsupportedAddons = useMemo(
     () => planChangeLimits?.unsupportedAddons ?? [],
     [planChangeLimits],
@@ -1087,7 +1132,8 @@ export function ChangePlanWizardFullscreen() {
   // The plan change a selection or submission is about, for analytics.
   const getAttempt = (planId: string): UpgradeAttempt => {
     const toPlan = getPlanCanonicalFromRecord(planId, selectablePlans)
-    if (isCreateMode) return { toPlan, direction: 'create' }
+    const interval = toPlan === 'free' ? undefined : getPlanInterval(planId)
+    if (isCreateMode) return { toPlan, interval, direction: 'create' }
     if (toPlan === 'free' && !currentPlanIsFree) {
       return { toPlan, direction: 'downgrade' }
     }
@@ -1098,6 +1144,7 @@ export function ChangePlanWizardFullscreen() {
     )
     return {
       toPlan,
+      interval,
       direction:
         comparison === 'upgrade' || comparison === 'downgrade'
           ? comparison
@@ -1130,6 +1177,7 @@ export function ChangePlanWizardFullscreen() {
           toPlan: planParam
             ? getPlanCanonicalFromRecord(planParam, selectablePlans)
             : 'unknown',
+          interval: planParam ? getPlanInterval(planParam) : undefined,
           direction: 'upgrade',
         }
         try {
@@ -1186,7 +1234,7 @@ export function ChangePlanWizardFullscreen() {
     if (!accountModel?.$id || !selectedPlan || selectedPlanIsFree) return
     measureOpenAiAdsCheckoutStarted(accountModel.$id, {
       id: selectedPlan,
-      price: resolveBillingPlanRecord(selectedPlan, selectablePlans)?.price,
+      price: getAdsConversionPrice(selectedPlan),
     })
   }
 
@@ -1227,6 +1275,7 @@ export function ChangePlanWizardFullscreen() {
         invites: [],
         budget: billingBudget,
         taxId: taxId || null,
+        currency: getPlanCurrency(selectedPlan),
       })
 
       // 3DS / authentication required: backend signals it by including a
@@ -1306,7 +1355,7 @@ export function ChangePlanWizardFullscreen() {
 
       measureOpenAiAdsSubscriptionCreated(orgId, {
         id: selectedPlan,
-        price: resolveBillingPlanRecord(selectedPlan, selectablePlans)?.price,
+        price: getAdsConversionPrice(selectedPlan),
       })
 
       setSetupProgress((prev) => (prev ? { ...prev, phase: 'complete' } : prev))
@@ -1375,6 +1424,7 @@ export function ChangePlanWizardFullscreen() {
 
     setSetupProgress({
       mode: 'downgrade',
+      intervalSwitch,
       phase: getInitialDowngradeProgressPhase({
         hasStagedDeletions,
         showOrganizationDeletionStep,
@@ -1515,6 +1565,7 @@ export function ChangePlanWizardFullscreen() {
         organizationId: orgId,
         billingPlan: selectedPlan,
         paymentMethodId,
+        currency: getPlanCurrency(selectedPlan),
       })
       // The plan has changed; a failure after this only loses feedback or UI.
       step = 'refreshing'
@@ -1604,6 +1655,7 @@ export function ChangePlanWizardFullscreen() {
           : undefined,
         budget: billingBudget,
         taxId: taxId || null,
+        currency: getPlanCurrency(selectedPlan),
       })
 
       const resultObj = result as {
@@ -1686,7 +1738,7 @@ export function ChangePlanWizardFullscreen() {
       if (!selectedPlanIsFree) {
         measureOpenAiAdsSubscriptionCreated(createdOrgId, {
           id: selectedPlan,
-          price: resolveBillingPlanRecord(selectedPlan, selectablePlans)?.price,
+          price: getAdsConversionPrice(selectedPlan),
         })
       }
       // Warm the org overview cache before leaving /upgrade so the destination
@@ -1781,13 +1833,19 @@ export function ChangePlanWizardFullscreen() {
 
   const wizardTitle = isCreateMode
     ? t('Create organization')
-    : planLocked && selfService && isDowngrade && selectedPlan
-      ? t('Downgrade to {plan}').replace(
-          '{plan}',
-          getBillingPlanDisplayLabel(selectedPlan),
-        )
+    : planLocked && selfService && intervalSwitch
+      ? t('Switch to monthly billing')
+      : planLocked && selfService && isDowngrade && selectedPlan
+        ? t('Downgrade to {plan}').replace(
+            '{plan}',
+            getBillingPlanDisplayLabel(selectedPlan),
+          )
+        : t('Change plan')
+  const submitLabel = isCreateMode
+    ? t('Create organization')
+    : intervalSwitch && isDowngrade
+      ? t('Switch to monthly')
       : t('Change plan')
-  const submitLabel = isCreateMode ? t('Create organization') : t('Change plan')
 
   // Back to the plan cards, to pick another plan.
   const showPlans = () =>
@@ -1845,6 +1903,7 @@ export function ChangePlanWizardFullscreen() {
               selectedPlan={selectedPlan}
               billingPlans={billingPlans}
               coupon={selectedCoupon}
+              couponInUsd={couponInUsd}
               onCouponRemove={() => setSelectedCoupon(null)}
               budget={billingBudget}
               onBudgetChange={setBillingBudget}
@@ -1974,6 +2033,7 @@ export function ChangePlanWizardFullscreen() {
                   isCreateMode={isCreateMode}
                   variant="inline"
                   orgId={orgId}
+                  currency={billingCurrency}
                 />
               ) : (
                 <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
@@ -2066,6 +2126,20 @@ export function ChangePlanWizardFullscreen() {
       {/* Downgrade-specific sections */}
       {isDowngrade && selectedPlan && (
         <>
+          {isAnnualPlanId(currentPlanEnum) && !selectedPlanIsFree ? (
+            <Alert>
+              <Info className="h-4 w-4" />
+              <AlertTitle>
+                {t('What happens to your annual payment')}
+              </AlertTitle>
+              <AlertDescription className="mt-2">
+                {t(
+                  'Monthly billing starts right away. The unused part of your annual payment becomes organization credit, which pays your next invoices and is valid for one year.',
+                )}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
           {needsDowngradeValidation && orgId ? (
             <DowngradeValidation
               key={`${orgId}-${freePlanDeleteChoiceId ?? 'default'}`}
@@ -2096,21 +2170,21 @@ export function ChangePlanWizardFullscreen() {
             />
           ) : null}
 
-          {orgId && orgToDelete?.$id !== orgId ? (
+          {orgId && !intervalSwitch && orgToDelete?.$id !== orgId ? (
             <DowngradeAddonWarning
               organizationId={orgId}
               targetPlan={targetPlanInfo}
             />
           ) : null}
 
-          {orgId && orgToDelete?.$id !== orgId ? (
+          {orgId && !intervalSwitch && orgToDelete?.$id !== orgId ? (
             <DowngradeUsageWarning
               organizationId={orgId}
               targetPlan={targetBillingPlan}
             />
           ) : null}
 
-          {orgId && orgToDelete?.$id !== orgId ? (
+          {orgId && !intervalSwitch && orgToDelete?.$id !== orgId ? (
             <DowngradePlanLossWarning
               organizationId={orgId}
               projects={keptProjects ?? allProjects}
@@ -2119,7 +2193,7 @@ export function ChangePlanWizardFullscreen() {
           ) : null}
 
           {/* Downgrade Alerts */}
-          {selectedPlanIsPro && (
+          {selectedPlanIsPro && !intervalSwitch && (
             <Alert>
               <AlertTriangle className="h-4 w-4" />
               <AlertTitle>
@@ -2127,7 +2201,7 @@ export function ChangePlanWizardFullscreen() {
               </AlertTitle>
               <AlertDescription className="mt-2">
                 {extraSeatPrice
-                  ? `${t('You will be charged')} ${formatDollars(String(extraSeatPrice))} ${t('per month for each organization member beyond the plan limit.')}`
+                  ? `${t('You will be charged')} ${formatCurrency(extraSeatPrice, getPlanAddonCurrency(targetBillingPlan, 'seats'), { trimWholeAmounts: true })} ${t('per month for each organization member beyond the plan limit.')}`
                   : t(
                       'You will be charged for each organization member beyond the plan limit.',
                     )}

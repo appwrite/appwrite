@@ -9,23 +9,52 @@ import { formatLocalizedDateTime } from '@/lib/i18n/date-format'
 import { getActiveLanguage } from '@/lib/i18n/active-language'
 import { translate } from '@/lib/i18n/translate'
 
+// Minor-unit digits per currency, matching cloud's app/config/currencies.php.
+const CURRENCY_DECIMALS: Record<string, number> = { JPY: 0 }
+
+export function getCurrencyDecimals(currency: string): number {
+  return CURRENCY_DECIMALS[currency.toUpperCase()] ?? 2
+}
+
 /**
  * Format a number as currency
  * @param amount - The amount to format
  * @param currency - Currency code (default: USD)
+ * @param options.trimWholeAmounts - Drop the decimals of whole amounts (plan prices: "$25")
+ * @param options.maximumFractionDigits - Show more decimals than the currency has (unit prices: "$0.004")
  * @returns Formatted currency string
  */
 export function formatCurrency(
   amount: number,
   currency: string = 'USD',
+  options?: { trimWholeAmounts?: boolean; maximumFractionDigits?: number },
 ): string {
+  const decimals = getCurrencyDecimals(currency)
   const locale = getActiveLanguage() === 'pt-br' ? 'pt-BR' : 'en-US'
   return new Intl.NumberFormat(locale, {
     style: 'currency',
     currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    minimumFractionDigits:
+      options?.trimWholeAmounts && Number.isInteger(amount) ? 0 : decimals,
+    maximumFractionDigits: options?.maximumFractionDigits ?? decimals,
   }).format(amount)
+}
+
+/** The currency's symbol on its own ("$"), for input adornments. */
+export function getCurrencySymbol(currency: string = 'USD'): string {
+  return (
+    new Intl.NumberFormat('en-US', { style: 'currency', currency })
+      .formatToParts(0)
+      .find((part) => part.type === 'currency')?.value ?? currency
+  )
+}
+
+/** The currency the organization is billed in; orgs created before multi-currency have none. */
+export function getOrganizationCurrency(organization: unknown): string {
+  return (
+    (organization as { billingCurrency?: string | null } | null | undefined)
+      ?.billingCurrency || 'USD'
+  )
 }
 
 /**

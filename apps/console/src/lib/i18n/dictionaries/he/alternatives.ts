@@ -2324,6 +2324,7 @@ export const heAlternativesDictionary: Record<string, string> = {
   'Per developer': 'לפי מפתח',
   '100 credits a month': '100 קרדיטים בחודש',
   '$1 per 100 credits': '$1 לכל 100 קרדיטים',
+  '{price} per 100 credits': '{price} לכל 100 קרדיטים',
   '$0.25 per file': '$0.25 לכל קובץ',
   'High to Low': 'High to Low',
   'Approve, request changes, or comment': 'אישור, בקשת שינויים או תגובה',

@@ -1,4 +1,12 @@
 import type { Models } from '@appwrite.io/console'
+import {
+  formatCurrency,
+  getCurrencySymbol,
+} from '@/components/pages/organizations/$orgId/billing/utils'
+import { DEFAULT_BILLING_CURRENCY } from '@/lib/billing/currency'
+import { getActiveLanguage } from '@/lib/i18n/active-language'
+import { translate } from '@/lib/i18n/translate'
+import type { PricedText } from '@/lib/pricing/priced-text'
 
 /** Fraction-of-base-tier rates for dedicated database add-ons. */
 export type DedicatedDatabaseCreatePricing = {
@@ -8,11 +16,12 @@ export type DedicatedDatabaseCreatePricing = {
   pitrLabel: string
 }
 
+/** Monthly amounts, in the currency of the specification's price. */
 export type DedicatedDatabaseMonthlyCost = {
-  baseUsd: number
-  haReplicasUsd: number
-  pitrUsd: number
-  totalUsd: number
+  base: number
+  haReplicas: number
+  pitr: number
+  total: number
 }
 
 // Some Cloud plans include add-on overrides that predate specification pricing.
@@ -57,36 +66,62 @@ export function getDedicatedDatabaseCreatePricing(
 }
 
 export function calculateDedicatedDatabaseMonthlyCost(params: {
-  basePriceUsd: number
+  basePrice: number
   replicaCount: number
   pitrEnabled: boolean
   pricing: DedicatedDatabaseCreatePricing
 }): DedicatedDatabaseMonthlyCost {
-  const baseUsd = Math.max(0, params.basePriceUsd)
-  const haReplicasUsd =
-    baseUsd * params.pricing.haReplicaRate * Math.max(0, params.replicaCount)
-  const pitrUsd = params.pitrEnabled
-    ? baseUsd * params.pricing.pitrRate
-    : 0
+  const base = Math.max(0, params.basePrice)
+  const haReplicas =
+    base * params.pricing.haReplicaRate * Math.max(0, params.replicaCount)
+  const pitr = params.pitrEnabled ? base * params.pricing.pitrRate : 0
 
   return {
-    baseUsd,
-    haReplicasUsd,
-    pitrUsd,
-    totalUsd: baseUsd + haReplicasUsd + pitrUsd,
+    base,
+    haReplicas,
+    pitr,
+    total: base + haReplicas + pitr,
   }
 }
 
-/** English source for the included compute-credit callout. Amount comes from the plan. */
-export function formatDatabaseComputeCreditsNote(amountUsd: number): string {
-  const rounded = Number.isInteger(amountUsd)
-    ? amountUsd.toFixed(0)
-    : amountUsd.toFixed(2)
-  return `$${rounded} of compute credits for database usage included every month.`
+/** The compute credit paid plans include every month. */
+export const DATABASE_COMPUTE_CREDITS_NOTE: PricedText = {
+  text: '{credit} of compute credits for database usage included every month.',
+  prices: { credit: { USD: 10, GBP: 8, EUR: 9 } },
 }
 
-/** Marketing fallback when no organization plan is available. */
-export const DATABASE_COMPUTE_CREDITS_NOTE = formatDatabaseComputeCreditsNote(10)
+/** The currency of a specification's amounts; the pinned Console SDK does not type it yet. */
+export function getSpecificationCurrency(
+  specification: object | null | undefined,
+): string {
+  return (
+    (specification as { currency?: string } | null | undefined)?.currency ||
+    DEFAULT_BILLING_CURRENCY
+  )
+}
+
+/** `$13/mo`, in the active language. */
+export function formatDedicatedMonthlyPrice(
+  amount: number,
+  currency: string,
+): string {
+  if (getActiveLanguage() === 'pt-br') {
+    const price = formatCurrency(amount, currency, { trimWholeAmounts: true })
+    return `${price}${translate('/mo')}`
+  }
+  const rounded = Number.isInteger(amount)
+    ? amount.toFixed(0)
+    : amount.toFixed(2)
+  return `${getCurrencySymbol(currency)}${rounded}${translate('/mo')}`
+}
+
+export function formatDedicatedAddonPrice(
+  amount: number,
+  currency: string,
+): string {
+  if (amount <= 0) return formatDedicatedMonthlyPrice(0, currency)
+  return `+${formatDedicatedMonthlyPrice(amount, currency)}`
+}
 
 export const MAX_DEDICATED_DB_HA_REPLICA_COUNT = 5
 

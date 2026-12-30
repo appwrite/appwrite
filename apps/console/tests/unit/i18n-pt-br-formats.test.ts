@@ -1,13 +1,24 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import {
+  formatCurrency,
+  getCurrencySymbol,
+} from '@/components/pages/organizations/$orgId/billing/utils'
 import { formatLocalMaintenanceWindow } from '@/lib/cloud-status-copy'
+import {
+  formatDedicatedAddonPrice,
+  formatDedicatedMonthlyPrice,
+} from '@/lib/database-create-pricing'
+import { formatDatabaseOperationOverageRate } from '@/lib/databases/dedicated-database-plan'
 import { resolveLanguagePreference } from '@/lib/i18n/active-language'
 import { formatDollars, localizeDigits } from '@/lib/i18n/currency'
+import { ensureLanguageDictionary } from '@/lib/i18n/dictionaries/load'
 import {
   formatLocalizedDate,
   formatLocalizedDateShort,
   getIntlLocale,
   getReaderLocale,
 } from '@/lib/i18n/date-format'
+import { formatPricedText, priced } from '@/lib/pricing/priced-text'
 import { createInstantCellFormatter } from '@/lib/spreadsheet-cell-formatting'
 import { getSupportHoursInLocalTime } from '@/lib/support'
 import {
@@ -116,5 +127,40 @@ describe('formats that follow the selected language', () => {
       '0 – 1.500',
     )
     expect(formatColumnRangeDisplay(0.5, null, 'double')?.label).toBe('≥ 0,5')
+  })
+
+  test('prices are written in portuguese in every billing currency', async () => {
+    await ensureLanguageDictionary('pt-br')
+    selectLanguage('pt-br')
+    // Intl puts a no-break space after the symbol.
+    const plain = (text: string) => text.replaceAll('\u00a0', ' ')
+
+    expect(plain(formatCurrency(1234.5, 'USD'))).toBe('US$ 1.234,50')
+    expect(plain(formatCurrency(20, 'GBP', { trimWholeAmounts: true }))).toBe(
+      '£ 20',
+    )
+    expect(plain(formatDedicatedMonthlyPrice(1200.5, 'USD'))).toBe(
+      'US$ 1.200,50/mês',
+    )
+    expect(plain(formatDedicatedAddonPrice(9.2, 'EUR'))).toBe('+€ 9,20/mês')
+    expect(
+      plain(
+        formatPricedText(
+          priced('{price} per screenshot', { USD: 0.004, EUR: 0.004 }),
+          'EUR',
+        ),
+      ),
+    ).toBe('€ 0,004 per screenshot')
+    expect(
+      plain(
+        formatDatabaseOperationOverageRate({
+          priceUsd: 0.05,
+          currency: 'EUR',
+          perOps: 100_000,
+        }),
+      ),
+    ).toStartWith('€ 0,050 / ')
+    // Input adornments have room for one character.
+    expect(getCurrencySymbol('USD')).toBe('$')
   })
 })

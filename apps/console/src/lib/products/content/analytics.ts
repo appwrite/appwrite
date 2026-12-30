@@ -1,4 +1,5 @@
 import type { ProductPageContent } from '@/lib/products/types'
+import { priced } from '@/lib/pricing/priced-text'
 
 /**
  * Analytics product page copy.
@@ -106,7 +107,10 @@ export const analyticsProductContent: ProductPageContent = {
     {
       question: 'How is Appwrite Analytics priced?',
       answer:
-        'Analytics is included in every Appwrite plan. Free covers one property and 50,000 events a month. Pro includes five properties and 100,000 events a month, and additional events cost $3 per 100,000.',
+        priced(
+          'Analytics is included in every Appwrite plan. Free covers one property and 50,000 events a month. Pro includes five properties and 100,000 events a month, and additional events cost {price} per 100,000.',
+          { USD: 3, GBP: 2.35, EUR: 2.81 },
+        ),
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
   ],

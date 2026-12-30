@@ -24,13 +24,12 @@ import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   calculateDedicatedDatabaseMonthlyCost,
-  getDedicatedDatabaseCreatePricing,
-  MAX_DEDICATED_DB_HA_REPLICA_COUNT,
-} from '@/lib/database-create-pricing'
-import {
   formatDedicatedAddonPrice,
   formatDedicatedMonthlyPrice,
-} from '@/lib/database-price-format'
+  getDedicatedDatabaseCreatePricing,
+  getSpecificationCurrency,
+  MAX_DEDICATED_DB_HA_REPLICA_COUNT,
+} from '@/lib/database-create-pricing'
 import {
   dedicatedDatabaseSafeguardsBannerId,
   DEDICATED_DB_DAILY_BACKUP_POLICY,
@@ -201,11 +200,12 @@ function SafeguardDialogs({
     (spec) => spec.slug === database.specification,
   )
   const pricing = getDedicatedDatabaseCreatePricing(plan, specification)
-  const basePriceUsd = specification?.price ?? 0
+  const basePrice = specification?.price ?? 0
+  const currency = getSpecificationCurrency(specification)
   // Without a price for this tier, say nothing rather than "$0".
-  const priced = showPrices && basePriceUsd > 0
+  const priced = showPrices && basePrice > 0
   const cost = calculateDedicatedDatabaseMonthlyCost({
-    basePriceUsd,
+    basePrice,
     replicaCount,
     pitrEnabled: true,
     pricing,
@@ -340,12 +340,13 @@ function SafeguardDialogs({
               {
                 label: t('Price per replica'),
                 value: formatDedicatedMonthlyPrice(
-                  basePriceUsd * pricing.haReplicaRate,
+                  basePrice * pricing.haReplicaRate,
+                  currency,
                 ),
               },
               {
                 label: t('Additional cost'),
-                value: formatDedicatedAddonPrice(cost.haReplicasUsd),
+                value: formatDedicatedAddonPrice(cost.haReplicas, currency),
                 strong: true,
               },
             ]}
@@ -385,7 +386,7 @@ function SafeguardDialogs({
             rows={[
               {
                 label: t('Additional cost'),
-                value: formatDedicatedAddonPrice(cost.pitrUsd),
+                value: formatDedicatedAddonPrice(cost.pitr, currency),
                 strong: true,
               },
             ]}

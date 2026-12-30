@@ -7,16 +7,20 @@ import {
   type AnalyticsActionId,
 } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
+import type { BillingInterval } from '@/lib/billing/annual-plans'
+import { getPricingPlanPrice } from '@/lib/pricing/plans'
 import { getVisiblePricingPlans } from '@/lib/pricing/start-plan'
 import type { PlanId, PricingPlan } from '@/lib/pricing/types'
-import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
 import {
   outlineTierButtonClassName,
   pricingGlassSurfaceClassName,
   getProPlanBadgeLabel,
   getPricingPlanCardsContainerClassName,
   getPricingPlanCardsGridClassName,
-  pricingCompactCardsReserveClassName,
+  pricingPromoCardsReserveClassName,
+  pricingThreePlansContainerClassName,
+  PricingPlanBillingNote,
   PricingPlanCardWrapper,
   PricingPlanCardsShell,
 } from './_components/PricingShared'
@@ -45,9 +49,13 @@ function getPlanPromoCtaLabel(planId: PlanId): string {
 
 function PricingPromoPlanCard({
   plan,
+  interval,
+  currency,
   fourPlanGrid,
 }: {
   plan: PricingPlan
+  interval: BillingInterval
+  currency: string
   fourPlanGrid: boolean
 }) {
   const t = useT()
@@ -88,12 +96,18 @@ function PricingPromoPlanCard({
             isPro ? 'text-[36px] lg:text-[40px]' : 'text-[32px]',
           )}
         >
-          {t(plan.price)}
+          {t(getPricingPlanPrice(plan, interval, currency))}
         </span>
         {plan.priceSuffix ? (
           <span className="text-[14px] text-muted-foreground">{t(plan.priceSuffix)}</span>
         ) : null}
       </p>
+      <PricingPlanBillingNote
+        plan={plan}
+        interval={interval}
+        currency={currency}
+        className="mt-2"
+      />
 
       <p className="mt-3 flex-1 text-[13px] leading-6 text-muted-foreground">
         {t(plan.description)}
@@ -138,31 +152,29 @@ function PricingPromoPlanCard({
   )
 }
 
-export function PricingCtaSection() {
+export function PricingCtaSection({ interval }: { interval: BillingInterval }) {
   const t = useT()
-  const { ready, showStartPlan } = useStartPlanVisibility()
+  const { ready, showStartPlan, currency } = useVisitorPricing()
   const plans = getVisiblePricingPlans(showStartPlan)
 
   return (
     <section className="relative overflow-hidden border-t border-border bg-background py-16 sm:py-20">
       <HomeSoftLights variant="testimonials" className="opacity-50" />
-      <div
-        className={cn(
-          'relative',
-          getPricingPlanCardsContainerClassName(ready, showStartPlan),
-        )}
-      >
-        <PricingSectionHeading
-          align="center"
-          title={t('Ready to get started?')}
-          description={t('Pick the plan that fits your stage. Upgrade anytime as your app grows.')}
-          className="max-w-2xl"
-        />
+      <div className="relative">
+        <div className={pricingThreePlansContainerClassName}>
+          <PricingSectionHeading
+            align="center"
+            title={t('Ready to get started?')}
+            description={t('Pick the plan that fits your stage. Upgrade anytime as your app grows.')}
+            className="max-w-2xl"
+          />
+        </div>
 
         <PricingPlanCardsShell
           ready={ready}
-          reserveClassName={pricingCompactCardsReserveClassName}
+          reserveClassName={pricingPromoCardsReserveClassName}
           className="mt-10"
+          cardsClassName={getPricingPlanCardsContainerClassName(showStartPlan)}
         >
           <div
             className={cn(
@@ -174,7 +186,12 @@ export function PricingCtaSection() {
               const featured = plan.id === 'pro'
               return (
                 <PricingPlanCardWrapper key={plan.id} featured={featured}>
-                  <PricingPromoPlanCard plan={plan} fourPlanGrid={showStartPlan} />
+                  <PricingPromoPlanCard
+                    plan={plan}
+                    interval={interval}
+                    currency={currency}
+                    fourPlanGrid={showStartPlan}
+                  />
                 </PricingPlanCardWrapper>
               )
             })}

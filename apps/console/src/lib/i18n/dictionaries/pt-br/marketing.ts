@@ -1567,8 +1567,8 @@ export const ptBrMarketingDictionary: Record<string, string> = {
     'Não. O Cloud usa um único servidor hospedado em https://mcp.appwrite.io, que cobre as ações da API e a busca na documentação. O Appwrite self-hosted usa um servidor stdio local com uma chave de API. Não adicione servidores appwrite-api e appwrite-docs separados.',
   'Can the agent use a dedicated PostgreSQL or MySQL database?':
     'O agente pode usar um banco de dados PostgreSQL ou MySQL dedicado?',
-  'Yes, on Pro and other paid plans, from $10 per month per database. Managed PostgreSQL and MySQL give the agent the engine itself: direct connections, SQL, its own ORM, and migrations. TablesDB, DocumentsDB, and VectorsDB can also run on compute reserved for the project.':
-    'Sim, no Pro e em outros planos pagos, a partir de US$ 10 por mês por banco de dados. PostgreSQL e MySQL gerenciados dão ao agente o próprio mecanismo: conexões diretas, SQL, o ORM que ele preferir e migrações. TablesDB, DocumentsDB e VectorsDB também podem rodar em computação reservada para o projeto.',
+  'Yes, on Pro and other paid plans, from {price} per month per database. Managed PostgreSQL and MySQL give the agent the engine itself: direct connections, SQL, its own ORM, and migrations. TablesDB, DocumentsDB, and VectorsDB can also run on compute reserved for the project.':
+    'Sim, no Pro e em outros planos pagos, a partir de {price} por mês por banco de dados. PostgreSQL e MySQL gerenciados dão ao agente o próprio mecanismo: conexões diretas, SQL, o ORM que ele preferir e migrações. TablesDB, DocumentsDB e VectorsDB também podem rodar em computação reservada para o projeto.',
   'Where should agents start reading?':
     'Por onde os agentes devem começar a leitura?',
   'https://appwrite.io/llms.txt is the curated hub. Every docs, blog, changelog, and integrations page also has a Markdown twin: append .md to the URL.':

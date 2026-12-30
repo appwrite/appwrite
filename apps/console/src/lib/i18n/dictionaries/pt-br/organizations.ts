@@ -125,7 +125,6 @@ export const ptBrOrganizationsDictionary: Record<string, string> = {
   'Browse by category': 'Explorar por categoria',
   'Browse files': 'Procurar arquivos',
   'Budget cap': 'Limite de orçamento',
-  'Budget cap (USD)': 'Limite de orçamento (USD)',
   'Budget cap disabled': 'Limite de orçamento desativado',
   'Budget cap enabled': 'Limite de orçamento ativado',
   'Budget cap must be greater than 0':
@@ -2046,4 +2045,31 @@ export const ptBrOrganizationsDictionary: Record<string, string> = {
     'A configuração não foi concluída (status: {status}).',
   'Failed to mount payment form':
     'Não foi possível carregar o formulário de pagamento',
+  'This code is in US dollars, so your plan is billed in US dollars.':
+    'Este código é em dólares americanos, então seu plano será cobrado em dólares americanos.',
+  'Switch to annual': 'Mudar para cobrança anual',
+  'Switch to monthly': 'Mudar para cobrança mensal',
+  'Switch to annual · Pay {amount}':
+    'Mudar para cobrança anual · Pagar {amount}',
+  'Switching to annual...': 'Mudando para cobrança anual...',
+  'Switch to monthly billing': 'Mudar para cobrança mensal',
+  'Then {amount} / year, plus usage beyond your plan':
+    'Depois, {amount} / ano, mais o uso além do seu plano',
+  'Renews for another year on {date}. You can switch back to monthly any time.':
+    'Renova por mais um ano em {date}. Você pode voltar à cobrança mensal quando quiser.',
+  'Renews every year. You can switch back to monthly any time.':
+    'Renovação anual. Você pode voltar à cobrança mensal quando quiser.',
+  'Usage beyond the included amounts and add-ons are still billed every month.':
+    'O uso além das quantidades incluídas e os complementos continuam sendo cobrados todo mês.',
+  'Paid for the year, until {date}.': 'Plano anual pago até {date}.',
+  'Paid for the year.': 'Plano anual pago.',
+  'Paid for the year, until': 'Plano anual pago até',
+  'Paid for the year, renews on': 'Plano anual pago, renova em',
+  'Pay annually and save {percent}%': 'Pague por ano e economize {percent}%',
+  'What happens to your annual payment':
+    'O que acontece com seu pagamento anual',
+  'Monthly billing starts right away. The unused part of your annual payment becomes organization credit, which pays your next invoices and is valid for one year.':
+    'A cobrança mensal começa imediatamente. A parte não usada do seu pagamento anual vira crédito da organização, que paga as próximas faturas e vale por um ano.',
+  'Unused Pro plan balance': 'Saldo não usado do plano Pro',
+  'Unused Pro (annual) plan balance': 'Saldo não usado do plano Pro (anual)',
 }

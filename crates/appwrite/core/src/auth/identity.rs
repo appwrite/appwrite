@@ -240,13 +240,11 @@ pub fn reads(project: &Project, roles: &[String]) -> bool {
     project.read_roles().iter().any(|role| roles.contains(role))
 }
 
-/// Refuses a user who is blocked or has to reset the password first.
+/// Refuses a user who is blocked. One who has to reset their password is refused where the password
+/// is used, at sign-in: a session they still have, or another method, keeps working.
 pub fn standing(user: &User) -> Result<()> {
     if user.status == Some(false) {
         return Err(Error::new(ErrorType::UserBlocked));
-    }
-    if user.reset == Some(true) {
-        return Err(Error::new(ErrorType::UserPasswordResetRequired));
     }
     Ok(())
 }
