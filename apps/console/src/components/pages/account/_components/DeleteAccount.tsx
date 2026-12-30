@@ -35,7 +35,10 @@ import {
 import { submitDeletionFeedback } from '@/lib/feedback'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { isCloudProfile } from '@/lib/console-profiles'
-import { isPayingBillingPlan } from '@/lib/utils/plan-filter'
+import {
+  isMovingToFreePlan,
+  isPayingBillingPlan,
+} from '@/lib/utils/plan-filter'
 import {
   getPlanBadgeColor,
   getPlanBadgeStyle,
@@ -107,7 +110,7 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
       const planDetails = details.get(org.$id)?.billingPlanDetails
       const paying =
         features.billing &&
-        !org.billingPlanDowngrade &&
+        !isMovingToFreePlan(org) &&
         (planDetails
           ? isPayingBillingPlan(planDetails)
           : PAID_PLANS.has(org.plan))

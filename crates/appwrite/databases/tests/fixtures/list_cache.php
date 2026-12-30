@@ -202,7 +202,7 @@ foreach ($out['collections'] as $collectionName => $collectionJson) {
             // The fields differ only in their first and last part: the shared part is kept once.
             $prefix = null;
             foreach ($apis as $api => $action) {
-                foreach (['documents', 'total', 'operations'] as $type) {
+                foreach (['documents:2', 'total', 'operations:2'] as $type) {
                     $field = $call($action, 'getListCacheField', $collectionDocument, $authorization->getRoles(), $parsed, $type);
                     [$first, $shared] = \explode(':', \substr($field, 0, -\strlen(':' . $type)), 2);
                     $out['apis'][$api] ??= $first;

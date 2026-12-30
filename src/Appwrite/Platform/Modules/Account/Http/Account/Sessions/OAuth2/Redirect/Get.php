@@ -11,6 +11,7 @@ use Appwrite\Auth\OAuth2\Exception as OAuth2Exception;
 use Appwrite\Auth\SigningKey;
 use Appwrite\Bus\Events\EmailVerified;
 use Appwrite\Detector\Detector;
+use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Realtime;
@@ -116,6 +117,7 @@ class Get extends Base
             ->inject('authDevice')
             ->inject('publisherForDeletes')
             ->inject('bus')
+            ->inject('auditContext')
             ->callback($this->action(...));
     }
 
@@ -149,6 +151,7 @@ class Get extends Base
         ?Document $authDevice,
         DeletePublisher $publisherForDeletes,
         Bus $bus,
+        AuditContext $auditContext,
     ): void {
         $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
         $callback = $this->getOAuth2Callback($provider, $project, $request);
@@ -287,7 +290,7 @@ class Get extends Base
                 $failureRedirect(Exception::USER_OAUTH2_STATE_INVALID);
             }
 
-            $user = new User();
+            $user->exchangeArray([]);
         }
 
         if (!empty($error)) {
@@ -413,7 +416,7 @@ class Get extends Base
             ]);
 
             if (!$identity->isEmpty()) {
-                $user = $dbForProject->getDocument('users', $identity->getAttribute('userId'));
+                $user = $user->setAttributes($dbForProject->getDocument('users', $identity->getAttribute('userId'))->getArrayCopy());
                 $grounds = ['identities' => $identity->getId()];
             }
 
@@ -901,6 +904,11 @@ class Get extends Base
             // A request whose link did not hold must not leave behind the user it just created
             $this->dropNewUser($dbForProject, $authorization, $newUser, $newTarget);
             $failureRedirect($conflict);
+        }
+
+        $auditContext->setData(['method' => 'oauth2', 'provider' => $provider]);
+        if ($linked !== null) {
+            $auditContext->addEvent('identity.create', 'identity/' . $linked->getId(), AuditContext::identityData($linked));
         }
 
         if ($replaced !== null) {

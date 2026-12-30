@@ -17,6 +17,9 @@ use crate::cache_socket::CacheSocket;
 use crate::config::Config;
 use crate::database::documents::User;
 
+mod security;
+pub use security::SecurityInstruments;
+
 /// utopia-php/http's `http.server.request.duration` buckets, in seconds.
 const DURATION_BUCKETS: [f64; 14] = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0];
 
@@ -71,6 +74,8 @@ pub struct HttpInstruments {
     unauthorized: Counter,
     /// Where a write's time went ([`WritePart`]), by method and route. Not in PHP.
     write_parts: Histogram,
+    /// Credentials, refusals, sign-in attempts and abuse limits, under PHP's names.
+    security: SecurityInstruments,
     pub(crate) list_timeouts: Option<utopia_telemetry::Counter>,
 }
 
@@ -110,7 +115,28 @@ pub struct Matched {
     pub log_refusals: bool,
     /// The stored password, on a password sign-in that looked for one.
     pub password: Option<PasswordCheck>,
+    /// The credential the request resolved to, for the access log.
+    pub auth: Authenticated,
 }
+
+/// The credential a request's context resolved to ([`crate::platform::Context::authenticated`]),
+/// as the access log ([`log_access`]) names it: what authenticated it, not which headers it
+/// carried ([`auth_scheme`]). Whether the credential was accepted is the answer's status.
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+pub struct Authenticated {
+    /// `none` (a guest), `session`, `jwt`, `key`, or `bearer` and `other` for a user an edition's
+    /// own credential resolved. Empty when the request's credentials were never resolved.
+    pub scheme: &'static str,
+    /// A key's type ([`crate::auth::KeyType::name`]).
+    pub key_type: Option<&'static str>,
+    /// A stored key's `$id` (standard, organization and account keys); never its secret.
+    pub key_id: Option<String>,
+}
+
+/// Left in the request context's extensions by the `user` resource: the CE credential that
+/// resolved its user, `session`, `jwt` or an account `key`.
+#[derive(Clone, Copy)]
+pub struct UserCredential(pub &'static str);
 
 /// What a password sign-in logs of the stored password it checked.
 #[derive(Clone, Copy)]
@@ -178,6 +204,7 @@ impl HttpInstruments {
             response_body_size: telemetry.histogram("http.server.response.body.size", Some("By"), None, None),
             unauthorized: telemetry.counter("http.server.unauthorized", Some("{request}"), None),
             write_parts: telemetry.histogram("http.server.write.part.duration", Some("s"), None, Some(&PART_BUCKETS)),
+            security: SecurityInstruments::new(telemetry),
         }
     }
 
@@ -234,6 +261,12 @@ impl HttpInstruments {
             attributes.push(("auth.scheme", Value::from(served.auth)));
             self.unauthorized.add(1, &attributes);
         }
+    }
+
+    /// Records the security counters of a request this process answered, with the error type it
+    /// was answered with ([`SecurityInstruments::answered`]).
+    pub fn security(&self, served: &Served<'_>, error: Option<ErrorKind>) {
+        self.security.answered(served, error);
     }
 
     /// Records where a write's time went ([`write_parts`]): a `POST`, `PUT`, `PATCH` or
@@ -487,6 +520,109 @@ pub fn log_signed_in(served: &Served<'_>, project: &str) {
     }
 }
 
+/// The longest `User-Agent` the access log writes, in bytes: a longer one is cut.
+const USER_AGENT_LOGGED: usize = 512;
+
+/// What the access log ([`log_access`]) writes of a request besides what [`Served`] holds.
+/// Never a credential, a cookie, a header's value other than the user agent, or the query string.
+pub struct Access<'a> {
+    /// `X-Request-Id` ([`crate::request_id`]).
+    pub id: &'a str,
+    /// The trace ID of a valid incoming `traceparent` ([`crate::request_id::trace_id`]).
+    pub trace_id: Option<&'a str>,
+    /// The client's address, as the request context reads it ([`crate::network::client_ip`]).
+    pub ip: &'a str,
+    pub user_agent: &'a str,
+    /// The host the request was sent to.
+    pub host: &'a str,
+    pub project: &'a str,
+    /// The signed-in user's ID; empty for a guest or a key.
+    pub user: &'a str,
+    /// The credential the request resolved to.
+    pub auth: &'a Authenticated,
+    /// The request's body, in bytes.
+    pub request_body_size: usize,
+    /// The response's body as sent (after compression), in bytes.
+    pub response_body_size: usize,
+    /// `default` or `admin`; empty before the mode was resolved.
+    pub mode: &'a str,
+    /// `_APP_REGION`.
+    pub region: &'a str,
+    /// `_APP_TELEMETRY_SERVICE_NAME`.
+    pub service: &'a str,
+}
+
+/// The credential the access line names for `served`, which resolved to `resolved`
+/// ([`Authenticated::scheme`]): `none` when it was never resolved, unless PHP answered a request
+/// that carried credentials this process never resolved, which is `unknown` (PHP's own line
+/// names it).
+pub fn access_scheme(served: &Served<'_>, resolved: &'static str) -> &'static str {
+    match resolved {
+        "" | "none" if served.forwarded.is_some() && served.auth != "none" => "unknown",
+        "" => "none",
+        resolved => resolved,
+    }
+}
+
+/// Whether the access log writes `served`, whose credential is `scheme` ([`access_scheme`]):
+/// every request but a successful `GET` a credential authenticated, of which the share `sample`
+/// (0 to 1) is, as `draw` (a uniform `u32`) falls. A guest's request is always written.
+pub fn access_logged(served: &Served<'_>, scheme: &str, sample: f64, draw: impl FnOnce() -> u32) -> bool {
+    let authenticated = !matches!(scheme, "none" | "unknown");
+    let authenticated_read = served.method == "GET" && (200..300).contains(&served.status) && authenticated;
+    !authenticated_read || sample >= 1.0 || (sample > 0.0 && f64::from(draw()) < sample * 4_294_967_296.0)
+}
+
+/// `value` cut to at most `most` bytes, on a character boundary.
+fn cut(value: &str, most: usize) -> &str {
+    if value.len() <= most {
+        return value;
+    }
+    let mut end = most;
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    &value[..end]
+}
+
+/// Writes one line for a request answered (`_APP_RUST_ACCESS_LOG`), whatever its status, with
+/// OpenTelemetry's field names: its route's template (`http.route`), never its path or query.
+/// One PHP answered ([`crate::fallback`]) is `forwarded`, so it can be told from PHP's own line.
+/// `auth.scheme` names the credential that authenticated it ([`access_scheme`]), `key.id` the
+/// stored key's ID; `auth.credentials` the credential headers it carried. A successful `GET`
+/// a credential authenticated is written at the rate `sample` ([`access_logged`]).
+pub fn log_access(served: &Served<'_>, access: &Access<'_>, sample: f64) {
+    let scheme = access_scheme(served, access.auth.scheme);
+    if !access_logged(served, scheme, sample, || getrandom::u32().unwrap_or(0)) {
+        return;
+    }
+    let duration_ms = (served.duration.as_secs_f64() * 1_000_000.0).round() / 1_000.0;
+    tracing::info!(
+        request.id = access.id,
+        trace_id = access.trace_id,
+        client.ip = access.ip,
+        user_agent.original = cut(access.user_agent, USER_AGENT_LOGGED),
+        http.host = access.host,
+        http.request.method = served.method,
+        http.route = served.route.unwrap_or(""),
+        http.response.status_code = served.status,
+        http.request.body.size = access.request_body_size,
+        http.response.body.size = access.response_body_size,
+        project.id = access.project,
+        user.id = access.user,
+        auth.scheme = scheme,
+        "key.type" = access.auth.key_type,
+        key.id = access.auth.key_id.as_deref(),
+        auth.credentials = served.auth,
+        request.mode = access.mode,
+        duration_ms,
+        forwarded = served.forwarded.is_some(),
+        region = access.region,
+        service = access.service,
+        "access"
+    );
+}
+
 /// What makes an answer slow ([`slow`]). PHP: `SLOW_REQUEST_THRESHOLD`.
 pub const SLOW_ANSWER: Duration = Duration::from_secs(15);
 
@@ -501,13 +637,15 @@ pub fn longest_call(pools: &utopia_pools::Timings) -> Duration {
     pools.calls().iter().map(|call| call.longest()).max().unwrap_or_default()
 }
 
-/// Whether an answer after `total` was slow: it took over [`SLOW_ANSWER`] and held database
-/// connections ([`connected`]) for as long, or (`timed_out`) the database stopped it at `limit`,
-/// the limit every statement has. A request that only waited for a connection is not, nor one a
-/// shorter limit of its own stopped: its [`longest_call`] ended before `limit`, of which 1 % is
-/// left for the clocks.
-pub fn slow(total: Duration, connected: Duration, longest: Duration, timed_out: bool, limit: Duration) -> bool {
-    (total > SLOW_ANSWER && connected > SLOW_ANSWER) || (timed_out && !limit.is_zero() && longest >= limit * 99 / 100)
+/// Whether an answer after `total` was slow: it took over [`SLOW_ANSWER`] and `worked` for as
+/// long, or (`timed_out`) the database stopped it at `limit`, the limit every statement has. A
+/// request that only waited for a connection is not, nor one a shorter limit of its own stopped:
+/// its [`longest_call`] ended before `limit`, of which 1 % is left for the clocks.
+///
+/// `worked` is the time on database connections ([`connected`]), or `total` after a synchronous
+/// execution returned ([`crate::platform::ExecutionStatus`]).
+pub fn slow(total: Duration, worked: Duration, longest: Duration, timed_out: bool, limit: Duration) -> bool {
+    (total > SLOW_ANSWER && worked > SLOW_ANSWER) || (timed_out && !limit.is_zero() && longest >= limit * 99 / 100)
 }
 
 pub fn log_if_slow(
@@ -1281,6 +1419,157 @@ mod tests {
             let served = Served { method: "POST", status, forwarded, ..served(Some("/v1/account")) };
             log_refused(&served, "p1", "default", error.map(ErrorKind), None);
         })
+    }
+
+    /// `scheme`, `key_type` and `key_id` as a credential that lives as long as the test.
+    fn resolved(scheme: &'static str, key_type: Option<&'static str>, key_id: Option<&str>) -> &'static Authenticated {
+        Box::leak(Box::new(Authenticated { scheme, key_type, key_id: key_id.map(str::to_owned) }))
+    }
+
+    fn access() -> Access<'static> {
+        Access {
+            id: "0198f0c2-7a3e-7cde-8f00-1234567890ab",
+            trace_id: Some("4bf92f3577b34da6a3ce929d0e0e4736"),
+            ip: "203.0.113.7",
+            user_agent: "AppwriteSDK/1.0",
+            host: "cloud.example",
+            project: "p1",
+            user: "u1",
+            auth: resolved("session", None, None),
+            request_body_size: 42,
+            response_body_size: 1_234,
+            mode: "default",
+            region: "fra",
+            service: "appwrite-rust",
+        }
+    }
+
+    #[test]
+    fn the_access_line_carries_the_request_s_fields() {
+        let served = Served { status: 404, auth: "session", ..served(Some("/v1/users/:userId")) };
+        let line = written(|| log_access(&served, &access(), 1.0));
+        assert_eq!(line.lines().count(), 1, "{line}");
+        for field in [
+            " access ",
+            "request.id=\"0198f0c2-7a3e-7cde-8f00-1234567890ab\"",
+            "trace_id=\"4bf92f3577b34da6a3ce929d0e0e4736\"",
+            "client.ip=\"203.0.113.7\"",
+            "user_agent.original=\"AppwriteSDK/1.0\"",
+            "http.host=\"cloud.example\"",
+            "http.request.method=\"GET\"",
+            "http.route=\"/v1/users/:userId\"",
+            "http.response.status_code=404",
+            "http.request.body.size=42",
+            "http.response.body.size=1234",
+            "project.id=\"p1\"",
+            "user.id=\"u1\"",
+            "auth.scheme=\"session\"",
+            "auth.credentials=\"session\"",
+            "request.mode=\"default\"",
+            "duration_ms=30.0",
+            "forwarded=false",
+            "region=\"fra\"",
+            "service=\"appwrite-rust\"",
+        ] {
+            assert!(line.contains(field), "{field} is not in {line}");
+        }
+        // No key, no trace: the fields are left out, not written empty.
+        for absent in ["key.id", "key.type"] {
+            assert!(!line.contains(absent), "{absent} is in {line}");
+        }
+        let line = written(|| log_access(&served, &Access { trace_id: None, ..access() }, 1.0));
+        assert!(!line.contains("trace_id"), "{line}");
+    }
+
+    /// A key names its type and, for a stored key, its ID; never its secret.
+    #[test]
+    fn the_access_line_names_the_key_that_authenticated() {
+        let served = Served { auth: "key", ..served(Some("/v1/users")) };
+        let key = resolved("key", Some("standard"), Some("key-id-1"));
+        let line = written(|| log_access(&served, &Access { auth: key, user: "", ..access() }, 1.0));
+        for field in ["auth.scheme=\"key\"", "key.type=\"standard\"", "key.id=\"key-id-1\"", "auth.credentials=\"key\""]
+        {
+            assert!(line.contains(field), "{field} is not in {line}");
+        }
+        // A minted key has no stored ID.
+        let minted = resolved("key", Some("ephemeral"), None);
+        let line = written(|| log_access(&served, &Access { auth: minted, ..access() }, 1.0));
+        assert!(line.contains("key.type=\"ephemeral\"") && !line.contains("key.id"), "{line}");
+    }
+
+    /// The scheme is the credential resolved, not the headers sent: a session header that
+    /// resolved no user is a guest. Credentials never resolved here are `none`, or `unknown` when
+    /// PHP answered a request that carried some.
+    #[test]
+    fn the_access_line_names_the_credential_resolved() {
+        let read = served(Some("/v1/locale"));
+        assert_eq!(access_scheme(&Served { auth: "session", ..read }, "none"), "none");
+        assert_eq!(access_scheme(&Served { auth: "key", ..read }, ""), "none");
+        assert_eq!(access_scheme(&read, ""), "none");
+        assert_eq!(access_scheme(&Served { auth: "key+session", ..read }, "jwt"), "jwt");
+        let php = Served { forwarded: Some("disabled"), ..read };
+        assert_eq!(access_scheme(&php, ""), "none");
+        assert_eq!(access_scheme(&Served { auth: "key", ..php }, ""), "unknown");
+        assert_eq!(access_scheme(&Served { auth: "key", ..php }, "none"), "unknown");
+        assert_eq!(access_scheme(&Served { auth: "key", ..php }, "key"), "key");
+        let guest = written(|| {
+            log_access(
+                &Served { auth: "session", ..read },
+                &Access { auth: resolved("none", None, None), user: "", ..access() },
+                1.0,
+            )
+        });
+        assert!(guest.contains("auth.scheme=\"none\" ") && guest.contains("auth.credentials=\"session\""), "{guest}");
+    }
+
+    #[test]
+    fn the_access_line_names_the_route_template_and_marks_php_s_answers() {
+        let served = Served { forwarded: Some("disabled"), ..served(None) };
+        let line = written(|| log_access(&served, &access(), 1.0));
+        assert!(line.contains("http.route=\"\" "), "{line}");
+        assert!(line.contains("forwarded=true"), "{line}");
+    }
+
+    #[test]
+    fn the_access_line_cuts_a_long_user_agent() {
+        let agent = format!("{}é", "a".repeat(USER_AGENT_LOGGED - 1));
+        let line = written(|| log_access(&served(None), &Access { user_agent: &agent, ..access() }, 1.0));
+        let logged = line.split("user_agent.original=\"").nth(1).unwrap().split('"').next().unwrap();
+        assert_eq!(logged, "a".repeat(USER_AGENT_LOGGED - 1), "on a character boundary");
+    }
+
+    /// Only a successful `GET` a credential authenticated is sampled: a guest's, or one whose
+    /// credential is unknown, is always written, whatever the rate.
+    #[test]
+    fn only_authenticated_successful_gets_are_sampled() {
+        let read = served(Some("/v1/users"));
+        let (never, always) = (|| u32::MAX, || 0);
+        for scheme in ["session", "jwt", "key", "bearer", "other"] {
+            assert!(access_logged(&read, scheme, 1.0, never), "{scheme}");
+            assert!(!access_logged(&read, scheme, 0.0, always), "{scheme}");
+            assert!(access_logged(&read, scheme, 0.5, || u32::MAX / 4), "{scheme}");
+            assert!(!access_logged(&read, scheme, 0.5, || u32::MAX / 4 * 3), "{scheme}");
+        }
+        for scheme in ["none", "unknown"] {
+            for status in [200, 204, 304, 404, 500] {
+                let read = Served { status, ..read };
+                assert!(access_logged(&read, scheme, 0.0, never), "{scheme} {status}");
+            }
+        }
+        for kept in [
+            Served { status: 404, ..read },
+            Served { status: 401, ..read },
+            Served { status: 500, ..read },
+            Served { method: "POST", status: 201, ..read },
+            Served { method: "DELETE", status: 204, ..read },
+        ] {
+            assert!(access_logged(&kept, "key", 0.0, never), "{} {}", kept.method, kept.status);
+        }
+        let skipped = written(|| log_access(&read, &access(), 0.0));
+        assert!(skipped.is_empty(), "{skipped}");
+        let guest = Access { auth: resolved("none", None, None), user: "", ..access() };
+        let written_anyway = written(|| log_access(&read, &guest, 0.0));
+        assert_eq!(written_anyway.lines().count(), 1, "{written_anyway}");
     }
 
     #[test]

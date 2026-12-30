@@ -31,6 +31,7 @@ const PRODUCT_LABELS: Labels = Labels { read_ahead: Some(read_ahead::product), .
 
 mod api;
 mod commit;
+pub mod encrypted_rows;
 mod http;
 pub mod list_cache;
 mod metadata;
@@ -1227,6 +1228,20 @@ mod tests {
                     | ("PUT", "/v1/databases/:databaseId/collections/:collectionId")
                     | ("POST", "/v1/tablesdb/:databaseId/tables")
                     | ("PUT", "/v1/tablesdb/:databaseId/tables/:tableId")
+                    | ("DELETE", "/v1/databases/:databaseId/collections/:collectionId")
+                    | ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId")
+            );
+            let index_write = matches!(
+                (route.method().as_str(), route.path()),
+                (
+                    "POST",
+                    "/v1/databases/:databaseId/collections/:collectionId/indexes"
+                        | "/v1/tablesdb/:databaseId/tables/:tableId/indexes"
+                ) | (
+                    "DELETE",
+                    "/v1/databases/:databaseId/collections/:collectionId/indexes/:key"
+                        | "/v1/tablesdb/:databaseId/tables/:tableId/indexes/:key"
+                )
             );
             let field = [
                 "/v1/databases/:databaseId/collections/:collectionId/attributes/",
@@ -1237,9 +1252,10 @@ mod tests {
             let field_write = match route.method().as_str() {
                 "POST" => field.is_some_and(|kind| !kind.contains('/')),
                 "PATCH" => field.and_then(|kind| kind.strip_suffix("/:key")).is_some_and(|kind| !kind.contains('/')),
+                "DELETE" => field == Some(":key"),
                 _ => false,
             };
-            let schema_write = database_write || container_write || field_write;
+            let schema_write = database_write || container_write || field_write || index_write;
             assert_eq!(route.labels().dry_run, write && route.is_rust() && !schema_write, "{}", route.path());
             // PHP audits no write of a transaction.
             assert_eq!(route.audit().is_some(), write && !transaction, "{}", route.path());

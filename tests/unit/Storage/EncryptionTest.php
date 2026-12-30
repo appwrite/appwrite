@@ -11,10 +11,13 @@ use Appwrite\Storage\Encryption;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
+use Utopia\Database\Adapter;
 use Utopia\Database\Adapter\Memory;
+use Utopia\Database\Adapter\SQLite;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Profiler\Log;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Psr7\Stream;
 use Utopia\Storage\Cipher;
@@ -44,7 +47,18 @@ final class EncryptionTest extends TestCase
         \putenv('_APP_OPENSSL_KEY_V1=first-key');
         \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
 
-        $this->dbForPlatform = (new Database(new Memory(), new Cache(new MemoryCache())))
+        $this->start(new Memory());
+
+        $this->root = \sys_get_temp_dir() . '/storage-encryption-test-' . \bin2hex(\random_bytes(4));
+        $this->device = new Local($this->root);
+    }
+
+    /**
+     * A platform database on the adapter, with the collections project keys are read from.
+     */
+    private function start(Adapter $adapter): void
+    {
+        $this->dbForPlatform = (new Database($adapter, new Cache(new MemoryCache())))
             ->setDatabase('appwrite')
             ->setNamespace('files')
             ->setAuthorization(new Authorization());
@@ -63,9 +77,6 @@ final class EncryptionTest extends TestCase
         ));
 
         $this->projectKeys = new Keys($this->dbForPlatform, new Env());
-
-        $this->root = \sys_get_temp_dir() . '/storage-encryption-test-' . \bin2hex(\random_bytes(4));
-        $this->device = new Local($this->root);
     }
 
     protected function tearDown(): void
@@ -102,7 +113,7 @@ final class EncryptionTest extends TestCase
     {
         $project = $this->keyedProject('7');
 
-        $envelope = Encryption::create($this->projectKeys, $project, projectKey: true);
+        $envelope = Encryption::create($this->projectKeys, $project);
 
         $this->assertSame(['key', 'projectKey'], \array_keys($envelope));
         $this->assertSame('7:1', $envelope['projectKey']);
@@ -117,7 +128,7 @@ final class EncryptionTest extends TestCase
         $project = $this->project('7');
 
         try {
-            Encryption::create($this->projectKeys, $project, projectKey: true);
+            Encryption::create($this->projectKeys, $project);
             $this->fail('A file key was made for a project without a key');
         } catch (Exception $error) {
             $this->assertSame(Exception::GENERAL_SERVER_ERROR, $error->getType());
@@ -126,25 +137,56 @@ final class EncryptionTest extends TestCase
         $this->assertTrue($this->row('7-1')->isEmpty(), 'A write creates no project key');
     }
 
-    public function testANewKeyKeepsTheServerKeyUntilRustServesProjectKeyFiles(): void
+    public function testANewKeyIsWrappedByTheVersionTheProjectIsAt(): void
     {
         $project = $this->keyedProject('7');
+        $this->projectKeys->create($project, 2);
+        $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('projects', 'project7', new Document(['encryptionKeyVersion' => 2])));
+
+        $current = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projects', 'project7'));
+        $this->assertSame('7:2', Encryption::create($this->projectKeys, $current)['projectKey']);
+        $this->assertSame('7:1', Encryption::create($this->projectKeys, $project)['projectKey'], 'A project read before the rotation keeps its version, which still opens');
+    }
+
+    public function testANewKeyTakesItsVersionFromTheProjectWithoutReadingItsRow(): void
+    {
+        $this->start(new SQLite(new \PDO('sqlite::memory:', options: [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION])));
+        $project = $this->keyedProject('7');
+        $this->dbForPlatform->setProfiling(true);
 
         $envelope = Encryption::create($this->projectKeys, $project);
+        Encryption::cipher($envelope, $this->projectKeys, $project, 'photo');
 
-        $this->assertSame(['key', 'version'], \array_keys($envelope));
-        $this->assertSame('1', $envelope['version']);
+        $this->assertSame('7:1', $envelope['projectKey']);
+        $this->assertSame([], $this->projectsQueries());
+    }
+
+    public function testAProjectReadWithoutItsVersionTakesItFromItsRow(): void
+    {
+        $this->start(new SQLite(new \PDO('sqlite::memory:', options: [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION])));
+        $this->keyedProject('7');
+        $this->dbForPlatform->setProfiling(true);
+
+        // Read with a select that left the version out, or cached before the project had a key
+        foreach ([[], ['encryptionKeyVersion' => 0]] as $version) {
+            $this->dbForPlatform->getProfiler()?->reset();
+            $project = new Document(['$id' => 'project7', '$sequence' => '7', ...$version]);
+
+            $this->assertSame('7:1', Encryption::create($this->projectKeys, $project)['projectKey']);
+            $this->assertCount(1, $this->projectsQueries());
+        }
     }
 
     public function testTheConsoleKeepsTheServerKey(): void
     {
         $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+        $this->projectKeys->create($console, 1);
 
-        $envelope = Encryption::create($this->projectKeys, $console, projectKey: true);
+        $envelope = Encryption::create($this->projectKeys, $console);
 
         $this->assertSame(['key', 'version'], \array_keys($envelope));
         $this->assertSame('1', $envelope['version']);
-        $this->assertTrue($this->row('console-1')->isEmpty(), 'No project key is created for the console');
+        $this->assertArrayNotHasKey('projectKey', $envelope, 'Its own key, for its encrypted values, wraps no file key');
     }
 
     /**
@@ -298,6 +340,18 @@ final class EncryptionTest extends TestCase
     private function read(Document $file, Document $project): string
     {
         return new Encryption($file, $project, $this->projectKeys)->decrypt((string) $this->device->read($file->getAttribute('path')));
+    }
+
+    /**
+     * The statements run on the platform's `projects` table since profiling was turned on or reset.
+     *
+     * @return list<string>
+     */
+    private function projectsQueries(): array
+    {
+        $queries = \array_map(fn (Log $log): string => $log->query, $this->dbForPlatform->getProfiler()?->getLogs() ?? []);
+
+        return \array_values(\array_filter($queries, fn (string $query): bool => \str_contains($query, 'files_projects')));
     }
 
     private function row(string $id): Document

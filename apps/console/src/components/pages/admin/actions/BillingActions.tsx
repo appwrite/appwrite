@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { PlanEffective, Query } from '@appwrite.io/console'
 import { toast } from 'sonner'
@@ -13,7 +13,6 @@ import {
   adminOrganizationQueryOptions,
   useAdminRefresh,
 } from '@/lib/react-query/hooks/admin'
-import { billingPlansQueryOptions } from '@/lib/react-query/hooks/organizations'
 import { formatAmount, PlanBadge } from '../_components/Cells'
 import {
   ActionDialog,
@@ -129,17 +128,10 @@ export function PlanAction({ search, target, onClose }: ActionProps) {
   const refresh = useAdminRefresh()
   const organizationId = target.organizationId ?? ''
   const organization = useQuery(adminOrganizationQueryOptions(organizationId))
-  const plans = useQuery(billingPlansQueryOptions())
-  const options = useMemo(() => {
-    const list: { value: string; label: string }[] = [...KNOWN_PLANS]
-    for (const plan of Object.values(plans.data?.plans ?? {})) {
-      if (plan.$id === 'tier-2-trial') continue
-      if (!list.some((item) => item.value === plan.$id)) {
-        list.push({ value: plan.$id, label: plan.name || plan.$id })
-      }
-    }
-    return list.map((item) => ({ ...item, label: `${item.label} (${item.value})` }))
-  }, [plans.data])
+  const options = KNOWN_PLANS.map((plan) => ({
+    value: plan.value,
+    label: `${plan.label} (${plan.value})`,
+  }))
   const [billingPlan, setBillingPlan] = useState(search.billingPlan ?? '')
   const [effective, setEffective] = useState<PlanEffective>(
     isOneOf(search.effective, PLAN_EFFECTIVE) ? search.effective : PlanEffective.Now,

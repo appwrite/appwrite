@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value as Json, json};
 use utopia_database::{Document, id};
-use utopia_video::{Medium, Metadata, Package, Variant};
+use utopia_video::{Medium, Metadata, Package, Signalling, Variant};
 
 use crate::document::{self, Attributes as _, whole};
 use crate::failure::Result;
@@ -87,7 +87,28 @@ pub fn metadata(package: &Package, delivery: Delivery) -> Json {
     if delivery != Delivery::Hls {
         metadata.insert("mpd".into(), mpd(package));
     }
+    if let Some(signalling) = &package.protection {
+        metadata.insert("protection".into(), protection(package, signalling));
+    }
     Json::Object(metadata)
+}
+
+/// What the manifests of an encrypted rendition name, as the packager wrote it: the scheme, the key
+/// ID, and what each DRM system is told. All of it is public. The key is not in it.
+fn protection(package: &Package, signalling: &Signalling) -> Json {
+    let mut systems = Map::new();
+    for pssh in &signalling.systems {
+        let mut told = Map::new();
+        if !pssh.data.is_empty() {
+            told.insert("pssh".into(), json!(pssh.data));
+        }
+        if let Some(header) = pssh.header.as_deref().filter(|header| !header.is_empty()) {
+            told.insert("pro".into(), json!(header));
+        }
+        systems.insert(pssh.system.name().into(), told.into());
+    }
+    let kid = package.variants.iter().find_map(|variant| variant.kid.as_deref());
+    json!({ "scheme": signalling.scheme.name(), "kid": kid.unwrap_or_default(), "systems": systems })
 }
 
 fn medium(variant: &Variant) -> &'static str {
@@ -230,7 +251,7 @@ mod tests {
             sample_rate: Some(48000),
             ..Variant::default()
         };
-        Package { variants: vec![video, audio], metadata, manifests: Vec::new(), duration: None }
+        Package { variants: vec![video, audio], metadata, manifests: Vec::new(), duration: None, protection: None }
     }
 
     #[test]

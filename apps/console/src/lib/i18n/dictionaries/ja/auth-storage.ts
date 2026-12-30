@@ -1917,4 +1917,19 @@ export const jaAuthStorageDictionary: Record<string, string> = {
     'ステップを選択',
   'Users can sign in through this identity provider.':
     'ユーザーはこの ID プロバイダーでサインインできます。',
+
+  // Force one user to reset their password
+  'Require this user to set a new password before they can sign in with email and password again. Users without a password are not affected.':
+    'メールとパスワードで再度サインインする前に、このユーザーに新しいパスワードの設定を求めます。パスワードを持たないユーザーには影響しません。',
+  'The current password will stop working for sign-in until the user sets a new one through password recovery. No email is sent. This action cannot be undone.':
+    'ユーザーがパスワードリカバリーで新しいパスワードを設定するまで、現在のパスワードではサインインできなくなります。メールは送信されません。この操作は元に戻せません。',
+  'Sign out of all sessions': 'すべてのセッションからサインアウト',
+  'Recommended if the account may be compromised. Otherwise, existing sessions stay active.':
+    'アカウントが侵害された可能性がある場合に推奨します。オフの場合、既存のセッションは有効なままです。',
+  'The user was signed out and must now reset their password.':
+    'ユーザーはサインアウトされ、パスワードのリセットが必要になりました。',
+  'The user must now reset their password.': 'ユーザーはパスワードのリセットが必要になりました。',
+  'The user must now reset their password, but could not be signed out. Try again.':
+    'ユーザーはパスワードのリセットが必要になりましたが、サインアウトできませんでした。もう一度お試しください。',
+  'Failed to force a password reset': 'パスワードの強制リセットに失敗しました',
 }

@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { WizardLayout } from '@/components/global/shared/WizardLayout'
+import { formatDate } from '@/components/pages/organizations/$orgId/billing/utils'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
 
@@ -9,6 +10,10 @@ export type UpgradeCompletion = {
   organizationId: string
   organizationName: string
   planName: string
+  /** Paid by the year. */
+  annual: boolean
+  /** When the annual term renews, if the estimate said. */
+  renewsAt: string | null
   /** What the plan includes, from its pricing card. */
   features: readonly string[]
   /** The card billed, as "Visa •••• 4242". */
@@ -52,6 +57,16 @@ export function Completion({ completion }: { completion: UpgradeCompletion }) {
               .replace('{plan}', planName)}
           </h2>
           <p className="mt-2 text-[13px] leading-6 text-muted-foreground">
+            {completion.annual ? (
+              <>
+                {completion.renewsAt
+                  ? t('Paid for the year, until {date}.').replace(
+                      '{date}',
+                      formatDate(completion.renewsAt),
+                    )
+                  : t('Paid for the year.')}{' '}
+              </>
+            ) : null}
             {card
               ? t('Billed to {card}. Invoices are in billing.').replace(
                   '{card}',

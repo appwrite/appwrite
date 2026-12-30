@@ -1,4 +1,5 @@
 import type { ProductPageContent } from '@/lib/products/types'
+import { priced } from '@/lib/pricing/priced-text'
 
 /**
  * Monitors product page copy. Plan limits follow Cloud's plans (Free 3 usage
@@ -56,7 +57,10 @@ export const monitorsProductContent: ProductPageContent = {
     {
       question: 'Which plans include Monitors?',
       answer:
-        'Free includes 3 usage monitors per project, checked every 15 minutes. Pro includes 25 usage monitors per project checked every minute, budget alerts, and 10 endpoint checks for your organization, with more at $2 a month each. Scale raises that to 100 usage monitors per project, 50 endpoint checks, and checks as often as every 30 seconds.',
+        priced(
+          'Free includes 3 usage monitors per project, checked every 15 minutes. Pro includes 25 usage monitors per project checked every minute, budget alerts, and 10 endpoint checks for your organization, with more at {price} a month each. Scale raises that to 100 usage monitors per project, 50 endpoint checks, and checks as often as every 30 seconds.',
+          { USD: 2, GBP: 2, EUR: 2 },
+        ),
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
     {

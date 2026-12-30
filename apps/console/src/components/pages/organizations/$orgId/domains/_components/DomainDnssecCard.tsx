@@ -1,9 +1,9 @@
 import { useState } from 'react'
+import { DomainDnssecStatus, type Models } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import type { DnssecDomain, DomainDnssec } from '@/lib/domains/dnssec'
 import { useT } from '@/lib/i18n/translate'
 import { useUpdateDomainDnssec } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
@@ -21,7 +21,7 @@ const TURNING_ON = {
   className: 'text-blue-600 dark:text-blue-400',
 }
 
-const STATUSES: Record<DomainDnssec, typeof OFF> = {
+const STATUSES: Record<DomainDnssecStatus, typeof OFF> = {
   enabling: TURNING_ON,
   submitted: TURNING_ON,
   active: {
@@ -38,11 +38,11 @@ const STATUSES: Record<DomainDnssec, typeof OFF> = {
   },
 }
 
-export function DomainDnssecCard({ domain }: { domain: DnssecDomain }) {
+export function DomainDnssecCard({ domain }: { domain: Models.Domain }) {
   const t = useT()
   const update = useUpdateDomainDnssec()
   const [selected, setSelected] = useState<boolean | null>(null)
-  const current = !!domain.dnssec && domain.dnssec !== 'disabling'
+  const current = !!domain.dnssec && domain.dnssec !== DomainDnssecStatus.Disabling
   const enabled = selected ?? current
   const status = domain.dnssec ? STATUSES[domain.dnssec] : OFF
   // A domain that has it on can always turn it off

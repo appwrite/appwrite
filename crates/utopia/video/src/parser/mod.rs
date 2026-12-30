@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use crate::watcher::{Ledger, Marks, mark};
-use crate::{Error, Metadata, Result, Segment, Variant};
+use crate::{Error, Metadata, Result, Segment, Signalling, Variant};
 
 pub(crate) mod m3u8;
 pub(crate) mod mpd;
@@ -17,6 +17,8 @@ pub(crate) mod mpd;
 pub(crate) struct Read {
     pub(crate) variants: Vec<Variant>,
     pub(crate) metadata: Metadata,
+    /// How the segments are encrypted, which only a DASH manifest is read for.
+    pub(crate) protection: Option<Signalling>,
 }
 
 /// Where the segments a manifest names are to be found.

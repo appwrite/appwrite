@@ -1,12 +1,13 @@
 //! `project_keys::file_key()` opens the file keys PHP wrapped with a project key
 //! (`tests/resources/encryption/file-key-vectors.json`) to the key PHP wrapped, for any
-//! file of the project and in no other project, as `Storage\Encryption::unwrap()` does.
+//! file of the project and in no other project, as `Storage\Encryption::unwrap()` does, and
+//! `new_file_key()` wraps a new one as `Storage\Encryption::create()` does.
 //!
 //! On its own in this file: `_APP_OPENSSL_KEY_V3` is read from the environment once per process.
 
 use std::sync::Arc;
 
-use appwrite_core::database::project_keys;
+use appwrite_core::database::{Project, project_keys};
 use serde_json::Value as Json;
 use utopia_cache::{Cache, Memory};
 use utopia_database::adapter::Adapter;
@@ -101,4 +102,63 @@ async fn file_keys_open_in_their_project() {
         // The error never carries the wrapped key.
         assert!(!error.contains(&text(&reject["envelope"], "key")), "{name}");
     }
+}
+
+/// Project 1 as a request read it, at key version `version`; without the attribute when `None`.
+fn read(version: Option<i64>) -> Project {
+    let mut project = Project::empty();
+    project.id = "project1".to_owned();
+    project.sequence = "1".to_owned();
+    if let Some(version) = version {
+        project.document.put("encryptionKeyVersion", Value::Int(version));
+    }
+    project
+}
+
+#[utopia_async::test]
+async fn a_new_file_key_is_wrapped_by_the_projects_current_key() {
+    let fixture: Json = serde_json::from_str(FIXTURE).unwrap();
+    let platform = platform(&fixture).await;
+    let version = vec![Attribute::integer("encryptionKeyVersion")];
+    let projects = Collection::create("projects", "projects", version, vec![], None, false, Default::default());
+    platform.create_collection(projects.unwrap()).await.unwrap();
+
+    let refused = |why: &str| Err(format!("Unable to load the project key: {why}"));
+    let missing = project_keys::new_file_key(&platform, &read(None)).await;
+    assert_eq!(missing, refused("Project 1 not found, refusing to encrypt."));
+
+    let mut project = Document::default();
+    project.put("$id", Value::from("project1"));
+    project.put("encryptionKeyVersion", Value::Int(0));
+    platform.authorization().skip(platform.create_document("projects", project)).await.unwrap();
+    let unkeyed = project_keys::new_file_key(&platform, &read(Some(0))).await;
+    assert_eq!(unkeyed, refused("Project 1 has no encryption key version, refusing to encrypt."));
+
+    let at = async |version: i64| {
+        let mut patch = Document::default();
+        patch.put("encryptionKeyVersion", Value::Int(version));
+        platform.authorization().skip(platform.update_document("projects", "project1", patch)).await.unwrap();
+    };
+    at(2).await;
+    // A project read without a version, or before it had a key, takes its row's.
+    for project in [read(None), read(Some(0))] {
+        let envelope = project_keys::new_file_key(&platform, &project).await;
+        assert_eq!(envelope, refused("Project key 1-2 not found."));
+    }
+    // One read with a version keeps it, whatever its row says since.
+    let kept = project_keys::new_file_key(&platform, &read(Some(1))).await.unwrap();
+    assert_eq!(kept["projectKey"], "1:1");
+
+    at(1).await;
+    let first = project_keys::new_file_key(&platform, &read(None)).await.unwrap();
+    let second = project_keys::new_file_key(&platform, &read(Some(1))).await.unwrap();
+    let mut keys = Vec::new();
+    for envelope in [&first, &second] {
+        let envelope = envelope.as_object().unwrap();
+        assert_eq!(envelope.keys().map(String::as_str).collect::<Vec<_>>(), ["key", "projectKey"]);
+        assert_eq!(envelope["projectKey"], "1:1");
+        keys.push(project_keys::file_key(&platform, envelope, "1", "any").await.unwrap());
+        assert_eq!(keys[keys.len() - 1].len(), 32);
+    }
+    assert!(keys[0] != keys[1] && first["key"] != second["key"], "every file has a key of its own");
 }

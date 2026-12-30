@@ -1712,8 +1712,8 @@ export const heMarketingDictionary: Record<string, string> = {
     'לא. ב-Cloud יש שרת מאוחסן אחד בכתובת https://mcp.appwrite.io. הוא מכסה פעולות API וחיפוש בתיעוד. Appwrite בהתקנה עצמית משתמש בשרת stdio מקומי עם מפתח API. אל תוסיפו שרתי appwrite-api ו-appwrite-docs נפרדים.',
   'Can the agent use a dedicated PostgreSQL or MySQL database?':
     'האם הסוכן יכול להשתמש במסד נתונים ייעודי של PostgreSQL או MySQL?',
-  'Yes, on Pro and other paid plans, from $10 per month per database. Managed PostgreSQL and MySQL give the agent the engine itself: direct connections, SQL, its own ORM, and migrations. TablesDB, DocumentsDB, and VectorsDB can also run on compute reserved for the project.':
-    'כן, בתוכנית Pro ובתוכניות בתשלום אחרות, החל מ-$10 לחודש לכל מסד נתונים. PostgreSQL מנוהל ו-MySQL נותנים לסוכן את המנוע עצמו: חיבורים ישירים, SQL, ה-ORM שלו ומיגרציות. גם TablesDB, DocumentsDB ו-VectorsDB יכולים לרוץ על מחשוב שמוקצה לפרויקט בלבד.',
+  'Yes, on Pro and other paid plans, from {price} per month per database. Managed PostgreSQL and MySQL give the agent the engine itself: direct connections, SQL, its own ORM, and migrations. TablesDB, DocumentsDB, and VectorsDB can also run on compute reserved for the project.':
+    'כן, בתוכנית Pro ובתוכניות בתשלום אחרות, החל מ-{price} לחודש לכל מסד נתונים. PostgreSQL מנוהל ו-MySQL נותנים לסוכן את המנוע עצמו: חיבורים ישירים, SQL, ה-ORM שלו ומיגרציות. גם TablesDB, DocumentsDB ו-VectorsDB יכולים לרוץ על מחשוב שמוקצה לפרויקט בלבד.',
   'Where should agents start reading?': 'מאיפה סוכנים צריכים להתחיל לקרוא?',
   'https://appwrite.io/llms.txt is the curated hub. Every docs, blog, changelog, and integrations page also has a Markdown twin: append .md to the URL.':
     'https://appwrite.io/llms.txt הוא הצומת המאוצר. לכל עמוד תיעוד, בלוג, changelog ואינטגרציות יש גם גרסת Markdown: הוסיפו .md לכתובת.',

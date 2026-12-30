@@ -19,6 +19,7 @@ use appwrite_core::database::LIMIT_COUNT;
 use appwrite_core::database::collections::Schema;
 use appwrite_core::database::cursor::{cursor_id, resolve_cursor, set_cursor};
 use appwrite_core::database::documents::{Attributes, sequence_text};
+use appwrite_core::database::filters::{COLLECTION_SUBQUERIES, populate_catalog_page};
 use appwrite_core::platform::params::{Input, Parameter, Text};
 use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::response::rules::{self, Content, Plain};
@@ -254,7 +255,7 @@ pub(super) async fn get_collection(
 ) -> Result<Response> {
     let parent = database(db, api, id, true).await?;
     let doc = collection(db, api, &parent, group).await?;
-    rules::json(&model::collection(context, db, api, &doc)?)
+    rules::json(&model::collection(context, db, api, &doc).await?)
 }
 
 pub(super) async fn get_attribute(
@@ -474,13 +475,19 @@ impl CatalogPage {
             "databases".to_owned()
         };
         let failed = |e| resource.failed(api, e);
-        let (docs, total) = if resource == Resource::Index {
+        let (mut docs, total) = if resource == Resource::Index {
             let filters = Query::group_by_type(&queries)?.filters;
             let total = if total { db.count(&catalog, filters, Some(LIMIT_COUNT)).await.map_err(failed)? } else { 0 };
             (db.find(&catalog, queries, PermissionType::Read).await.map_err(failed)?, total)
+        } else if resource == Resource::Collection {
+            let page = context.search(&db, &catalog, queries, total);
+            db.skip_filters(Some(COLLECTION_SUBQUERIES), page).await.map_err(failed)?
         } else {
             context.search(&db, &catalog, queries, total).await.map_err(failed)?
         };
+        if resource == Resource::Collection {
+            populate_catalog_page(&db, &mut docs).await.map_err(failed)?;
+        }
         let mut items = Vec::with_capacity(docs.len());
         if resource == Resource::Database {
             items.extend(databases(context, &db, api, &docs).await?.into_iter().map(Plain::Array));
@@ -488,7 +495,7 @@ impl CatalogPage {
         for doc in docs {
             let item = match resource {
                 Resource::Database => break,
-                Resource::Collection => model::collection(context, &db, api, &doc)?,
+                Resource::Collection => model::collection(context, &db, api, &doc).await?,
                 Resource::Attribute => model::attribute(context, api, doc)?,
                 Resource::Index => model::index(api, &doc)?,
             };

@@ -237,6 +237,25 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
     let read = other.authorization().skip(other.get_document("webhooks", "hook", vec![], false)).await;
     let error = read.map(|document| document.get("httpPass").cloned()).unwrap_err().to_string();
     assert!(error.contains("but is stored in project console."), "{error}");
+
+    // A handle reads a key once: `shared` has it when the row is gone, a new handle does not, nor one
+    // that read it in a transaction, which might have been rolled back.
+    let reader = platform(&connections, &cache, "platform");
+    reader
+        .with_transaction(|| async {
+            reader.authorization().skip(reader.get_document("schedules", "backup", vec![], false)).await
+        })
+        .await
+        .unwrap();
+    setup.authorization().skip(setup.delete_document("projectKeys", "42-1")).await.unwrap();
+    shared.purge_cached_document("variables", "variable").await.unwrap();
+    let read = shared.authorization().skip(shared.get_document("variables", "variable", vec![], false)).await;
+    assert_eq!(read.unwrap().get("secret"), Some(&Value::from("shared")));
+    for handle in [reader, platform(&connections, &cache, "platform")] {
+        handle.purge_cached_document("schedules", "backup").await.unwrap();
+        let read = handle.authorization().skip(handle.get_document("schedules", "backup", vec![], false)).await;
+        assert!(read.is_err(), "a handle without the key read its row's value");
+    }
 }
 
 /// `Project\Cipher::encrypt()` of `plain` with version 1 of project 42's key, with no additional

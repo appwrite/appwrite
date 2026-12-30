@@ -150,7 +150,7 @@ final readonly class Limit
             'projectId' => (string) $project->getId(),
             'userId' => (string) $user->getId(),
             'userAgent' => (string) $request->getUserAgent(''),
-            'ip' => (string) $request->getIP(),
+            'ip' => self::network((string) $request->getIP()),
             'url' => $route->getPath(),
             'method' => (string) $request->getMethod(),
             'chunkId' => (string) $request->getContentRangeChunk(APP_LIMIT_UPLOAD_CHUNK_SIZE),
@@ -171,6 +171,27 @@ final readonly class Limit
         }
 
         return $values;
+    }
+
+    /**
+     * The network an address counts under: an IPv4 address itself, or the /64 of an IPv6 address, as one IPv6
+     * client holds the whole /64 and could use a new address for every request. Anything else counts as written.
+     */
+    private static function network(string $ip): string
+    {
+        $address = @\inet_pton($ip);
+        if ($address === false) {
+            return $ip;
+        }
+        // An IPv4 address seen through a dual-stack socket arrives as ::ffff:a.b.c.d.
+        if (\strlen($address) === 16 && \str_starts_with($address, \str_repeat("\0", 10) . "\xff\xff")) {
+            $address = \substr($address, 12);
+        }
+        if (\strlen($address) === 16) {
+            return \inet_ntop(\substr($address, 0, 8) . \str_repeat("\0", 8)) . '/64';
+        }
+
+        return (string) \inet_ntop($address);
     }
 
     /**

@@ -48,15 +48,14 @@ final readonly class Encryption
     }
 
     /**
-     * A new key for the file, as stored in file metadata: wrapped with `_APP_OPENSSL_KEY_V*`, or with the
-     * project's current key when `$projectKey` is set. The console has no project key and always gets the former.
-     * Rust does not serve files whose key a project key wraps yet, so no caller sets it yet.
+     * A new key for the file, as stored in file metadata: wrapped with the project's current key, never with
+     * the server key when it has none. Only the console's files keep `_APP_OPENSSL_KEY_V*`.
      *
      * @return array{key: string, projectKey: string}|array{key: string, version: string}
      */
-    public static function create(Keys $projectKeys, Document $project, bool $projectKey = false): array
+    public static function create(Keys $projectKeys, Document $project): array
     {
-        if (!$projectKey || $project->getId() === 'console') {
+        if ($project->getId() === 'console') {
             $master = EncryptionKey::current();
             if ($master === '') {
                 throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Encryption key is not configured. Please configure _APP_OPENSSL_KEY_V' . EncryptionKey::version() . ' in .env file.');
@@ -77,8 +76,8 @@ final readonly class Encryption
     private static function wrap(#[\SensitiveParameter] string $key, Keys $projectKeys, Document $project): array
     {
         try {
-            // The project's key for new data, as for every other encrypted value
-            $version = $projectKeys->current($project->getSequence());
+            // The project's key for new data, at the version the project was read with, as for every other encrypted value
+            $version = $projectKeys->current($project->getSequence(), null, 'projects', $project);
             $projectKey = $projectKeys->get($project, $version);
         } catch (\RuntimeException $error) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Unable to load the project key: ' . $error->getMessage());

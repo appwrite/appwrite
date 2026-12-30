@@ -18,12 +18,14 @@ pub const ROUTE: Route = route!(
     description: "Get a mock phone by its unique number. This endpoint returns the mock phone's OTP.",
     group: "mocks", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("mockNumber")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
+    let Params { number } = params;
+
     let numbers = store::all(&ctx.project().document);
-    let position = store::position(&numbers, &params.number)?;
+    let position = store::position(&numbers, &number)?;
 
     Ok(ctx.ok(&MockNumber::new(&numbers[position], ctx.render())))
 }

@@ -36,6 +36,8 @@ COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
 COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
 COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
 COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
+COPY apps/worker-functions/Cargo.toml ./apps/worker-functions/
+COPY apps/worker-functions/src/lib.rs ./apps/worker-functions/src/
 # Use a dedicated cache so Cargo can build alongside the PHP extension.
 # The SDK tests run spec-routes and specs. Skip debug data and server optimizations.
 RUN --mount=type=cache,id=appwrite-spec-exporter,target=/usr/local/src/target \
@@ -63,6 +65,8 @@ COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
 COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
 COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
 COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
+COPY apps/worker-functions/Cargo.toml ./apps/worker-functions/
+COPY apps/worker-functions/src/lib.rs ./apps/worker-functions/src/
 
 # Stamped into phpversion('utopia') by the published image; empty here keeps the crate version.
 ARG UTOPIA_EXTENSION_VERSION=""

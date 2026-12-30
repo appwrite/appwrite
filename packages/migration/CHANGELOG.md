@@ -36,6 +36,9 @@
   keeps both when its plan changes, so copying it across plans hit this. Each change is recorded as a warning naming
   what was asked for. Specifications are listed once per run, and a destination that cannot list them is sent the
   specification as before.
+- The Appwrite destination skips an index whose column is not in the table and records a warning naming both, instead of
+  failing the migration. A source can keep such an index after its column is gone. A column that fails to import still
+  fails the migration with its own error.
 - The Appwrite destination creates every site with its own framework. SvelteKit and Jaspr sites were created as `other`,
   which refuses the `ssr` adapter, so server-rendered ones failed with every variable and deployment that belongs to
   them, and static SvelteKit sites changed framework. A framework the SDK does not know now fails the site instead of

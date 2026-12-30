@@ -71,6 +71,8 @@ pub use task_schedule_executions;
 pub use task_schedule_functions;
 #[cfg(feature = "task-stats-resources")]
 pub use task_stats_resources;
+#[cfg(feature = "worker-functions")]
+pub use worker_functions;
 
 /// Utopia libraries, each enabled by the corresponding `utopia-*` feature.
 pub mod utopia {

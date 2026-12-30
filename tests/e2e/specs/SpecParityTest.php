@@ -10,7 +10,6 @@ use Appwrite\Platform\Modules\Alerts\Services\Http as AlertsService;
 use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
 use Appwrite\Platform\Modules\Functions\Services\Http as FunctionsService;
 use Appwrite\Platform\Modules\GraphQL\Services\Http as GraphQLService;
-use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Migrations\Services\Http as MigrationsService;
 use Appwrite\Platform\Modules\Organization\Services\Http as OrganizationService;
 use Appwrite\Platform\Modules\Presences\Services\Http as PresencesService;
@@ -142,7 +141,6 @@ final class SpecParityTest extends TestCase
         yield 'Projects' => ['Projects', ProjectsService::class];
         yield 'GraphQL' => ['GraphQL', GraphQLService::class];
         yield 'Reviews' => ['Reviews', ReviewsService::class];
-        yield 'Messaging' => ['Messaging', MessagingService::class];
     }
 
     /**
@@ -154,7 +152,7 @@ final class SpecParityTest extends TestCase
     {
         $rustOnly = static fn (array $methods) => \array_filter($methods, ParametersTest::rustOnly(...), ARRAY_FILTER_USE_KEY);
 
-        $declared = \array_filter(\array_map($rustOnly, ParametersTest::methods([RustRoutes::users(), RustRoutes::storage(), RustRoutes::module('teams'), RustRoutes::module('locale'), RustRoutes::module('avatars'), RustRoutes::module('videos')])));
+        $declared = \array_filter(\array_map($rustOnly, ParametersTest::methods([RustRoutes::users(), RustRoutes::storage(), RustRoutes::module('teams'), RustRoutes::module('locale'), RustRoutes::module('avatars'), RustRoutes::module('messaging'), RustRoutes::module('videos')])));
         $locked = \array_filter(\array_map($rustOnly, ParametersTest::locked()));
 
         $this->assertNotEmpty($declared);

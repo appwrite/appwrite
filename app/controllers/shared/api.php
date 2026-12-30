@@ -276,6 +276,11 @@ Http::init()
                 }
 
                 $auditContext->user = $auditUser;
+
+                // Record the key itself too: an account key's audit names its owner, who
+                // later hooks re-type as a session user, so the key would otherwise be lost.
+                $auditContext->keyId = $dbKey->getId();
+                $auditContext->keyType = $auditUser->getAttribute('type');
             }
 
             // Apply permission
@@ -613,17 +618,12 @@ Http::init()
             throw new Exception(Exception::USER_BLOCKED);
         }
 
-        // Step 11: Verify password status
-        if ($rolesSource->getAttribute('reset')) {
-            throw new Exception(Exception::USER_PASSWORD_RESET_REQUIRED);
-        }
-
-        // Step 12: Validate MFA requirements
+        // Step 11: Validate MFA requirements
         // $session belongs to $user, who stays the impersonator while impersonating, so the
         // impersonator's MFA applies and the target's is never asked of them.
         $minimumFactors = $user->getMinimumFactors();
 
-        // Step 13: Handle Multi-Factor Authentication
+        // Step 12: Handle Multi-Factor Authentication
         if (! in_array('mfa', $route->getGroups())) {
             // Impersonating needs a session to count the impersonator's factors on.
             if (
@@ -1122,9 +1122,19 @@ Http::shutdown()
             $auditContext->user = $user;
         }
 
+        // Details the route declares for every request, under those its action set
+        $routeData = $route->getLabel('audits.data', []);
+        $auditContext->setData(\array_merge(\is_array($routeData) ? $routeData : [], $auditContext->data));
+
         $auditUser = $auditContext->user;
         if (! empty($auditContext->resource) && ! $auditUser->isEmpty()) {
             $publisherForAudits->enqueue(AuditMessage::fromContext($auditContext));
+        }
+
+        if (! $auditUser->isEmpty()) {
+            foreach (AuditMessage::fromContextEvents($auditContext) as $message) {
+                $publisherForAudits->enqueue($message);
+            }
         }
     });
 

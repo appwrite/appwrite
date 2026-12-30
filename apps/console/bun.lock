@@ -5,7 +5,7 @@
     "": {
       "name": "vibes",
       "dependencies": {
-        "@appwrite.io/console": "https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@5336435",
+        "@appwrite.io/console": "https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@1b2db63",
         "@appwrite.io/specs": "github:appwrite/specs#3d0b7f4294022cfa5f8adbfc049ee605972feeca",
         "@dnd-kit/core": "^6.3.1",
         "@dnd-kit/sortable": "^10.0.0",
@@ -160,7 +160,7 @@
 
     "@apm-js-collab/code-transformer-bundler-plugins": ["@apm-js-collab/code-transformer-bundler-plugins@0.7.7", "", { "dependencies": { "@apm-js-collab/code-transformer": "^0.19.0", "es-module-lexer": "^2.1.0", "magic-string": "^0.30.21", "module-details-from-path": "^1.0.4" } }, "sha512-TM2tbU5UcGTl/CEpjiC5VpVmjBq9+d1UZdXjFt+w3t4Zgx79BEFjU7/BKNYv2JT6FHFqNmqYPc1Q4At59XS4kA=="],
 
-    "@appwrite.io/console": ["@appwrite.io/console@https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@5336435", { "dependencies": { "buffer": "6.0.3", "json-bigint": "1.0.0", "mqtt": "5.17.0" } }, "sha512-O60AiLoU4SVxMyWMiYmP4bhyy9nD6PB2gTxPCEPV32aSsSesgQSnZxhTfjFPxBfC57k3GjwoJj4+ZmYekVj0Fw=="],
+    "@appwrite.io/console": ["@appwrite.io/console@https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@1b2db63", { "dependencies": { "buffer": "6.0.3", "json-bigint": "1.0.0", "mqtt": "5.17.0" } }, "sha512-r9XnMoIq97R9oEAjfW0mMwMXzFSBSU2GxkXywe8ayenGUTCIkOi8Sda9JqDiOpeOFxy0sGL2GP1IyuwzMddr/A=="],
 
     "@appwrite.io/specs": ["@appwrite.io/specs@github:appwrite/specs#3d0b7f4", {}, "appwrite-specs-3d0b7f4", "sha512-PIBUT/dZAUsj2SRkrSv7aUG1FfFzGvLSXTbD2/ThZKdJnLvvGAsbgCY/y2/zBEIHn0tToWM9qFG4qbdaqMIlgA=="],
 

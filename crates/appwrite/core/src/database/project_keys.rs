@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -11,6 +12,7 @@ use utopia_database::value::to_text;
 use utopia_database::{Database, Document, Kind, Query, WeakDatabase};
 use zeroize::Zeroizing;
 
+use super::Project;
 use crate::crypto;
 
 /// Opens the platform database (`dbForPlatform`), which holds the `projectKeys` rows.
@@ -36,6 +38,32 @@ pub fn read_from(namespace: &str, open: OpenPlatform) {
     *PLATFORM.write().unwrap_or_else(|e| e.into_inner()) = Some(platform);
     // Their handles are the previous platform's.
     PLATFORMS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    UNWRAPPED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// `Project\Keys::TTL`: how long an unwrapped key is used for before its row is read again.
+const TTL: Duration = Duration::from_secs(300);
+
+/// An unwrapped key, and when its row is read again.
+struct Unwrapped {
+    key: Zeroizing<[u8; 32]>,
+    expires: Instant,
+}
+
+/// `Project\Keys::$unwrapped`: the keys each caller handle has unwrapped, by the id of their row.
+/// In memory only, for one request or queue message: a closed handle's keys are never used again
+/// and are dropped by the next lookup, as an expired one is.
+static UNWRAPPED: LazyLock<Mutex<HashMap<WeakDatabase, HashMap<String, Unwrapped>>>> = LazyLock::new(Mutex::default);
+
+/// The key of row `id` that `caller` unwrapped less than [`TTL`] ago.
+fn unwrapped(caller: &WeakDatabase, id: &str) -> Option<Zeroizing<[u8; 32]>> {
+    let now = Instant::now();
+    let mut handles = UNWRAPPED.lock().unwrap_or_else(|e| e.into_inner());
+    handles.retain(|caller, keys| {
+        keys.retain(|_, kept| kept.expires > now);
+        !keys.is_empty() && caller.upgrade().is_some()
+    });
+    handles.get(caller)?.get(id).map(|kept| kept.key.clone())
 }
 
 /// The wrapper `Wrapper\Env` names on the rows it seals.
@@ -48,8 +76,9 @@ const ALGORITHM: &str = "aes-256-gcm";
 /// means AES-256-GCM with that key, so there is no `method` or `version`.
 const FIELDS: [&str; 4] = ["data", "iv", "tag", "key"];
 
-/// A `projectKeys` row's wrapped key and what it is wrapped with and for. Nothing is kept in
-/// process memory: a kept version would outlive a rotation's switch, a kept row a re-wrap.
+/// A `projectKeys` row's wrapped key and what it is wrapped with and for. Neither the row nor the
+/// project's current version is kept in process memory, only the unwrapped key ([`UNWRAPPED`]): a
+/// kept version would outlive a rotation's switch.
 struct Row {
     wrapped_key: String,
     wrapper: String,
@@ -173,7 +202,7 @@ pub async fn encrypt(
         Some(version) => version,
         None => current(&platform, &project).await?,
     };
-    let key = key(&platform, &project, version).await?;
+    let key = key(&platform, database, &project, version).await?;
     let iv = <[u8; 12]>::try_from(utopia_auth::random_bytes(12).as_slice()).map_err(|_| "IV is not 12 bytes.")?;
     Ok(seal(&key, &iv, plain, &project, version))
 }
@@ -302,7 +331,7 @@ pub async fn decrypt(
         return Err(format!("Encrypted value of {name} is malformed."));
     };
 
-    let key = key(&platform, &project, version).await?;
+    let key = key(&platform, database, &project, version).await?;
     crypto::open_with_project_key(&key, data, &iv, &tag)
         .ok_or_else(|| format!("Encrypted value of {name} does not decrypt with project key {key_id}."))
 }
@@ -339,7 +368,7 @@ pub async fn file_key(
         return Err(format!("Unable to unwrap the key of file {file_id}: it is not wrapped by a key of this project."));
     };
 
-    let project_key = key(platform, project_internal_id, version)
+    let project_key = key(platform, platform, project_internal_id, version)
         .await
         .map_err(|e| format!("Unable to load the project key: {e}"))?;
 
@@ -360,6 +389,40 @@ pub async fn file_key(
     .ok_or_else(failed)
 }
 
+/// `Storage\Encryption::wrap()`: the envelope of a new file key, sealed with the key of `project` read
+/// from `platform`, at the version `project` was read with, else its row's. Fails with PHP's messages
+/// when the project has no key; never falls back to the server key.
+pub async fn new_file_key(platform: &Database, project: &Project) -> Result<Value, String> {
+    let unreadable = |e: String| format!("Unable to load the project key: {e}");
+    let project_internal_id = project.sequence.as_str();
+    let version = match version(&project.document) {
+        0 => current(platform, project_internal_id).await.map_err(unreadable)?,
+        version => version,
+    };
+    let project_key = key(platform, platform, project_internal_id, version).await.map_err(unreadable)?;
+    let file_key = Zeroizing::new(
+        <[u8; FILE_KEY_LENGTH]>::try_from(utopia_auth::random_bytes(FILE_KEY_LENGTH).as_slice())
+            .map_err(|_| "Key is not 32 bytes.")?,
+    );
+    let iv = <[u8; FILE_IV_LENGTH]>::try_from(utopia_auth::random_bytes(FILE_IV_LENGTH).as_slice())
+        .map_err(|_| "IV is not 12 bytes.")?;
+    file_envelope(&project_key, &iv, &file_key, project_internal_id, version)
+}
+
+/// The envelope PHP stores for `file_key` sealed with `iv` and version `version` of `project`'s `key`.
+fn file_envelope(
+    key: &[u8; 32],
+    iv: &[u8; FILE_IV_LENGTH],
+    file_key: &[u8; FILE_KEY_LENGTH],
+    project: &str,
+    version: u64,
+) -> Result<Value, String> {
+    Ok(serde_json::json!({
+        "key": crypto::wrap_key_iv(key, iv, file_key, "")?,
+        "projectKey": format!("{project}:{version}"),
+    }))
+}
+
 /// `Storage\Encryption`'s lengths of a wrapped file key.
 const FILE_IV_LENGTH: usize = 12;
 const FILE_KEY_LENGTH: usize = 32;
@@ -372,9 +435,18 @@ fn bytes<const N: usize>(hex: &Value) -> Option<[u8; N]> {
 }
 
 /// `Project\Keys::get()` and `Project\Cipher::key()`: the unwrapped key of `version` of the
-/// project `project_internal_id`.
-async fn key(platform: &Database, project_internal_id: &str, version: u64) -> Result<Zeroizing<[u8; 32]>, String> {
+/// project `project_internal_id`, read from `platform` once in [`TTL`] for the handle `caller`.
+async fn key(
+    platform: &Database,
+    caller: &Database,
+    project_internal_id: &str,
+    version: u64,
+) -> Result<Zeroizing<[u8; 32]>, String> {
     let id = format!("{project_internal_id}-{version}");
+    let caller = caller.downgrade();
+    if let Some(key) = unwrapped(&caller, &id) {
+        return Ok(key);
+    }
     let stored = platform
         .authorization()
         .skip(platform.get_document("projectKeys", &id, vec![], false))
@@ -392,7 +464,16 @@ async fn key(platform: &Database, project_internal_id: &str, version: u64) -> Re
     }
     let context = format!("appwrite/project-key/1|{project_internal_id}|{version}");
     let key = crypto::unwrap_project_key(&row.wrapped_key, &row.wrapper_version, &context)?;
-    <[u8; 32]>::try_from(key.as_slice()).map(Zeroizing::new).map_err(|_| format!("Project key {id} is not 32 bytes."))
+    let key = <[u8; 32]>::try_from(key.as_slice())
+        .map(Zeroizing::new)
+        .map_err(|_| format!("Project key {id} is not 32 bytes."))?;
+    // A key read in a transaction may be rolled back with it.
+    if !platform.adapter().in_transaction() {
+        let kept = Unwrapped { key: key.clone(), expires: Instant::now() + TTL };
+        let mut handles = UNWRAPPED.lock().unwrap_or_else(|e| e.into_inner());
+        handles.entry(caller).or_default().insert(id, kept);
+    }
+    Ok(key)
 }
 
 #[cfg(test)]
@@ -400,6 +481,7 @@ mod tests {
     use super::*;
 
     const VECTORS: &str = include_str!("../../../../../tests/resources/encryption/project-key-vectors.json");
+    const FILE_VECTORS: &str = include_str!("../../../../../tests/resources/encryption/file-key-vectors.json");
 
     /// For the key, IV, and plain text PHP used, the stored JSON is PHP's, byte for byte:
     /// the same fields, in the same order, with the same encoding.
@@ -422,6 +504,24 @@ mod tests {
             let iv: [u8; 12] = hex::decode(text("iv")).unwrap().try_into().unwrap();
             let stored = seal(&key, &iv, text("plaintext").as_bytes(), text("projectInternalId"), version);
             assert_eq!(stored, php, "{}", text("name"));
+        }
+    }
+
+    /// For the project key, IV and file key of each shared vector, the envelope is the vector's.
+    #[test]
+    fn wraps_every_file_key_vector_byte_for_byte() {
+        let fixture: Value = serde_json::from_str(FILE_VECTORS).unwrap();
+        let project_key = &fixture["projectKeys"][0];
+        let key: [u8; 32] = hex::decode(project_key["key"].as_str().unwrap()).unwrap().try_into().unwrap();
+        let vectors = fixture["vectors"].as_array().unwrap();
+        assert!(!vectors.is_empty());
+        for vector in vectors {
+            let text = |key: &str| vector[key].as_str().unwrap();
+            assert_eq!(vector["projectInternalId"], project_key["projectInternalId"]);
+            let iv: [u8; 12] = hex::decode(text("iv")).unwrap().try_into().unwrap();
+            let file_key: [u8; 32] = hex::decode(text("fileKey")).unwrap().try_into().unwrap();
+            let envelope = file_envelope(&key, &iv, &file_key, text("projectInternalId"), 1).unwrap();
+            assert_eq!(envelope, vector["envelope"], "{}", text("name"));
         }
     }
 

@@ -16,6 +16,35 @@ export function isFunctionEmailEnabled(
   return func?.emailEnabled === true
 }
 
+/**
+ * Whether the plan allows the email trigger, read the way `isCronAllowed`
+ * reads cron: plans that predate `functionsAllowEmail` allow it, while a plan
+ * that has not loaded yet does not, and neither does the self-hosted plan on a
+ * console with billing, where it is the fallback for a failed plan request.
+ */
+export function isFunctionEmailAllowed(
+  plan: object | null | undefined,
+  billing: boolean,
+): boolean {
+  if (!plan) return false
+  if (billing && '$id' in plan && plan.$id === 'self-hosted') return false
+  return !isFunctionEmailRefused(plan)
+}
+
+/**
+ * Whether the plan is known to refuse the email trigger. Edge then refuses mail
+ * even for a function that still has its trigger on.
+ */
+export function isFunctionEmailRefused(
+  plan: object | null | undefined,
+): boolean {
+  return (
+    !!plan &&
+    'functionsAllowEmail' in plan &&
+    plan.functionsAllowEmail === false
+  )
+}
+
 /** Local part shown with an address. Edge accepts any local part. */
 export const FUNCTION_EMAIL_LOCAL_PART = 'contact'
 

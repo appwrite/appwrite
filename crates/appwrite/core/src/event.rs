@@ -303,8 +303,18 @@ pub const CONSOLE_ALLOWLIST: [Group; 4] = [Group::Presences, Group::Teams, Group
 const ACTIONS: [&str; 4] = ["create", "update", "upsert", "delete"];
 
 /// `Realtime::RESOURCE_LEAF_NAMES`: channels that get an action-suffixed sibling.
-const RESOURCE_LEAF_NAMES: [&str; 9] =
-    ["documents", "rows", "files", "executions", "functions", "account", "teams", "memberships", "presences"];
+const RESOURCE_LEAF_NAMES: [&str; 10] = [
+    "documents",
+    "rows",
+    "files",
+    "executions",
+    "functions",
+    "account",
+    "teams",
+    "memberships",
+    "presences",
+    "qrTokens",
+];
 
 /// The whole id that the `[key]` at `index` of an event's pattern stands for. An id may contain
 /// dots, or the name of another param, so it is never read back from the event's name.
@@ -361,6 +371,12 @@ pub fn realtime_target(pattern: &str, params: &[(String, String)], member: Optio
             let id = known(&parts, 1, params)?;
             (vec!["presences".to_owned(), format!("presences.{id}")], Vec::new(), false)
         }
+        // The device waiting on a QR token is signed out, so anyone holding the token's ID may
+        // listen. There is no bare `qrTokens` channel.
+        Some("qrTokens") if parts.len() > 1 => {
+            let id = known(&parts, 1, params)?;
+            (vec![format!("qrTokens.{id}")], vec!["any".to_owned()], false)
+        }
         _ => return None,
     };
     let n = parts.len();
@@ -384,7 +400,7 @@ pub fn realtime_target(pattern: &str, params: &[(String, String)], member: Optio
             let leaf = RESOURCE_LEAF_NAMES.contains(&segments[count - 1]);
             let parent = count >= 2 && RESOURCE_LEAF_NAMES.contains(&segments[count - 2]);
             // An id with dots pushes the resource out of the last two segments.
-            let keyed = ["account", "teams", "memberships", "presences"].contains(&segments[0]);
+            let keyed = ["account", "teams", "memberships", "presences", "qrTokens"].contains(&segments[0]);
             if leaf || parent || keyed {
                 augmented.push(format!("{channel}.{action}"));
             }

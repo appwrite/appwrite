@@ -109,19 +109,38 @@ pub(super) fn index(api: Api, doc: &Document) -> Result<Content> {
     output(if api == Api::Tables { &COLUMN_INDEX } else { &INDEX }, doc, false, &[])
 }
 
-pub(super) fn collection(context: &mut ActionContext<'_>, db: &Database, api: Api, doc: &Document) -> Result<Content> {
+pub(super) async fn collection(
+    context: &mut ActionContext<'_>,
+    db: &Database,
+    api: Api,
+    doc: &Document,
+) -> Result<Content> {
     let mut out = unmeasured_collection(context, api, doc)?;
-    let width = width(context, db, doc)?;
+    let width = width(context, db, doc).await?;
     out.set(key("bytesMax"), Plain::Int(db.adapter().limits().document_size));
     out.set(key("bytesUsed"), Plain::Int(width));
     Ok(out)
 }
 
 /// The bytes a row of the collection takes (`getAttributeWidth()`).
-pub(super) fn width(context: &mut ActionContext<'_>, db: &Database, doc: &Document) -> Result<i64> {
-    Collection::from_document(doc)
-        .and_then(|c| db.adapter().attribute_width(&c))
-        .map_err(|_| context.refuse(Unported::SchemaModel))
+pub(super) async fn width(context: &mut ActionContext<'_>, db: &Database, doc: &Document) -> Result<i64> {
+    match Collection::from_document(doc) {
+        Ok(collection) => measured(context, db, &collection).await,
+        Err(_) => Err(context.refuse(Unported::SchemaModel)),
+    }
+}
+
+/// [`width`] of a collection already read. The adapter measures on the last connection it used:
+/// one that has used none waits for its first here.
+pub(super) async fn measured(context: &mut ActionContext<'_>, db: &Database, collection: &Collection) -> Result<i64> {
+    let adapter = db.adapter();
+    if let Ok(width) = adapter.attribute_width(collection) {
+        return Ok(width);
+    }
+    if let Some(connection) = adapter.connection() {
+        connection.ping().await?;
+    }
+    adapter.attribute_width(collection).map_err(|_| context.refuse(Unported::SchemaModel))
 }
 
 /// A collection without `addRowBytesInfo()`, its bytes the model's defaults.

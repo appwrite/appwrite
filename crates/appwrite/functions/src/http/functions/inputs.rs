@@ -359,7 +359,7 @@ impl Input for Specification {
 
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         let choices = Allowed::for_plan(&ActionContext::new(context), self.0);
-        Ok(context.optional_str(name, choices.default_slug(), &choices)?.unwrap_or_default())
+        Ok(context.optional_str(name, choices.default(), &choices)?.unwrap_or_default())
     }
 }
 

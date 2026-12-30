@@ -23,7 +23,7 @@ use Utopia\System\System;
  */
 final class Retired
 {
-    public const array MODULES = ['users', 'storage', 'teams', 'locale', 's3', 'avatars', 'videos'];
+    public const array MODULES = ['users', 'storage', 'teams', 'locale', 's3', 'avatars', 'messaging', 'videos'];
 
     /** Set by the Rust API on what it declines to this process: never sent back. */
     private const string DECLINED = 'x-appwrite-fallback';

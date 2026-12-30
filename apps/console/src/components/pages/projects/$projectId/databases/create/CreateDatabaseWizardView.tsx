@@ -104,6 +104,10 @@ import {
   getDedicatedDatabaseCreatePricing,
 } from '@/lib/database-create-pricing'
 import {
+  DEFAULT_BILLING_CURRENCY,
+  getBillingPlanCurrency,
+} from '@/lib/billing/currency'
+import {
   getDedicatedDatabaseIdError,
   formatDedicatedDatabaseCreateError,
 } from '@/lib/dedicated-database-id'
@@ -515,25 +519,25 @@ export function CreateDatabaseWizardView({
     usesDedicatedCompute &&
       selectedSpec &&
       !selectedSpec.comingSoon &&
-      typeof selectedSpec.priceUsd === 'number',
+      typeof selectedSpec.monthlyPrice === 'number',
   )
   // Replicas and PITR start on, so they apply only where their options show.
   const replicas = showDedicatedOptions ? haReplicaCount : 0
   const pitr = showDedicatedOptions && pitrEnabled
 
-  const basePriceUsd = selectedSpec?.priceUsd ?? 0
+  const basePrice = selectedSpec?.monthlyPrice ?? 0
 
   const monthlyCost = useMemo(() => {
     if (!showDedicatedOptions) return null
     return calculateDedicatedDatabaseMonthlyCost({
-      basePriceUsd,
+      basePrice,
       replicaCount: haReplicaCount,
       pitrEnabled,
       pricing: dedicatedPricing,
     })
   }, [
     showDedicatedOptions,
-    basePriceUsd,
+    basePrice,
     haReplicaCount,
     pitrEnabled,
     dedicatedPricing,
@@ -1387,7 +1391,10 @@ export function CreateDatabaseWizardView({
                   {t('Compute credits')}
                 </span>
                 <span className="text-[13px] font-semibold tabular-nums text-foreground">
-                  {formatDedicatedMonthlyPrice(computeCreditsUsd)}{' '}
+                  {formatDedicatedMonthlyPrice(
+                    computeCreditsUsd,
+                    getBillingPlanCurrency(organizationPlan),
+                  )}{' '}
                   {t('included')}
                 </span>
               </div>
@@ -1518,7 +1525,8 @@ export function CreateDatabaseWizardView({
         {showDedicatedOptions && (
           <section className="pt-6 border-t border-border">
             <CreateDatabaseDedicatedOptions
-              basePriceUsd={basePriceUsd}
+              basePrice={basePrice}
+              currency={selectedSpec?.currency ?? DEFAULT_BILLING_CURRENCY}
               pricing={dedicatedPricing}
               replicaCount={haReplicaCount}
               onReplicaCountChange={setHaReplicaCount}
