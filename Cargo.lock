@@ -448,6 +448,7 @@ dependencies = [
  "utopia-http",
  "utopia-pools",
  "utopia-query",
+ "utopia-user-agent",
  "utopia-validators",
 ]
 

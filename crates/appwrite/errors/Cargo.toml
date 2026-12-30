@@ -1,6 +1,6 @@
 [package]
 name = "appwrite-errors"
-description = "Appwrite Errors: the event model, the v1-errors message, and the /v1/errors routes for the Rust API."
+description = "Appwrite Errors: the event model, the v1-errors message, grouping and noise rules, and the /v1/errors routes for the Rust API."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,11 +9,10 @@ publish = false
 
 [features]
 default = ["http"]
-# The routes. Workers take only the event model, without the API's dependencies.
+# The routes. Workers take only the event model, grouping and noise rules, and the issue workflow,
+# without the API's dependencies.
 http = [
     "dep:appwrite-core",
-    "dep:hex",
-    "dep:sha2",
     "dep:utopia-clickhouse",
     "dep:utopia-database",
     "dep:utopia-http",
@@ -24,14 +23,15 @@ http = [
 [dependencies]
 appwrite-core = { workspace = true, optional = true }
 getrandom.workspace = true
-hex = { workspace = true, optional = true }
+hex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2 = { workspace = true, optional = true }
+sha2.workspace = true
 utopia-clickhouse = { workspace = true, optional = true, default-features = false }
 utopia-database = { workspace = true, optional = true }
 utopia-http = { workspace = true, optional = true }
 utopia-query = { workspace = true, optional = true }
+utopia-user-agent.workspace = true
 utopia-validators = { workspace = true, optional = true, features = ["object"] }
 
 [dev-dependencies]

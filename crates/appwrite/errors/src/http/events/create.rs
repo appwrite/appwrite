@@ -105,7 +105,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         },
     };
     ctx.commit();
-    ctx.enqueue_required(event::QUEUE, &message).await?;
+    ctx.enqueue_required(&ctx.config().queue_errors, &message).await?;
 
     let mut reply = ctx.created(&Receipt { id: message.event.event_id });
     reply.set_status(StatusCode::ACCEPTED);

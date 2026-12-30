@@ -61,6 +61,7 @@ jobs:
       fail-fast: false
       matrix:
         app:
+          - worker-errors
           - worker-executions
           - worker-functions
           - worker-mails

@@ -307,6 +307,7 @@ services:
       - _APP_VECTORSDB
       - _APP_EMBEDDING
       - _APP_ERRORS
+      - _APP_ERRORS_QUEUE_NAME
   # The Rust API. Traefik sends the module prefixes below to it; everything else, and any request
   # Rust declines before it commits a change, goes to the PHP API (crates/appwrite/core/src/fallback.rs).
   appwrite-rust:
@@ -499,6 +500,7 @@ services:
       - _APP_DOCUMENTSDB
       - _APP_VECTORSDB
       - _APP_ERRORS
+      - _APP_ERRORS_QUEUE_NAME
       - _APP_DB_ADAPTER_VECTORSDB
       - _APP_DB_HOST_VECTORSDB
       - _APP_DB_PORT_VECTORSDB
@@ -1866,6 +1868,53 @@ services:
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
       - _APP_REDIS_PASS
+
+  appwrite-worker-errors:
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-file: "5"
+        max-size: 10m
+    container_name: appwrite-worker-errors
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-worker-errors
+    networks:
+      - appwrite
+    depends_on:
+      - redis
+      - clickhouse
+      - ${_APP_DB_HOST:-postgresql}
+    environment:
+      - _APP_ENV
+      - _APP_VERSION
+      - _APP_EDITION
+      - _APP_REGION
+      - _APP_LOGGING_CONFIG
+      - _APP_LOGGING_SERVICE_IDENTIFIER
+      - _APP_MEMORY_LIMIT
+      - _APP_TELEMETRY_ENDPOINT_METRICS
+      - _APP_ERRORS
+      - _APP_ERRORS_QUEUE_NAME
+      - _APP_CONNECTIONS_QUEUE
+      - _APP_CONNECTIONS_QUEUE_ERRORS
+      - _APP_CONNECTIONS_DB_USAGE
+      - _APP_CONNECTIONS_DB_EXECUTIONS
+      - _APP_CONNECTIONS_DB_ERRORS
+      - _APP_MAINTENANCE_RETENTION_ERRORS
+      - _APP_REDIS_HOST
+      - _APP_REDIS_PORT
+      - _APP_REDIS_USER
+      - _APP_REDIS_PASS
+      - _APP_DB_ADAPTER
+      - _APP_DB_HOST
+      - _APP_DB_PORT
+      - _APP_DB_SCHEMA
+      - _APP_DB_USER
+      - _APP_DB_PASS
+      - _APP_CONNECTIONS_DB_CONSOLE
+      - _APP_CONNECTIONS_DB_PROJECT
+      - _APP_DATABASE_SHARED_TABLES
+      - _APP_DATABASE_PLATFORM_NAMESPACE
 
   appwrite-worker-functions:
     restart: unless-stopped

@@ -935,6 +935,15 @@
                 "required": false,
                 "question": "",
                 "filter": ""
+            },
+            {
+                "name": "_APP_ERRORS_QUEUE_NAME",
+                "description": "Queue the Errors API publishes accepted events to and the errors worker reads. Set the same value on both. Defaults to v1-errors.",
+                "introduction": "2.0.0",
+                "default": "v1-errors",
+                "required": false,
+                "question": "",
+                "filter": ""
             }
         ]
     },
