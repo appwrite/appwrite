@@ -102,7 +102,20 @@ fn open(log: &Document) -> Option<Value> {
     if transaction.as_bytes().is_empty() || of.as_bytes() != transaction.as_bytes() {
         return None;
     }
-    opened.get_str("data").filter(|data| matches!(data, Value::Array(_))).cloned()
+    let Some(Value::Array(data)) = opened.get_str("data") else { return None };
+    // As the `json` filter gives data that is not sealed: what has an `$id`, and such items, are documents.
+    if data.get_str("$id").is_some() {
+        return Document::from_storage(data.clone()).ok().map(Value::from);
+    }
+    let mut decoded = Array::with_capacity(data.len());
+    for (key, item) in data.clone() {
+        let item = match item {
+            Value::Array(row) if row.get_str("$id").is_some() => Value::from(Document::from_storage(row).ok()?),
+            other => other,
+        };
+        decoded.set(key, item);
+    }
+    Some(Value::Array(decoded))
 }
 
 /// Whether `operations` stage anything in collection `table`: when none do,

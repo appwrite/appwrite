@@ -31,9 +31,20 @@ final class StagedDataTest extends TestCase
 
     public function testSealedDataIsOpened(): void
     {
-        foreach ([['title' => 'Dune', 'tags' => ['a', 'b']], [['$id' => 'one'], ['$id' => 'two']], []] as $data) {
+        foreach ([['title' => 'Dune', 'tags' => ['a', 'b']], []] as $data) {
             $this->assertSame($data, $this->open($this->sealed(['transaction' => '7', 'data' => $data])));
         }
+    }
+
+    public function testSealedDocumentsAreOpenedAsDocuments(): void
+    {
+        $one = $this->open($this->sealed(['transaction' => '7', 'data' => ['$id' => 'one', 'title' => 'Dune']]));
+        $this->assertInstanceOf(Document::class, $one);
+        $this->assertSame('Dune', $one->getAttribute('title'));
+
+        $bulk = $this->open($this->sealed(['transaction' => '7', 'data' => [['$id' => 'one'], ['title' => 'Dune']]]));
+        $this->assertInstanceOf(Document::class, $bulk[0]);
+        $this->assertSame(['title' => 'Dune'], $bulk[1]);
     }
 
     public function testOtherDataIsLeftAsItIs(): void

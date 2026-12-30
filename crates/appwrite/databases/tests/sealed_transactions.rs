@@ -21,7 +21,7 @@ async fn sealed_operations_read_and_commit_as_the_ones_stored_as_they_are() {
 
     // `books`' table is `database_<legacy>_collection_<books>`.
     let collection = stack.seeded.books.rsplit('_').next().unwrap();
-    let fields = [("status", Value::from("pending")), ("operations", Value::Int(3)), ("type", Value::from("legacy"))];
+    let fields = [("status", Value::from("pending")), ("operations", Value::Int(4)), ("type", Value::from("legacy"))];
     let transaction =
         db.authorization().skip(db.create_document("transactions", document("t1", &[], &fields))).await.unwrap();
     let sequence = utopia_database::value::to_text(transaction.sequence().unwrap());
@@ -34,6 +34,7 @@ async fn sealed_operations_read_and_commit_as_the_ones_stored_as_they_are() {
         ("create", "new", sealed(json!({"$id": "new", "title": "Sealed", "pages": 7}))),
         ("update", "b1", json!({"title": "As it is"})),
         ("increment", "new", sealed(json!({"attribute": "pages", "value": 2}))),
+        ("bulkCreate", "", sealed(json!([{"$id": "b3", "title": "One"}, {"$id": "b4", "title": "Two"}]))),
     ];
     for (n, (action, id, data)) in operations.iter().enumerate() {
         let fields = [
@@ -60,5 +61,8 @@ async fn sealed_operations_read_and_commit_as_the_ones_stored_as_they_are() {
     let created = stack.get(&format!("{BOOKS}/new"), &keyed).await;
     assert_eq!((created.body["title"].clone(), created.body["pages"].clone()), (json!("Sealed"), json!(9)));
     assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["title"], "As it is");
+    for (id, title) in [("b3", "One"), ("b4", "Two")] {
+        assert_eq!(stack.get(&format!("{BOOKS}/{id}"), &keyed).await.body["title"], title);
+    }
     remove_databases("tx-sealed");
 }

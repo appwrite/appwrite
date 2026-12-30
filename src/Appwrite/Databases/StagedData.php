@@ -32,10 +32,25 @@ final class StagedData
             $opened = \json_decode(Envelope::open($data[self::KEY]) ?? '', true);
             $transaction = (string) $operation->getAttribute('transactionInternalId', '');
             if ($transaction !== '' && \is_array($opened) && ($opened['transaction'] ?? null) === $transaction && \is_array($opened['data'] ?? null)) {
-                $operation->setAttribute('data', $opened['data']);
+                $operation->setAttribute('data', self::decoded($opened['data']));
             }
         }
 
         return $operations;
+    }
+
+    /**
+     * As the `json` filter gives data that is not sealed: what has an `$id`, and such items, are documents.
+     *
+     * @param array<mixed> $data
+     * @return Document|array<mixed>
+     */
+    private static function decoded(array $data): Document|array
+    {
+        if (\array_key_exists('$id', $data)) {
+            return Document::fromStorage($data);
+        }
+
+        return \array_map(static fn (mixed $item): mixed => \is_array($item) && \array_key_exists('$id', $item) ? Document::fromStorage($item) : $item, $data);
     }
 }
