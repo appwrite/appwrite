@@ -35,6 +35,7 @@ import {
   type OAuthLoginMethod,
 } from '@/lib/utils/auth-storage'
 import { DEFAULT_CONSOLE_OAUTH_LOGIN } from '@/lib/utils/console-oauth'
+import { isBreachedPasswordError } from '@/lib/utils/breached-password'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT, type Translator } from '@/lib/i18n/translate'
 import { BitbucketIcon, GitHubIcon, GitLabIcon } from '@/lib/vcs/providers'
@@ -293,6 +294,8 @@ interface SignInProps {
   onSubmit: (data: FormValues, options?: SignInSubmitOptions) => void
   onOAuthLogin?: (provider: OAuthLoginMethod) => void
   isLoading?: boolean
+  /** Error of the last submit; a breached password is shown on the password field. */
+  error?: unknown
   oauthLoading?: OAuthLoginMethod | null
   /** Lets the browser offer passkeys in the email field's autofill; runs on focus to restart the request. */
   onPasskeyAutofill?: () => void
@@ -310,6 +313,7 @@ export function SignIn({
   onSubmit,
   onOAuthLogin,
   isLoading,
+  error,
   oauthLoading,
   onPasskeyAutofill,
   onPasskeySignIn,
@@ -331,6 +335,20 @@ export function SignIn({
     },
   })
   const [isCreatingDemo, setIsCreatingDemo] = useState(false)
+
+  // A new error object arrives for every refused submit, so the message returns each time.
+  useEffect(() => {
+    if (!isBreachedPasswordError(error)) return
+    form.setError(
+      'password',
+      {
+        message: t(
+          'This password was found in a known data breach. Choose a different one.',
+        ),
+      },
+      { shouldFocus: true },
+    )
+  }, [error, form, t])
 
   // Watch email value to pass it to recovery page
   const emailValue = form.watch('email')
