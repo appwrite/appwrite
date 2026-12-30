@@ -647,7 +647,7 @@ impl Entire {
             ("permissions", permissions),
         ]);
         let cached = php::json_encode(&cached).unwrap_or_else(|| "{}".into());
-        self.cache.save(&format!("entire-{}", self.installation_id), &s(cached), "", 0).await?;
+        self.cache.save(&format!("entire-{}", self.installation_id), &s(cached), "", TOKEN_CACHE_TTL).await?;
         Ok(())
     }
 

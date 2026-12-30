@@ -186,8 +186,9 @@ impl<'a> ActionContext<'a> {
         self.0.project_db(project)
     }
 
+    /// The cache a Git provider's client keeps its access tokens in, encrypted.
     pub fn provider_cache(&self) -> Arc<utopia_cache::Cache> {
-        Arc::clone(&self.0.state.cache)
+        super::sealed_cache::of(Arc::clone(&self.0.state.cache))
     }
 
     /// Ping the configured cache without exposing adapter errors.

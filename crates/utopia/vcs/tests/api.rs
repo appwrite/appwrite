@@ -1,8 +1,11 @@
 //! Calls to a provider's API, answered by a local server: GitHubTest's
 //! installation cases, and a pull request's fork status, ported.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
+use aws_lc_rs::encoding::{AsDer, Pkcs8V1Der};
+use aws_lc_rs::rsa::{KeyPair, KeySize};
+use php_std::encoding::base64_encode;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use utopia_cache::{Cache, Memory, None as NoCache};
@@ -38,13 +41,43 @@ async fn serve(status: u16, body: &'static str) -> (String, Arc<Mutex<Vec<String
     (endpoint, requests)
 }
 
-/// A GitHub adapter for installation 7, its tokens already cached.
+/// A GitHub App's private key, as a PEM.
+fn app_key() -> &'static str {
+    static KEY: LazyLock<String> = LazyLock::new(|| {
+        let key = KeyPair::generate(KeySize::Rsa2048).unwrap();
+        let der: Pkcs8V1Der<'_> = key.as_der().unwrap();
+        let body = base64_encode(der.as_ref());
+        let lines: Vec<&str> = body.as_bytes().chunks(64).map(|line| std::str::from_utf8(line).unwrap()).collect();
+        format!("-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n", lines.join("\n"))
+    });
+    &KEY
+}
+
+/// A GitHub adapter for installation 7, its access token already cached.
 async fn github(endpoint: &str) -> GitHub {
     let cache = Arc::new(Cache::from_dyn(Arc::new(Memory::new())));
-    cache.save("7", &r#"{"jwtToken":"jwt","accessToken":"token"}"#.into(), "", 0).await.unwrap();
+    cache.save("7", &r#"{"accessToken":"token"}"#.into(), "", 0).await.unwrap();
     let mut github = GitHub::new(cache).with_endpoint(endpoint);
-    github.initialize("7", "key", Some("1"), None, None).await.unwrap();
+    github.initialize("7", app_key(), Some("1"), None, None).await.unwrap();
     github
+}
+
+#[tokio::test]
+async fn an_installations_access_token_is_cached_alone() {
+    let (endpoint, requests) = serve(201, r#"{"token":"minted","account":{"login":"acme"}}"#).await;
+    let cache = Arc::new(Cache::from_dyn(Arc::new(Memory::new())));
+    let mut github = GitHub::new(cache.clone()).with_endpoint(&endpoint);
+
+    github.initialize("7", app_key(), Some("1"), None, None).await.unwrap();
+    assert_eq!(cache.load("7", 60, "").await.unwrap(), Some(r#"{"accessToken":"minted"}"#.into()));
+
+    // The cached token is used again, and calls made as the app still carry a signed JWT.
+    github.initialize("7", app_key(), Some("1"), None, None).await.unwrap();
+    assert_eq!(github.owner_name("7", None).await.unwrap(), "acme");
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    let bearer = requests[1].lines().find_map(|line| line.strip_prefix("authorization: Bearer ")).unwrap();
+    assert_eq!(bearer.split('.').count(), 3);
 }
 
 #[tokio::test]
@@ -57,7 +90,7 @@ async fn an_installations_owner_is_asked_for_once() {
     assert_eq!(requests.lock().unwrap().len(), 1);
     assert!(requests.lock().unwrap()[0].starts_with("GET /app/installations/7 "));
 
-    github.initialize("7", "key", Some("1"), None, None).await.unwrap();
+    github.initialize("7", app_key(), Some("1"), None, None).await.unwrap();
     github.owner_name("7", None).await.unwrap();
     assert_eq!(requests.lock().unwrap().len(), 2, "a new initialization forgets the owners");
 }

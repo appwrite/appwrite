@@ -61,7 +61,7 @@ impl std::fmt::Debug for AccessToken {
 }
 
 /// The GitHub adapter: a GitHub App installation authenticates with an
-/// RS256 app JWT exchanged for an installation access token, both cached
+/// RS256 app JWT exchanged for an installation access token, which is cached
 /// under the installation id for a minute less than the JWT lives.
 ///
 /// PHP: `Utopia\VCS\Adapter\Git\GitHub`.
@@ -112,12 +112,12 @@ impl GitHub {
         self.transport.call(Call::get(path).auth(self.bearer())).await
     }
 
-    /// Signs an app JWT and exchanges it for an installation access token.
+    /// The JWT that authenticates as the GitHub App itself.
     ///
-    /// PHP: `generateAccessToken()`: a key given base64-encoded or with
+    /// PHP: `generateAppJwt()`: a key given base64-encoded or with
     /// escaped newlines is accepted too; a numeric app id is the issuer as
     /// an integer.
-    async fn generate_access_token(&mut self, private_key: &str, app_id: Option<&str>) -> Result<()> {
+    fn app_jwt(private_key: &str, app_id: Option<&str>) -> Result<String> {
         let mut key = private_key.as_bytes().to_vec();
         if let Some(decoded) = php_std::encoding::base64_decode(&key, true)
             && php::contains(&decoded, b"-----BEGIN")
@@ -138,7 +138,14 @@ impl GitHub {
             None => Value::Null,
         };
         let claims = object([("iat", Value::Int(iat)), ("exp", Value::Int(iat + APP_JWT_EXPIRY)), ("iss", issuer)]);
-        let token = jwt::rs256(&pkey, &claims)?;
+        jwt::rs256(&pkey, &claims)
+    }
+
+    /// Signs an app JWT and exchanges it for an installation access token.
+    ///
+    /// PHP: `generateAccessToken()`.
+    async fn generate_access_token(&mut self, private_key: &str, app_id: Option<&str>) -> Result<()> {
+        let token = Self::app_jwt(private_key, app_id)?;
         self.jwt_token = Some(token.clone());
 
         let installation = self.installation()?.to_owned();
@@ -408,17 +415,15 @@ impl Adapter for GitHub {
         match cached {
             Some(response) if !response.loose_eq(&Value::Bool(false)) => {
                 let parsed = php::json_decode(&php::string(&response)).unwrap_or(Value::Null);
-                self.jwt_token = Some(assign_string(or(at(&parsed, "jwtToken"), ""), "jwtToken")?);
+                // The app JWT acts for every installation, so it is signed again and never cached.
+                self.jwt_token = Some(Self::app_jwt(private_key, app_id)?);
                 self.access_token = assign_string(or(at(&parsed, "accessToken"), ""), "accessToken")?;
             }
             _ => {
                 self.generate_access_token(private_key, app_id).await?;
-                let tokens = object([
-                    ("jwtToken", s(self.jwt_token.as_deref().unwrap_or_default())),
-                    ("accessToken", s(&self.access_token)),
-                ]);
+                let tokens = object([("accessToken", s(&self.access_token))]);
                 let tokens = php::json_encode(&tokens).unwrap_or_else(|| "{}".to_owned());
-                self.cache.save(installation_id, &s(tokens), "", 0).await?;
+                self.cache.save(installation_id, &s(tokens), "", APP_JWT_EXPIRY - 60).await?;
             }
         }
         Ok(())

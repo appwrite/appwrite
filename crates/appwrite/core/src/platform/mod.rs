@@ -17,6 +17,7 @@ pub(crate) use hooks::init::router::Declined as HostDeclined;
 mod layers;
 mod lifecycle;
 mod read_ahead;
+mod sealed_cache;
 mod state;
 mod timelimit;
 

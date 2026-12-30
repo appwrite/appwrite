@@ -127,16 +127,14 @@ class Origin extends Git
         if ($response == false || !\is_string($response)) {
             $this->generateAccessToken($privateKey, $appId);
 
-            $tokens = json_encode([
-                'jwtToken' => $this->jwtToken,
-                'accessToken' => $this->accessToken,
-            ]) ?: '{}';
+            $tokens = json_encode(['accessToken' => $this->accessToken]) ?: '{}';
 
-            $this->cache->save('origin-' . $installationId, $tokens);
+            $this->cache->save('origin-' . $installationId, $tokens, ttl: self::APP_JWT_EXPIRY - 60);
         } else {
             $parsed = json_decode($response, true);
             $parsed = \is_array($parsed) ? $parsed : [];
-            $this->jwtToken = \strval($parsed['jwtToken'] ?? '');
+            // The app JWT acts for every installation, so it is signed again and never cached
+            $this->jwtToken = $this->generateAppJwt($privateKey, $this->appId($appId));
             $this->accessToken = \strval($parsed['accessToken'] ?? '');
         }
     }
@@ -149,11 +147,7 @@ class Origin extends Git
      */
     protected function generateAccessToken(string $privateKey, ?string $appId): void
     {
-        if (\in_array($appId, [null, '', '0'], true)) {
-            throw new Exception('Origin requires the app id to sign the app JWT.');
-        }
-
-        $this->jwtToken = $this->generateAppJwt($privateKey, $appId);
+        $this->jwtToken = $this->generateAppJwt($privateKey, $this->appId($appId));
 
         $response = $this->call(
             self::METHOD_POST,
@@ -170,6 +164,18 @@ class Origin extends Git
         }
 
         $this->accessToken = \strval($responseBody['token'] ?? '');
+    }
+
+    /**
+     * @throws Exception when the app id is missing
+     */
+    private function appId(?string $appId): string
+    {
+        if (\in_array($appId, [null, '', '0'], true)) {
+            throw new Exception('Origin requires the app id to sign the app JWT.');
+        }
+
+        return $appId;
     }
 
     /**

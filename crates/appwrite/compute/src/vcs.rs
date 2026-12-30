@@ -50,7 +50,7 @@ pub async fn adapter(context: &ActionContext<'_>, installation: &Document) -> Re
         return Err(Error::new(ErrorType::InstallationNotFound));
     }
 
-    let (vcs, cache) = (&context.config().vcs, context.cache());
+    let (vcs, cache) = (&context.config().vcs, context.provider_cache());
     let (mut adapter, private_key, app_id): (Box<dyn Git>, &str, &str) = match provider.as_str() {
         "github" => (Box::new(GitHub::new(cache)), vcs.github_private_key.expose(), &vcs.github_app_id),
         "gitlab" => {

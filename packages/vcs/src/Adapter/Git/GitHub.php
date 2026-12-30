@@ -90,15 +90,13 @@ class GitHub extends Git
         if ($response == false) {
             $this->generateAccessToken($privateKey, $appId);
 
-            $tokens = json_encode([
-                'jwtToken' => $this->jwtToken,
-                'accessToken' => $this->accessToken,
-            ]) ?: '{}';
+            $tokens = json_encode(['accessToken' => $this->accessToken]) ?: '{}';
 
-            $this->cache->save($installationId, $tokens);
+            $this->cache->save($installationId, $tokens, ttl: self::GITHUB_APP_JWT_EXPIRY - 60);
         } else {
             $parsed = json_decode((string) $response, true);
-            $this->jwtToken = $parsed['jwtToken'] ?? '';
+            // The app JWT acts for every installation, so it is signed again and never cached
+            $this->jwtToken = $this->generateAppJwt($privateKey, $appId);
             $this->accessToken = $parsed['accessToken'] ?? '';
         }
     }
@@ -695,6 +693,22 @@ class GitHub extends Git
      */
     protected function generateAccessToken(string $privateKey, ?string $appId): void
     {
+        $this->jwtToken = $this->generateAppJwt($privateKey, $appId);
+        $response = $this->call(self::METHOD_POST, '/app/installations/' . $this->installationId . '/access_tokens', ['Authorization' => 'Bearer ' . $this->jwtToken]);
+        $responseBody = $response['body'] ?? [];
+        $statusCode = $response['headers']['status-code'] ?? 0;
+        if (!\array_key_exists('token', $responseBody)) {
+            $safeBody = json_encode(array_intersect_key($responseBody, array_flip(['message', 'documentation_url'])));
+            throw new Exception('Failed to retrieve access token from GitHub API. Status: ' . $statusCode . '. Response: ' . $safeBody, $statusCode);
+        }
+        $this->accessToken = $responseBody['token'] ?? '';
+    }
+
+    /**
+     * Signs the JWT that authenticates as the GitHub App itself.
+     */
+    protected function generateAppJwt(string $privateKey, ?string $appId): string
+    {
         // Some env files can't hold a multiline PEM, so also accept it base64-encoded or with escaped newlines.
         // Strict decoding rejects the '-' in a raw PEM, so a working key is never decoded.
         $decoded = base64_decode($privateKey, true);
@@ -721,16 +735,8 @@ class GitHub extends Git
         ];
 
         $jwt = new JWT($privateKeyObj, self::APP_JWT_ALGORITHM);
-        $token = $jwt->encode($payload);
-        $this->jwtToken = $token;
-        $response = $this->call(self::METHOD_POST, '/app/installations/' . $this->installationId . '/access_tokens', ['Authorization' => 'Bearer ' . $token]);
-        $responseBody = $response['body'] ?? [];
-        $statusCode = $response['headers']['status-code'] ?? 0;
-        if (!\array_key_exists('token', $responseBody)) {
-            $safeBody = json_encode(array_intersect_key($responseBody, array_flip(['message', 'documentation_url'])));
-            throw new Exception('Failed to retrieve access token from GitHub API. Status: ' . $statusCode . '. Response: ' . $safeBody, $statusCode);
-        }
-        $this->accessToken = $responseBody['token'] ?? '';
+
+        return $jwt->encode($payload);
     }
 
     /**
