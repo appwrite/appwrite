@@ -1190,7 +1190,12 @@ async fn sync_executions_run_on_the_executor() {
         &api,
         "POST",
         "/v1/functions/fn1/executions",
-        &[("content-type", "application/json"), ("accept", "application/json")],
+        &[
+            ("content-type", "application/json"),
+            ("accept", "application/json"),
+            ("x-request-id", "exec-12345678"),
+            ("traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"),
+        ],
         r#"{"async":false,"body":"ping","path":"/x"}"#.into(),
     )
     .await;
@@ -1211,6 +1216,11 @@ async fn sync_executions_run_on_the_executor() {
     // The declined request is PHP's to measure.
     assert_eq!(*recorder.measured.lock().unwrap(), [(201, Some("completed")), (404, None)]);
     let request = seen.lock().unwrap().clone();
+    let (outer, multipart) = request.split_once("\r\n\r\n").unwrap();
+    assert!(outer.lines().any(|line| line == "x-request-id: exec-12345678"));
+    assert!(outer.contains("traceparent: 00-0af7651916cd43dd8448eb211c80319c-"));
+    assert!(!outer.contains("b7ad6b7169203331"));
+    assert!(!multipart.contains("exec-12345678") && !multipart.contains("0af7651916cd43dd8448eb211c80319c"));
     assert!(request.contains("APPWRITE_FUNCTION_ID") && request.contains("ping"));
     assert!(request.contains(r#"nohup helpers/start.sh "bash helpers/express/server.sh""#));
     utopia_async::timeout(std::time::Duration::from_secs(10), recorder.finished.notified())
