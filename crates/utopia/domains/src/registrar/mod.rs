@@ -418,6 +418,11 @@ pub trait Registrar: Send + Sync {
     async fn get_price(&self, domain: &str, years: u32, kind: Registration, ttl: i64) -> Result<Price>;
     /// Extend registration.
     async fn renew(&self, domain: &str, years: u32) -> Result<Renewal>;
+    /// Check that the registrar accepts this registrant for the domain, without calling its API.
+    /// `None` stands for the registrar's account defaults.
+    fn validate_registrant(&self, _domain: &str, _registrant: Option<&Contact>) -> Result<()> {
+        Ok(())
+    }
     /// Transfer in and return the order. Without a contact, the registrar's account defaults apply.
     async fn transfer(
         &self,

@@ -67,6 +67,9 @@ pub fn recording_redis(commands: Commands, arguments: Arguments) -> u16 {
     port
 }
 
+/// The locks another process holds, which [`fake_redis`] gives nobody else.
+pub static HELD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
     let mut writer = stream.try_clone().unwrap();
     let mut reader = BufReader::new(stream);
@@ -90,6 +93,7 @@ fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
         let name = args.first().map(|a| a.to_uppercase()).unwrap_or_default();
         let reply: &[u8] = match name.as_str() {
             "GET" => b"$-1\r\n",
+            "SET" if HELD.lock().unwrap().contains(&args[1]) => b"$-1\r\n",
             "PUBLISH" => b":0\r\n",
             "LPUSH" => b":1\r\n",
             _ => b"+OK\r\n",
@@ -111,6 +115,20 @@ pub fn messages(arguments: &Arguments, queue: &str) -> Vec<Json> {
         .collect()
 }
 
+/// The folder that stands for `/storage`, for the sources and builds of every test in this process.
+pub fn storage() -> &'static str {
+    static FOLDER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    FOLDER.get_or_init(|| {
+        let folder = std::env::temp_dir().join(format!("appwrite-sites-storage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let folder = folder.canonicalize().unwrap().to_string_lossy().into_owned();
+        // SAFETY: set once, before a platform opens a device, which is what reads it.
+        unsafe { std::env::set_var("_APP_RUST_STORAGE_CODE", &folder) };
+        folder
+    })
+}
+
 /// The background work a request leaves (its events) has time to run.
 pub async fn settle() {
     utopia_async::sleep(std::time::Duration::from_millis(300)).await;
@@ -121,12 +139,14 @@ pub async fn settle() {
 #[derive(Debug, Clone)]
 pub struct Received {
     pub request: String,
+    /// The host it was sent to.
+    pub host: String,
     pub sql: String,
     pub params: HashMap<String, String>,
 }
 
 /// A ClickHouse answering `SELECT`s over HTTP: `answer` gives the `FORMAT JSON` body of each
-/// query. Records what it receives.
+/// query, and a status other than 200 as `$status`. Records what it receives.
 #[derive(Clone)]
 pub struct ClickHouse {
     pub port: u16,
@@ -166,12 +186,15 @@ fn http_session(stream: TcpStream, seen: &Mutex<Vec<Received>>, answer: &(dyn Fn
         if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
             return;
         }
-        let mut length = 0;
+        let (mut length, mut host) = (0, String::new());
         loop {
             let mut line = String::new();
             reader.read_line(&mut line).unwrap();
             if line == "\r\n" || line.is_empty() {
                 break;
+            }
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("host:") {
+                host = value.trim().to_owned();
             }
             if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
                 length = value.trim().parse().unwrap();
@@ -189,11 +212,14 @@ fn http_session(stream: TcpStream, seen: &Mutex<Vec<Received>>, answer: &(dyn Fn
             .filter_map(|(name, value)| Some((name.strip_prefix("param_")?.to_owned(), decode(value))))
             .collect();
         let request = decode(request_line.rsplit_once(' ').map_or("", |(request, _)| request));
-        let received = Received { request, sql: String::from_utf8_lossy(&body).into_owned(), params };
-        let reply = answer(&received).to_string();
+        let received = Received { request, host, sql: String::from_utf8_lossy(&body).into_owned(), params };
+        let reply = answer(&received);
+        // Any status is written as 200's reason, which no client reads.
+        let status = reply["$status"].as_u64().unwrap_or(200);
+        let reply = reply.to_string();
         seen.lock().unwrap().push(received);
         let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}",
+            "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}",
             reply.len()
         );
         if writer.write_all(response.as_bytes()).is_err() {
@@ -441,7 +467,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     platform.create_collection(collection("projects", projects)).await.unwrap();
     let keys = vec![Attribute::string("resourceType", 64), Attribute::string("resourceInternalId", 64)];
     platform.create_collection(collection("keys", keys)).await.unwrap();
-    for id in ["rules", "ruleRecords", "installations", "repositories"] {
+    for id in ["rules", "ruleRecords", "installations", "repositories", "vcsCommentLocks"] {
         platform.create_collection(collection(id, configured("platform", id))).await.unwrap();
     }
     let fields = [
@@ -617,6 +643,8 @@ pub async fn serving(test: &str, clickhouse: Option<&ClickHouse>) -> (Platform, 
 pub struct Answer {
     pub status: u16,
     pub body: Json,
+    /// The body as it was sent.
+    pub bytes: Bytes,
     pub headers: HashMap<String, String>,
 }
 
@@ -678,7 +706,8 @@ async fn send_body(platform: &Platform, method: &str, target: &str, headers: &[(
             .or_insert_with(|| value.to_owned());
     }
     let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
-    Answer { status, body: serde_json::from_slice(&body).unwrap_or_default(), headers: response_headers }
+    let json = serde_json::from_slice(&body).unwrap_or_default();
+    Answer { status, body: json, bytes: body, headers: response_headers }
 }
 
 /// `GET target` in project `p1`.

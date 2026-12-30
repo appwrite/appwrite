@@ -70,6 +70,16 @@ async fn orders_and_privacy() {
     let domain = "example.org";
     assert_eq!(a.purchase(domain, Purchase::new(&contact)).await.unwrap(), "42");
     assert_eq!(a.transfer(domain, "test", Some(12.5), Some(&contact)).await.unwrap(), "43");
+    // Refused before a request, so no reply is queued.
+    let american = Contact { country: "US".into(), ..Default::default() };
+    for registrant in [None, Some(&american)] {
+        assert!(matches!(
+            a.transfer("example.EU", "test", None, registrant).await,
+            Err(Error::Failed { kind: Kind::InvalidContact, .. })
+        ));
+    }
+    let austrian = Contact { country: "at".into(), ..Default::default() };
+    a.validate_registrant("example.eu", Some(&austrian)).unwrap();
     assert_eq!(a.renew(domain, 2).await.unwrap().expires_at.unwrap().year(), 2030);
     assert!(a.update_domain(domain, UpdateDetails { privacy: Some(false), auto_renew: None }).await.unwrap());
     let r = s.take();
