@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'bun:test'
+import type { Models } from '@appwrite.io/console'
 import {
   getDelegationState,
   isDelegationSettling,
   isProviderForwarding,
-  type TransferredDomain,
 } from '../../src/lib/domains/delegation'
 
 const domain = (transferStatus: string, delegation?: string | null) =>
-  ({ transferStatus, delegation }) as TransferredDomain
+  ({ transferStatus, delegation }) as Models.Domain
 const none = { total: 0, flagged: 0 }
 const clean = { total: 3, flagged: 0 }
 const flagged = { total: 3, flagged: 1 }

@@ -90,7 +90,7 @@ type PlanRecord = {
   order?: number
   price?: number
   currency?: string
-  prices?: Record<string, number>
+  prices?: object
   desc?: string
   description?: string
   selfService?: boolean

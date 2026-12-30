@@ -1203,6 +1203,12 @@ pub trait Hooks: Send + Sync + 'static {
     /// (`XList::afterQuery()`, where Cloud logs slow queries). It must not fail the request.
     fn after_query(&self, _context: &Context, _query: &ListedQuery<'_>) {}
 
+    /// Runs when the database stopped the read of a list of a database's documents at its time
+    /// limit, before the 408 is sent (`DatabaseQueryTimeout`, where Cloud logs query timeouts). It is
+    /// not called for a list refused before it ran, or that failed before its queries were read. It
+    /// must not fail the request. Nothing by default.
+    fn query_timeout(&self, _context: &Context, _query: &TimedOutQuery<'_>) {}
+
     /// The broker jobs are published to, made once at boot. `None` is CE's: the Redis queues
     /// of `_APP_CONNECTIONS_QUEUE` (or `_APP_REDIS_*`), and no jobs when that is another
     /// broker. Shadow mode refuses every job before it reaches the broker returned here.
@@ -1275,7 +1281,7 @@ pub trait Hooks: Send + Sync + 'static {
     }
 
     /// Drops the public copies of a video's segments an edition keeps at a CDN, by the
-    /// `Surrogate-Key` they are served with (`Modules/Videos/SegmentCache.php`). CE keeps none.
+    /// `Surrogate-Key` they are served with. CE keeps none.
     fn purge_video_segments<'a>(&'a self, _project_id: &'a str, _video_id: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
@@ -1306,6 +1312,24 @@ pub struct ListedQuery<'a> {
     /// The collection or table (`database_<sequence>` document).
     pub collection: &'a utopia_database::Document,
     /// The parsed queries, the cursor resolved to its document.
+    pub queries: &'a [utopia_database::Query],
+}
+
+/// A list of a database's documents the database stopped at its time limit, as
+/// [`Hooks::query_timeout`] sees it.
+pub struct TimedOutQuery<'a> {
+    /// How long the list had run, in milliseconds; for `cursor`, how long its lookup had.
+    pub duration_ms: f64,
+    /// The limit the database stopped it at, in milliseconds (`x-appwrite-timeout` in development).
+    pub timeout_ms: i64,
+    /// What was being read when it stopped: `cursor` for the document a cursor names, `page` or
+    /// `count`, or `transaction` for a list over a transaction's staged rows, whose reads are one.
+    pub stage: &'static str,
+    /// The database (`databases` document).
+    pub database: &'a utopia_database::Document,
+    /// The collection or table (`database_<sequence>` document).
+    pub collection: &'a utopia_database::Document,
+    /// The parsed queries, the cursor resolved to its document except in stage `cursor`.
     pub queries: &'a [utopia_database::Query],
 }
 

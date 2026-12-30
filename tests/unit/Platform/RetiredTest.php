@@ -59,6 +59,12 @@ final class RetiredTest extends TestCase
             $this->assertSame($retired, Retired::serves(new Request($avatars)), $uri);
         }
 
+        $videos = new SwooleRequest();
+        foreach (['/v1/videos' => true, '/v1/videos/v/outputs/hls/master.m3u8' => true, '/v1//videos/codecs' => true, '/v1/videosx' => false, '/v1/project/videos/profiles' => false] as $uri => $retired) {
+            $videos->server = ['request_method' => 'GET', 'request_uri' => $uri];
+            $this->assertSame($retired, Retired::serves(new Request($videos)), $uri);
+        }
+
         $teams = new SwooleRequest();
         foreach ([
             '' => ['GET', 'HEAD', 'POST'],
@@ -114,6 +120,8 @@ final class RetiredTest extends TestCase
             $avatars->server = ['request_uri' => '/v1/avatars/photo'];
             $users = new SwooleRequest();
             $users->server = ['request_uri' => '/v1/users'];
+            $videos = new SwooleRequest();
+            $videos->server = ['request_uri' => '/v1/videos'];
 
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($storage)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($s3Root)));
@@ -121,6 +129,7 @@ final class RetiredTest extends TestCase
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($s3Object)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($avatars)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($users)));
+            $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($videos)));
 
             \putenv('_APP_RUST_STORAGE_ENDPOINT=http://appwrite-rust-storage');
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($storage)));
@@ -132,6 +141,7 @@ final class RetiredTest extends TestCase
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Object)));
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($avatars)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($users)));
+            $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($videos)));
         } finally {
             \putenv($prevGraphql === false ? '_APP_RUST_GRAPHQL_ENDPOINT' : "_APP_RUST_GRAPHQL_ENDPOINT={$prevGraphql}");
             \putenv($prevStorage === false ? '_APP_RUST_STORAGE_ENDPOINT' : "_APP_RUST_STORAGE_ENDPOINT={$prevStorage}");

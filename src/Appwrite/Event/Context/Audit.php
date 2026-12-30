@@ -25,6 +25,9 @@ class Audit
         'limited',
         'limit',
         'window',
+        // The stored API key behind the request, by id and type (never its secret).
+        'keyId',
+        'keyType',
     ];
 
     /**
@@ -60,6 +63,8 @@ class Audit
         public string $event = '',
         public string $resource = '',
         public array $payload = [],
+        public string $keyId = '',
+        public string $keyType = '',
     ) {
     }
 
@@ -78,6 +83,8 @@ class Audit
             && $this->event === ''
             && $this->resource === ''
             && $this->payload === []
+            && $this->keyId === ''
+            && $this->keyType === ''
             && $this->data === []
             && $this->events === [];
     }
@@ -129,6 +136,20 @@ class Audit
         }
 
         return $data;
+    }
+
+    /**
+     * The stored API key behind the request, by id and type and never its secret, as details
+     * every event of the request carries. Empty when no stored key was used.
+     *
+     * @return array<string, string>
+     */
+    public function keyData(): array
+    {
+        return self::filterData([
+            'keyId' => $this->keyId,
+            'keyType' => $this->keyId === '' ? '' : $this->keyType,
+        ]);
     }
 
     /**

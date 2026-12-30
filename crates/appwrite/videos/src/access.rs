@@ -1,4 +1,4 @@
-//! What `Modules/Videos/Base.php` checks before an action reads or changes a video, and the
+//! What is checked before an action reads or changes a video, and the
 //! conditional delete its children go through.
 
 use utopia_database::validator::authorization::Input;
@@ -22,7 +22,7 @@ pub(crate) fn trusted(context: &Context) -> bool {
     context.is_key() || context.is_privileged()
 }
 
-/// `getAuthorizedVideo()`: the video `id` if the caller may read it. Its renditions and captions
+/// The video `id` if the caller may read it. Its renditions and captions
 /// are loaded only when `nested`: every other read neither pays for them nor fills the cache
 /// entry the manifests read.
 pub(crate) async fn video(context: &mut Context, id: &str, nested: bool) -> Result<Document> {

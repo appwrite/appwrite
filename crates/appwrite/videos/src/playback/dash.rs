@@ -1,5 +1,4 @@
-//! The MPEG-DASH manifest (`Appwrite\Video\Dash` and `app/views/videos/dash.phtml`): the document
-//! PHP renders, but for its indentation.
+//! The MPEG-DASH manifest.
 //!
 //! Each rendition is packaged alone, with a manifest of its own that the worker stores parsed in
 //! `metadata.mpd`. This merges them: one adaptation set per track a player can switch to, with

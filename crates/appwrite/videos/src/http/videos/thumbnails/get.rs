@@ -29,7 +29,7 @@ pub const ROUTE: Route = route!(
 const MAX_AGE: i64 = 15_552_000; // 180 days
 
 /// The thumbnail, from the project's response cache when it is there. The cache is the action's
-/// own (`cache`, `cache.accept` and `cache.vary` in PHP), as the file preview's is: it is read
+/// own, as the file preview's is: it is read
 /// ahead of the params, and only served once the caller may still read the video.
 async fn action(context: &mut Context) -> Result<Response> {
     let webp = accepts_webp(context);

@@ -31,6 +31,11 @@ final class VideosCustomServerTest extends Scope
     use SideServer;
     use VideoCustom;
 
+    /** Videos one caller may create, captions one video may add and renditions one video may encode in an hour. */
+    private const int VIDEO_LIMIT = 10;
+    private const int CAPTION_LIMIT = 30;
+    private const int RENDITION_LIMIT = 15;
+
     private function headers(): array
     {
         return \array_merge([
@@ -2532,7 +2537,7 @@ final class VideosCustomServerTest extends Scope
         $bucketId = $bucket['body']['$id'];
         $fileId = $file['body']['$id'];
 
-        for ($i = 0; $i < Base::VIDEO_LIMIT; $i++) {
+        for ($i = 0; $i < self::VIDEO_LIMIT; $i++) {
             $response = $this->client->call(Client::METHOD_POST, '/videos', $headers, [
                 'videoId' => Id::unique(),
                 'bucketId' => $bucketId,
@@ -2540,7 +2545,7 @@ final class VideosCustomServerTest extends Scope
                 'name' => 'Rate limit video ' . $i,
             ]);
             $this->assertEquals(201, $response['headers']['status-code'], 'Video create ' . ($i + 1) . ' should be accepted');
-            $this->assertSame(Base::VIDEO_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
+            $this->assertSame(self::VIDEO_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
         }
 
         $limited = $this->client->call(Client::METHOD_POST, '/videos', $headers, [
@@ -2568,7 +2573,7 @@ final class VideosCustomServerTest extends Scope
         $bucketId = $this->getVideoBucket()['$id'];
         $fileId = $this->getCaptionFile()['$id'];
 
-        for ($i = 0; $i < Base::CAPTION_LIMIT; $i++) {
+        for ($i = 0; $i < self::CAPTION_LIMIT; $i++) {
             $response = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/captions', $this->headers(), [
                 'bucketId' => $bucketId,
                 'fileId' => $fileId,
@@ -2576,7 +2581,7 @@ final class VideosCustomServerTest extends Scope
                 'language' => 'eng',
             ]);
             $this->assertEquals(201, $response['headers']['status-code'], 'Caption create ' . ($i + 1) . ' should be accepted');
-            $this->assertSame(Base::CAPTION_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
+            $this->assertSame(self::CAPTION_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
         }
 
         $limited = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/captions', $this->headers(), [
@@ -2619,16 +2624,16 @@ final class VideosCustomServerTest extends Scope
                 $pairs[] = ['profileId' => $profile['$id'], 'output' => $output];
             }
         }
-        $this->assertGreaterThan(Base::RENDITION_LIMIT, \count($pairs), 'Need more profile/output pairs than RENDITION_LIMIT');
+        $this->assertGreaterThan(self::RENDITION_LIMIT, \count($pairs), 'Need more profile/output pairs than RENDITION_LIMIT');
 
         $firstPair = $pairs[0];
-        for ($i = 0; $i < Base::RENDITION_LIMIT; $i++) {
+        for ($i = 0; $i < self::RENDITION_LIMIT; $i++) {
             $response = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), $pairs[$i]);
             $this->assertEquals(202, $response['headers']['status-code'], 'Encode create ' . ($i + 1) . ' should be accepted');
-            $this->assertSame(Base::RENDITION_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
+            $this->assertSame(self::RENDITION_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
         }
 
-        $limited = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), $pairs[Base::RENDITION_LIMIT]);
+        $limited = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), $pairs[self::RENDITION_LIMIT]);
         $this->assertEquals(429, $limited['headers']['status-code']);
         $this->assertEquals('general_rate_limit_exceeded', $limited['body']['type']);
 
