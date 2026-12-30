@@ -18,7 +18,7 @@ type Pool = DbPool<Channel<Pooled>>;
 
 /// The project collections this worker reads or writes, which shared tables hold once for every
 /// project.
-const GLOBAL_COLLECTIONS: &[&str] = &["deployments", "errorIssues", "errorReleases"];
+const GLOBAL_COLLECTIONS: &[&str] = &["deployments", "errorArtifacts", "errorIssues", "errorReleases"];
 
 /// A project as the platform database has it.
 #[derive(Debug, Clone, Default)]
