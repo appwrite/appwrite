@@ -36,10 +36,11 @@ use std::sync::OnceLock;
 
 use crate::string::Error;
 
-/// mbstring's error marker for an invalid byte sequence (`MBFL_BAD_INPUT`).
+/// The error marker for an ill-formed byte sequence, which no code point can equal.
 const BAD: u32 = u32::MAX;
 
-/// `mblen_table_utf8`: the length a lead byte announces (1 for anything else).
+/// The length a lead byte announces (The Unicode Standard, table 3-7), and 1 for a byte no
+/// well-formed sequence starts with.
 fn utf8_len(b: u8) -> usize {
     match b {
         0xC2..=0xDF => 2,
@@ -53,84 +54,26 @@ fn is_continuation(b: u8) -> bool {
     (0x80..=0xBF).contains(&b)
 }
 
-/// `mb_utf8_to_wchar` for one code point: decodes at `*pos` and advances;
-/// an invalid sequence yields [`BAD`] and consumes what PHP consumes.
+/// Decodes the code point at `*pos` of a non-empty rest and advances past it.
+///
+/// An ill-formed sequence yields [`BAD`] once for each "maximal subpart" (The Unicode Standard,
+/// section 3.9), which is what PHP's `mbstring` substitutes and counts.
 fn decode_one(s: &[u8], pos: &mut usize) -> u32 {
-    let e = s.len();
-    let mut p = *pos;
-    let c = s[p];
-    p += 1;
-    let w = if c < 0x80 {
-        c as u32
-    } else if c < 0xC2 {
-        BAD
-    } else if c <= 0xDF {
-        if p < e {
-            let c2 = s[p];
-            p += 1;
-            if c2 & 0xC0 != 0x80 {
-                p -= 1;
-                BAD
-            } else {
-                ((c as u32 & 0x1F) << 6) | (c2 as u32 & 0x3F)
-            }
-        } else {
-            BAD
-        }
-    } else if c <= 0xEF {
-        if e - p >= 2 {
-            let (c2, c3) = (s[p], s[p + 1]);
-            p += 2;
-            if c2 & 0xC0 != 0x80 || (c == 0xE0 && c2 < 0xA0) || (c == 0xED && c2 >= 0xA0) {
-                p -= 2;
-                BAD
-            } else if c3 & 0xC0 != 0x80 {
-                p -= 1;
-                BAD
-            } else {
-                ((c as u32 & 0xF) << 12) | ((c2 as u32 & 0x3F) << 6) | (c3 as u32 & 0x3F)
-            }
-        } else {
-            if p < e && (c != 0xE0 || s[p] >= 0xA0) && (c != 0xED || s[p] < 0xA0) && s[p] & 0xC0 == 0x80 {
-                p += 1;
-                if p < e && s[p] & 0xC0 == 0x80 {
-                    p += 1;
-                }
-            }
-            BAD
-        }
-    } else if c <= 0xF4 {
-        if e - p >= 3 {
-            let (c2, c3, c4) = (s[p], s[p + 1], s[p + 2]);
-            p += 3;
-            if c2 & 0xC0 != 0x80 || (c == 0xF0 && c2 < 0x90) || (c == 0xF4 && c2 >= 0x90) {
-                p -= 3;
-                BAD
-            } else if c3 & 0xC0 != 0x80 {
-                p -= 2;
-                BAD
-            } else if c4 & 0xC0 != 0x80 {
-                p -= 1;
-                BAD
-            } else {
-                ((c as u32 & 0x7) << 18) | ((c2 as u32 & 0x3F) << 12) | ((c3 as u32 & 0x3F) << 6) | (c4 as u32 & 0x3F)
-            }
-        } else {
-            if p < e {
-                let c2 = s[p];
-                if (c == 0xF0 && c2 >= 0x90) || (c == 0xF4 && c2 < 0x90) || (0xF1..=0xF3).contains(&c) {
-                    while p < e && s[p] & 0xC0 == 0x80 {
-                        p += 1;
-                    }
-                }
-            }
-            BAD
-        }
-    } else {
-        BAD
+    // No encoded code point is longer than four bytes.
+    let head = &s[*pos..s.len().min(*pos + 4)];
+    let Some(chunk) = head.utf8_chunks().next() else {
+        return BAD;
     };
-    *pos = p;
-    w
+    match chunk.valid().chars().next() {
+        Some(c) => {
+            *pos += c.len_utf8();
+            u32::from(c)
+        }
+        None => {
+            *pos += chunk.invalid().len();
+            BAD
+        }
+    }
 }
 
 /// The code points (and error markers) of `s`, as mbstring decodes UTF-8.
@@ -139,27 +82,12 @@ fn decode(s: &[u8]) -> impl Iterator<Item = u32> + '_ {
     std::iter::from_fn(move || if pos < s.len() { Some(decode_one(s, &mut pos)) } else { None })
 }
 
-/// `mb_wchar_to_utf8`: appends `w`, or `bad` for an error marker, a
-/// surrogate (an error since PHP 8.5.12; php-std never uses the internal
-/// BADUTF8 mode that keeps them) or a value beyond U+10FFFF.
+/// Appends `w` as UTF-8, or `bad` when it is no Unicode scalar value: [`BAD`], a surrogate or a
+/// value beyond U+10FFFF, which PHP (since 8.5.12 for surrogates) substitutes too.
 fn encode(out: &mut Vec<u8>, w: u32, bad: &[u8]) {
-    if w < 0x80 {
-        out.push(w as u8);
-    } else if w < 0x800 {
-        out.extend_from_slice(&[0xC0 | (w >> 6) as u8, 0x80 | (w & 0x3F) as u8]);
-    } else if (0xD800..=0xDFFF).contains(&w) {
-        out.extend_from_slice(bad);
-    } else if w < 0x10000 {
-        out.extend_from_slice(&[0xE0 | (w >> 12) as u8, 0x80 | ((w >> 6) & 0x3F) as u8, 0x80 | (w & 0x3F) as u8]);
-    } else if w < 0x110000 {
-        out.extend_from_slice(&[
-            0xF0 | (w >> 18) as u8,
-            0x80 | ((w >> 12) & 0x3F) as u8,
-            0x80 | ((w >> 6) & 0x3F) as u8,
-            0x80 | (w & 0x3F) as u8,
-        ]);
-    } else {
-        out.extend_from_slice(bad);
+    match char::from_u32(w) {
+        Some(c) => out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
+        None => out.extend_from_slice(bad),
     }
 }
 
@@ -580,6 +508,38 @@ pub fn mb_strpos(haystack: &[u8], needle: &[u8], offset: i64) -> Result<Option<u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Expected values are what PHP's `mb_convert_encoding($bytes, 'UTF-32BE', 'UTF-8')` returns.
+    #[test]
+    fn decodes_ill_formed_sequences_like_php() {
+        let decode = |s: &[u8]| {
+            let mut pos = 0;
+            std::iter::from_fn(|| (pos < s.len()).then(|| decode_one(s, &mut pos))).collect::<Vec<_>>()
+        };
+        assert_eq!(decode("é€😀".as_bytes()), [0xE9, 0x20AC, 0x1F600]);
+        assert_eq!(decode(b"\xC0\xAF"), [BAD, BAD]);
+        assert_eq!(decode(b"\xC2\xC2\xA9"), [BAD, 0xA9]);
+        assert_eq!(decode(b"\xE0\x80"), [BAD, BAD]);
+        assert_eq!(decode(b"\xE1\x80A"), [BAD, 0x41]);
+        assert_eq!(decode(b"\xED\xA0\x80"), [BAD, BAD, BAD]);
+        assert_eq!(decode(b"\xF0\x90\x80"), [BAD]);
+        assert_eq!(decode(b"\xF4\x90\x80\x80"), [BAD, BAD, BAD, BAD]);
+    }
+
+    #[test]
+    fn encodes_scalar_values_only() {
+        let encoded = |w| {
+            let mut out = Vec::new();
+            encode(&mut out, w, b"?");
+            out
+        };
+        for c in ['A', 'é', '€', '\u{FFFF}', '😀', '\u{10FFFF}'] {
+            assert_eq!(encoded(u32::from(c)), c.to_string().into_bytes());
+        }
+        for w in [0xD800, 0xDFFF, 0x11_0000, BAD] {
+            assert_eq!(encoded(w), b"?");
+        }
+    }
 
     #[test]
     fn counts_invalid_sequences() {
