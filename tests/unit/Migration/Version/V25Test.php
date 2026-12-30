@@ -548,6 +548,17 @@ final class V25Test extends TestCase
         $stored = $authorization->skip(fn () => $database->getDocument('videosDrmKeys', $key->getId()));
         $this->assertSame('cbcs', $stored->getAttribute('scheme'));
         $this->assertSame('6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c', $stored->getAttribute('value'));
+        // Dedicated database: the column holds the server-key envelope, and a read decrypts it.
+        $database->purgeCachedDocument('videosDrmKeys', $key->getId());
+        $raw = $authorization->skip(fn () => $database->skipFilters(
+            fn () => $database->getDocument('videosDrmKeys', $key->getId()),
+            ['encrypt'],
+        ))->getAttribute('value');
+        $envelope = \json_decode(\is_string($raw) ? $raw : '', true);
+        $this->assertIsArray($envelope);
+        $this->assertSame(['data', 'method', 'iv', 'tag', 'version'], \array_keys($envelope));
+        $this->assertSame('aes-128-gcm', $envelope['method']);
+        $this->assertStringNotContainsString('6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c', (string) $raw);
         try {
             $authorization->skip(fn () => $database->createDocument('videosDrmKeys', new Document([
                 '$id' => 'cmaf-key-again',

@@ -1,9 +1,10 @@
 //! Parameters the issue and release routes share. A `New*` parameter left out, or sent as `null`,
 //! keeps what is stored.
 
-use appwrite_core::Result;
 use appwrite_core::platform::Context;
 use appwrite_core::platform::params::{Input, Parameter};
+use appwrite_core::upload::File;
+use appwrite_core::{Error, ErrorType, Result};
 use serde_json::{Value as Json, json};
 use utopia_database::validator::datetime::Datetime;
 use utopia_validators::object::{Range, Text, Validator, WhiteList};
@@ -92,5 +93,25 @@ impl Input for NewCount {
     type Output = Option<i64>;
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
         Ok(Range::value(&context.optional(name, Json::Null, &Range::new(1, self.0))?))
+    }
+}
+
+/// A file sent whole in one multipart request.
+pub struct Upload;
+impl Parameter for Upload {
+    fn metadata(&self) -> Json {
+        json!({"default":[],"validator":"File","skipValidation":true})
+    }
+}
+impl Input for Upload {
+    type Output = File;
+    fn read(&self, context: &mut Context, name: &str) -> Result<File> {
+        let range = context.request.header_or_empty("content-range");
+        if !range.is_empty() && range != "0" {
+            let message = "An artifact must be sent in a single request";
+            return Err(Error::with_message(ErrorType::StorageInvalidContentRange, message));
+        }
+        let file = context.request.files(name).filter(|file| file.is_object() || file.is_array());
+        File::try_from(file.ok_or_else(|| Error::new(ErrorType::StorageFileEmpty))?)
     }
 }

@@ -49,7 +49,7 @@ async fn action(context: &mut Context) -> Result<Response> {
     let mut response = Response::new();
     response.set_content_type(if output == codec::HLS { "video/mp2t" } else { "video/iso.segment" }, "");
     playback::cache_segment(&mut response, &context.project.id, &video);
-    response.add_header("Accept-Ranges", "bytes").add_header("X-Peak", appwrite_storage::peak().to_string());
+    response.add_header("Accept-Ranges", "bytes").add_header("X-Peak", appwrite_core::process::peak().to_string());
 
     let header = context.request.header_line("range").unwrap_or_default().to_string();
     let range = if header.is_empty() || header == "0" {

@@ -141,6 +141,7 @@ fn the_oauth2_routes_and_the_session_extension_are_their_php_actions() {
 #[test]
 fn the_mock_provider_routes_are_their_php_actions() {
     check(&Mock.routes(), "src/Appwrite/Platform/Modules/Mock/Http", |name| match name {
+        "getOAuth2JWKS" => &[],
         "getOAuth2Token" => &["client_id", "client_secret", "grant_type", "redirect_uri", "code", "refresh_token"],
         "getOAuth2User" | "getOAuth2UserUnverified" | "getOAuth2UserNoEmail" => &["token"],
         other => panic!("{other}"),

@@ -72,6 +72,7 @@ jobs:
             echo "TAGS_TASK_SCHEDULE_EXECUTIONS=appwrite/appwrite:${version}-task-schedule-executions,appwrite/appwrite:${line}-nightly-task-schedule-executions,appwrite/appwrite:nightly-task-schedule-executions"
             echo "TAGS_TASK_SCHEDULE_FUNCTIONS=appwrite/appwrite:${version}-task-schedule-functions,appwrite/appwrite:${line}-nightly-task-schedule-functions,appwrite/appwrite:nightly-task-schedule-functions"
             echo "TAGS_TASK_STATS_RESOURCES=appwrite/appwrite:${version}-task-stats-resources,appwrite/appwrite:${line}-nightly-task-stats-resources,appwrite/appwrite:nightly-task-stats-resources"
+            echo "TAGS_WORKER_ERRORS=appwrite/appwrite:${version}-worker-errors,appwrite/appwrite:${line}-nightly-worker-errors,appwrite/appwrite:nightly-worker-errors"
             echo "TAGS_WORKER_EXECUTIONS=appwrite/appwrite:${version}-worker-executions,appwrite/appwrite:${line}-nightly-worker-executions,appwrite/appwrite:nightly-worker-executions"
             echo "TAGS_WORKER_FUNCTIONS=appwrite/appwrite:${version}-worker-functions,appwrite/appwrite:${line}-nightly-worker-functions,appwrite/appwrite:nightly-worker-functions"
             echo "TAGS_WORKER_MAILS=appwrite/appwrite:${version}-worker-mails,appwrite/appwrite:${line}-nightly-worker-mails,appwrite/appwrite:nightly-worker-mails"
@@ -166,6 +167,19 @@ jobs:
           build-args: VERSION=${{ env.VERSION }}
           push: true
           tags: ${{ env.TAGS_TASK_STATS_RESOURCES }}
+          labels: org.opencontainers.image.revision=${{ env.SHA }}
+
+      - name: Build and push worker-errors
+        if: hashFiles('apps/worker-errors/Dockerfile') != ''
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: apps/worker-errors/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          target: production
+          build-args: VERSION=${{ env.VERSION }}
+          push: true
+          tags: ${{ env.TAGS_WORKER_ERRORS }}
           labels: org.opencontainers.image.revision=${{ env.SHA }}
 
       - name: Build and push worker-executions

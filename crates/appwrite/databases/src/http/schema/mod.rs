@@ -254,7 +254,7 @@ pub(super) async fn get_collection(
 ) -> Result<Response> {
     let parent = database(db, api, id, true).await?;
     let doc = collection(db, api, &parent, group).await?;
-    rules::json(&model::collection(context, db, api, &doc)?)
+    rules::json(&model::collection(context, db, api, &doc).await?)
 }
 
 pub(super) async fn get_attribute(
@@ -488,7 +488,7 @@ impl CatalogPage {
         for doc in docs {
             let item = match resource {
                 Resource::Database => break,
-                Resource::Collection => model::collection(context, &db, api, &doc)?,
+                Resource::Collection => model::collection(context, &db, api, &doc).await?,
                 Resource::Attribute => model::attribute(context, api, doc)?,
                 Resource::Index => model::index(api, &doc)?,
             };

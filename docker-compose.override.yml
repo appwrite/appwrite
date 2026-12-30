@@ -201,6 +201,11 @@ services:
       context: .
       dockerfile: apps/worker-executions/Dockerfile
     image: appwrite-worker-executions-dev
+  appwrite-worker-errors:
+    build:
+      context: .
+      dockerfile: apps/worker-errors/Dockerfile
+    image: appwrite-worker-errors-dev
   appwrite-worker-functions:
     build:
       context: .

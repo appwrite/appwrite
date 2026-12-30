@@ -145,6 +145,16 @@ pub const ERROR_RELEASES: Schema = Schema {
     ],
 };
 
+/// `Queries\ErrorArtifacts`.
+pub const ERROR_ARTIFACTS: Schema = Schema {
+    attributes: &[
+        ("type", STRING, false),
+        ("name", STRING, false),
+        ("debugId", STRING, false),
+        ("size", INTEGER, false),
+    ],
+};
+
 /// `Queries\Notifications` on the platform database.
 pub const NOTIFICATIONS: Schema = Schema {
     attributes: &[
@@ -772,6 +782,30 @@ pub const FUNCTION_TEMPLATES: StaticSchema = StaticSchema {
             Attribute::string("name", 256),
             Attribute::string("useCases", 128).array(true),
             Attribute::string("runtimes", 128).array(true),
+        ]
+    },
+};
+
+pub const SITE_FRAMEWORKS: StaticSchema = StaticSchema {
+    collection: "frameworks",
+    attributes: || {
+        vec![
+            Attribute::string("key", 128),
+            Attribute::string("name", 128),
+            Attribute::string("buildRuntime", 128),
+            Attribute::string("runtimes", 128).array(true),
+        ]
+    },
+};
+
+pub const SITE_TEMPLATES: StaticSchema = StaticSchema {
+    collection: "templates",
+    attributes: || {
+        vec![
+            Attribute::string("key", 128),
+            Attribute::string("name", 256),
+            Attribute::string("useCases", 128).array(true),
+            Attribute::string("frameworks", 128).array(true),
         ]
     },
 };

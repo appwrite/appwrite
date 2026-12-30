@@ -9,7 +9,8 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
@@ -232,7 +233,7 @@ async fn seed(pools: &HashMap<String, Connections>, services: &str) -> Database 
         ("expire", Value::from("2099-01-01T00:00:00.000+00:00")),
     ];
     db.create_document("sessions", document("s1", &["read(\"user:u1\")"], &session)).await.unwrap();
-    configured(&db, &["errorIssues", "errorReleases"]).await;
+    configured(&db, &["errorIssues", "errorReleases", "errorArtifacts"]).await;
     db
 }
 
@@ -331,7 +332,7 @@ impl Bench {
 
     /// The payloads published to `v1-errors`, oldest first.
     pub fn queued(&self) -> Vec<Json> {
-        let key = format!("utopia-queue.queue.{}", appwrite_errors::event::QUEUE);
+        let key = "utopia-queue.queue.v1-errors";
         let sent = self.sent.lock().unwrap();
         sent.iter()
             .filter(|args| args.len() == 3 && args[0].eq_ignore_ascii_case("LPUSH") && args[1] == key)
@@ -374,6 +375,54 @@ impl Bench {
         let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
         Answer { status, body: serde_json::from_slice(&body).unwrap_or_default() }
     }
+
+    /// `POST path` in project `p1` with a multipart form of `fields` and, when given, `file`.
+    pub async fn upload(
+        &self,
+        path: &str,
+        headers: &[(&str, &str)],
+        fields: &[(&str, &str)],
+        file: Option<&[u8]>,
+    ) -> Answer {
+        const BOUNDARY: &str = "----AppwriteTestBoundary7MA4YWxkTrZu0gW";
+        let mut body = Vec::new();
+        for (name, value) in fields {
+            let head = format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n");
+            body.extend(head.into_bytes());
+        }
+        if let Some(bytes) = file {
+            let disposition = "Content-Disposition: form-data; name=\"file\"; filename=\"app.js.map\"";
+            body.extend(
+                format!("--{BOUNDARY}\r\n{disposition}\r\nContent-Type: application/json\r\n\r\n").into_bytes(),
+            );
+            body.extend_from_slice(bytes);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend(format!("--{BOUNDARY}--\r\n").into_bytes());
+        let content_type = format!("multipart/form-data; boundary={BOUNDARY}");
+        let mut service = self.platform.clone().into_service();
+        std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+        let mut all =
+            vec![("host", "localhost"), ("x-appwrite-project", "p1"), ("content-type", content_type.as_str())];
+        all.extend_from_slice(headers);
+        let request = utopia_http::Request::new("POST", path, all, Bytes::from(body));
+        let response = service.call(request).await.unwrap().into_http();
+        let status = response.status().as_u16();
+        let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
+        Answer { status, body: serde_json::from_slice(&body).unwrap_or_default() }
+    }
+}
+
+/// Where the artifacts of all tests in this process are kept: `<root>/app-p1/<releaseId>/<fileId>`.
+pub fn artifacts() -> PathBuf {
+    static ROOT: OnceLock<PathBuf> = OnceLock::new();
+    ROOT.get_or_init(|| {
+        let root = std::env::temp_dir().join(format!("appwrite-errors-artifacts-{}", std::process::id()));
+        // SAFETY: set once, before a platform that reads it serves a request.
+        unsafe { std::env::set_var("_APP_RUST_STORAGE_ERRORS", &root) };
+        root
+    })
+    .clone()
 }
 
 pub struct Answer {

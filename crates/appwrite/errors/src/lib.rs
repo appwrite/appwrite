@@ -1,11 +1,14 @@
 //! Appwrite Errors: error and crash events from Appwrite SDKs, grouped into issues by
 //! `worker-errors`.
 //!
-//! Without the default `http` feature only the event model and the issue workflow are built, for
-//! the worker.
+//! Without the default `http` feature only the event model, grouping and noise rules, source maps
+//! and the issue workflow are built, for the worker.
 
 pub mod event;
+pub mod filters;
+pub mod fingerprint;
 pub mod issue;
+pub mod sourcemaps;
 
 #[cfg(feature = "http")]
 mod http {

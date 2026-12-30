@@ -201,6 +201,38 @@ fn error_release() -> Model {
     model
 }
 
+fn error_artifact() -> Model {
+    let mut model = Model::named("ErrorArtifact");
+    model.required("$id", "string", "Artifact ID.", "", "3f2a1b9c8d7e6f5a4b3c2d1e0f9a8b7c");
+    model.required("$createdAt", "datetime", "Artifact creation date in ISO 8601 format.", "", DATETIME);
+    model.required("$updatedAt", "datetime", "Artifact update date in ISO 8601 format.", "", DATETIME);
+    model.required("releaseId", "string", "ID of the release the artifact belongs to.", "", "5e5ea5c16897e");
+    model.required("type", "string", "Artifact type: `sourcemap`.", "sourcemap", "sourcemap");
+    model.required(
+        "name",
+        "string",
+        "Name frames are matched by: the minified file's URL, or its path after `~`, with or without `.map`.",
+        "",
+        "~/assets/index-BdF3kq9x.js.map",
+    );
+    model.required(
+        "debugId",
+        "string",
+        "Debug ID the source map carries, empty when it has none.",
+        "",
+        "c941d872-b14e-4d8f-9a6a-5c3e2a1b0f00",
+    );
+    model.required("size", "integer", "File size in bytes.", 0, 48213);
+    model.required(
+        "checksum",
+        "string",
+        "SHA-256 of the file, in hex.",
+        "",
+        "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    );
+    model
+}
+
 fn error_usage() -> Model {
     let mut model = Model::named("ErrorUsage");
     model.required("total", "integer", "Number of events in the period.", 0, 12840);
@@ -216,5 +248,6 @@ pub fn register_errors_models(models: &mut Models) {
     models.insert("errorTag".into(), error_tag());
     models.insert("errorTagValue".into(), error_tag_value());
     models.insert("errorRelease".into(), error_release());
+    models.insert("errorArtifact".into(), error_artifact());
     models.insert("errorUsage".into(), error_usage());
 }

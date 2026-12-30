@@ -56,6 +56,28 @@ async fn main() -> utopia_video::Result<()> {
 }
 ```
 
+## Encrypt a package
+
+`Shaka` packages with [Shaka Packager](https://github.com/shaka-project/shaka-packager), which encrypts what ffmpeg encodes: ffmpeg writes each rung to a file, and the packager cuts those into segments. `Dash` is encrypted as `cenc` and `Dash::cmaf()` as `cbcs`, which Apple devices play. HLS on transport streams cannot be encrypted. The key reaches the packager in a file only the job can read, never on its command line. The package that comes back says which key ID it is encrypted with and what each DRM system is told, and a job whose package is not encrypted with the key it was given fails.
+
+```rust,no_run
+use std::path::Path;
+use utopia_video::{Dash, FFmpeg, FFprobe, Format, Key, Ladder, Protection, Representation, Scheme, Shaka};
+
+#[utopia_async::main]
+async fn main() -> utopia_video::Result<()> {
+    let media = FFprobe::new().open("/path/to/video.mp4").await?;
+    let ladder = Ladder::new(Format::x264().crf(22).audio_bitrate(128), Dash::new())
+        .rung(Representation::new(1280, 720, 2538)?);
+    let key = Key::new("0123456789abcdef0123456789abcdef", "00112233445566778899aabbccddeeff", None)?;
+    let protection = Protection::new(Scheme::Cenc, key)?;
+    let output = Path::new("/path/to/output");
+    let package = Shaka::new().pack(&FFmpeg::new(), &media, &ladder, &protection, output, &mut ()).await?;
+    assert!(package.encrypted("0123456789abcdef0123456789abcdef"));
+    Ok(())
+}
+```
+
 ## Follow a job
 
 The last argument is a `Listener`. It hears about progress and, when `SEGMENTS` is on, about each segment once it is finished, which it may upload and delete while the job goes on. An error it returns stops the job. Dropping the future kills ffmpeg.
@@ -122,6 +144,7 @@ Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite)
 ```bash
 cargo test -p utopia-video
 cargo test -p utopia-video --test ffmpeg -- --ignored # needs ffmpeg
+cargo test -p utopia-video --test shaka -- --ignored # needs ffmpeg and Shaka Packager
 cargo clippy -p utopia-video --all-targets -- -D warnings
 cargo fmt --all --check
 ```

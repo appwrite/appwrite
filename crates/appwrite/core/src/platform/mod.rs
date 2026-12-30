@@ -1111,7 +1111,7 @@ pub trait Hooks: Send + Sync + 'static {
 
     /// Runs for each slow answer of this process ([`crate::telemetry::slow`]), a failed one too,
     /// before it is sent: an edition starts a task for what takes time. Not called for a request
-    /// PHP served, one without a project, or in shadow mode.
+    /// declined for PHP, one without a project, or in shadow mode.
     fn slow_answer(&self, _answer: SlowAnswer) {}
 
     /// Runs for each request of this process once it is answered, or dropped by its client before
@@ -1351,6 +1351,8 @@ pub struct SlowAnswer {
     /// The request's plan ([`Hooks::plan`]).
     pub plan: Option<Map<String, Value>>,
     pub route: &'static str,
+    /// A synchronous function execution returned a result, including failure or timeout.
+    pub waits_outside: bool,
     pub status: u16,
     /// From the request's arrival to its answer.
     pub total: std::time::Duration,
@@ -1588,7 +1590,9 @@ impl Platform {
             }
             _ => None,
         };
+        let span = state.config.log_format == crate::config::LogFormat::Json || state.config.access_log.is_some();
         ServiceBuilder::new()
+            .layer(layers::RequestIdLayer::new(span))
             .layer(layers::ShadowLayer::new(state.clone()))
             .layer(layers::PreflightLayer::new(state.clone(), self.routes.clone()))
             .layer(layers::ShutdownLayer)
@@ -1596,6 +1600,7 @@ impl Platform {
                 state.http.clone(),
                 state.config.slow_request,
                 (!state.is_shadow()).then(|| state.hooks.clone()),
+                layers::AccessLog::new(&state),
             ))
             .layer(layers::ShedLayer::new(state.is_shadow()))
             .layer(layers::FallbackLayer::new(fallback))

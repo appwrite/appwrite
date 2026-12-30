@@ -4,7 +4,7 @@
 //! deployment, its executions and an execution, its variables and a variable. Every route keeps
 //! the PHP contract: path, parameters and validators (in declaration order), groups, scopes,
 //! labels, status codes, errors and response models, through the client's response format.
-//! Executions are read from the executions store ([`appwrite_core::executions`]), as PHP reads
+//! Executions are read from the executions store ([`appwrite_compute::executions`]), as PHP reads
 //! them.
 //!
 //! Immediate JSON executions run on the executor or queue work when async is true.
@@ -192,7 +192,7 @@ mod tests {
             if matches!(route.name(), "createVariable" | "updateVariable") {
                 let spec = route.spec().expect("variable SDK contract");
                 let create = route.method() == Method::POST;
-                assert_eq!(route.is_rust(), !create);
+                assert!(route.is_rust(), "{}", route.path());
                 assert_eq!(spec["responses"][0]["code"], if create { 201 } else { 200 });
                 assert_eq!(spec["responses"][0]["model"], "variable");
                 assert_eq!(spec["params"][1]["validator"], if create { "CustomId" } else { "UID" });

@@ -240,7 +240,13 @@ impl Registrar for Mock {
         let expiry = self.get_domain(domain).await?.expires_at;
         Ok(Renewal { order_id: Some(id("order_", domain)), expires_at: expiry.map(|t| extend(t, years)).transpose()? })
     }
-    async fn transfer(&self, domain: &str, _auth_code: &str, _price: Option<f64>) -> Result<String> {
+    async fn transfer(
+        &self,
+        domain: &str,
+        _auth_code: &str,
+        _price: Option<f64>,
+        _contact: Option<&Contact>,
+    ) -> Result<String> {
         let mut state = self.state();
         if state.purchased.contains_key(domain) {
             return Err(Kind::DomainTaken.error(485, format!("Domain {domain} is already in this account")));

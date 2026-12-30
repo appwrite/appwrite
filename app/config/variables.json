@@ -935,6 +935,15 @@
                 "required": false,
                 "question": "",
                 "filter": ""
+            },
+            {
+                "name": "_APP_ERRORS_QUEUE_NAME",
+                "description": "Queue the Errors API publishes accepted events to and the errors worker reads. Set the same value on both. Defaults to v1-errors.",
+                "introduction": "2.0.0",
+                "default": "v1-errors",
+                "required": false,
+                "question": "",
+                "filter": ""
             }
         ]
     },
@@ -1406,6 +1415,14 @@
                 "question": ""
             },
             {
+                "name": "_APP_CONNECTIONS_STORAGE_ERRORS",
+                "description": "DSN of the storage device for the source maps uploaded to Errors releases, such as s3://key:secret@host/bucket?region=us-east-1. Empty keeps them on the same device as every other file.",
+                "introduction": "2.9.0",
+                "default": "",
+                "required": false,
+                "question": ""
+            },
+            {
                 "name": "_APP_CONNECTIONS_STORAGE_CACHE",
                 "description": "DSN of the storage device for cached API responses, such as s3://key:secret@host/bucket?region=us-east-1. Empty keeps them on the local filesystem.",
                 "introduction": "2.8.0",
@@ -1493,6 +1510,15 @@
             {
                 "name": "_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES",
                 "description": "Replaces the lifecycle schedule of individual runtime versions, as a JSON object keyed by runtime version with \"deprecatedAt\", \"frozenAt\", \"migratedAt\" and \"removedAt\" dates (YYYY-MM-DD, in order) and a \"replacement\" version, for example to freeze a version early. Applies when _APP_COMPUTE_RUNTIME_STAGES is 'enabled' or 'announce'. Empty by default.",
+                "introduction": "2.9.0",
+                "default": "",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
+                "name": "_APP_COMPUTE_RUNTIMES_FILE",
+                "description": "Path to a JSON file of the enabled runtime versions. When set, it replaces _APP_FUNCTIONS_RUNTIMES and _APP_SITES_RUNTIMES, which are then ignored. It maps \"functions\" and \"sites\" to each runtime's versions, for example {\"functions\": {\"node\": [\"22\", \"24\"]}, \"sites\": {\"static\": [\"1\"]}}. Appwrite refuses to start when the file can't be read or lists nothing for either type. Empty by default.",
                 "introduction": "2.9.0",
                 "default": "",
                 "required": false,

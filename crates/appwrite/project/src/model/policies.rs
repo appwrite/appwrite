@@ -1,5 +1,5 @@
 //! The project's policies, each with its own fields.
-use crate::passkeys;
+use appwrite_core::auth::passkeys;
 use appwrite_core::database::Project;
 use appwrite_core::platform::ProjectPolicy;
 use serde::Serialize;

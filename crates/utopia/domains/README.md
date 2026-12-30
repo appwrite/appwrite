@@ -89,6 +89,7 @@ let opensrs = OpenSrs::new("key", "username", "password");
 | | Name.com | OpenSRS |
 |---|---|---|
 | Ask for WHOIS privacy on purchases and transfers | Yes | Yes |
+| Refuse a .eu registrant outside the eligible countries, with `validate_registrant` and on transfer | Yes | No, accepts everyone |
 | Change WHOIS privacy later | Yes | No, returns an error |
 | Cancel pending orders | No, returns `false` | Yes, all pending and declined orders in the account |
 | Turn DNSSEC off with `remove_dnssec` | Yes | Yes |

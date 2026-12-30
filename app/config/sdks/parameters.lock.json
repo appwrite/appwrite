@@ -562,7 +562,8 @@
             "extra",
             "resourceType",
             "resourceId",
-            "executionId"
+            "executionId",
+            "debugMeta"
         ],
         "functions.createExecution": [
             "functionId",
@@ -2230,6 +2231,11 @@
             "texts",
             "model"
         ],
+        "errors.createArtifact": [
+            "releaseId",
+            "name",
+            "file"
+        ],
         "errors.createEvent": [
             "eventId",
             "message",
@@ -2251,7 +2257,8 @@
             "extra",
             "resourceType",
             "resourceId",
-            "executionId"
+            "executionId",
+            "debugMeta"
         ],
         "errors.createRelease": [
             "releaseId",
@@ -2264,11 +2271,19 @@
             "status",
             "notes"
         ],
+        "errors.deleteArtifact": [
+            "releaseId",
+            "artifactId"
+        ],
         "errors.deleteIssue": [
             "issueId"
         ],
         "errors.deleteRelease": [
             "releaseId"
+        ],
+        "errors.getArtifact": [
+            "releaseId",
+            "artifactId"
         ],
         "errors.getIssue": [
             "issueId"
@@ -2288,6 +2303,11 @@
             "issueId",
             "period",
             "interval"
+        ],
+        "errors.listArtifacts": [
+            "releaseId",
+            "queries",
+            "total"
         ],
         "errors.listIssueEvents": [
             "issueId",
@@ -6953,6 +6973,11 @@
             "texts",
             "model"
         ],
+        "errors.createArtifact": [
+            "releaseId",
+            "name",
+            "file"
+        ],
         "errors.createEvent": [
             "eventId",
             "message",
@@ -6974,7 +6999,8 @@
             "extra",
             "resourceType",
             "resourceId",
-            "executionId"
+            "executionId",
+            "debugMeta"
         ],
         "errors.createRelease": [
             "releaseId",
@@ -6987,11 +7013,19 @@
             "status",
             "notes"
         ],
+        "errors.deleteArtifact": [
+            "releaseId",
+            "artifactId"
+        ],
         "errors.deleteIssue": [
             "issueId"
         ],
         "errors.deleteRelease": [
             "releaseId"
+        ],
+        "errors.getArtifact": [
+            "releaseId",
+            "artifactId"
         ],
         "errors.getIssue": [
             "issueId"
@@ -7011,6 +7045,11 @@
             "issueId",
             "period",
             "interval"
+        ],
+        "errors.listArtifacts": [
+            "releaseId",
+            "queries",
+            "total"
         ],
         "errors.listIssueEvents": [
             "issueId",

@@ -11,12 +11,13 @@ Deployable applications that live in this repository but are not part of the PHP
 | [task-schedule-executions](task-schedule-executions) | The `v1-functions` one-shot delayed execution scheduler, Rust | `appwrite/appwrite:<version>-task-schedule-executions` |
 | [task-schedule-functions](task-schedule-functions) | The `v1-functions` cron & interval function scheduler, Rust | `appwrite/appwrite:<version>-task-schedule-functions` |
 | [task-stats-resources](task-stats-resources) | The `v1-stats-resources` scheduler & realtime concurrency sampler, Rust | `appwrite/appwrite:<version>-task-stats-resources` |
+| [worker-errors](worker-errors) | The `v1-errors` queue worker (groups error events into issues, writes them to ClickHouse), Rust | `appwrite/appwrite:<version>-worker-errors` |
 | [worker-executions](worker-executions) | The `v1-executions` queue worker for NATS installations, Rust | `appwrite/appwrite:<version>-worker-executions` |
 | [worker-functions](worker-functions) | The `v1-functions` queue worker (NATS + Redis), Rust | `appwrite/appwrite:<version>-worker-functions` |
 | [worker-mails](worker-mails) | The `v1-mails` queue worker (template rendering + SMTP), Rust | `appwrite/appwrite:<version>-worker-mails` |
 | [worker-maintenance](worker-maintenance) | The `v1-maintenance` queue worker (hands inactive projects' maintenance to the deletes queue), Rust | `appwrite/appwrite:<version>-worker-maintenance` |
 | [worker-screenshots](worker-screenshots) | The `v1-screenshots` queue worker (browser preview capture + storage), Rust | `appwrite/appwrite:<version>-worker-screenshots` |
-| [worker-videos](worker-videos) | The `v1-videos` queue worker (timelines, captions, HLS/DASH/CMAF renditions on ffmpeg), Rust | `appwrite/appwrite:<version>-worker-videos` |
+| [worker-videos](worker-videos) | The `v1-videos` queue worker (timelines, captions, HLS/DASH/CMAF renditions on ffmpeg, encrypted ones on Shaka Packager), Rust | `appwrite/appwrite:<version>-worker-videos` |
 | [worker-webhooks](worker-webhooks) | The `v1-webhooks` queue worker (signed HTTP delivery + SSRF + alerts), Rust | `appwrite/appwrite:<version>-worker-webhooks` |
 
 ## Apps, packages, and app

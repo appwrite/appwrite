@@ -56,6 +56,7 @@ runs:
         image="${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
         stats_resources_image="${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}"
         maintenance_image="${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}"
+        errors_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-errors-${GITHUB_SHA}"
         exec_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
         functions_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-functions-${GITHUB_SHA}"
         mails_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}"
@@ -84,7 +85,9 @@ runs:
           p9=$!
           pull "$worker_maintenance_image" &
           p10=$!
-          wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4" && wait "$p5" && wait "$p6" && wait "$p7" && wait "$p8" && wait "$p9" && wait "$p10"
+          pull "$errors_image" &
+          p11=$!
+          wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4" && wait "$p5" && wait "$p6" && wait "$p7" && wait "$p8" && wait "$p9" && wait "$p10" && wait "$p11"
         ) &
         pull=$!
 
@@ -115,6 +118,7 @@ runs:
         wait "$pull"
         docker tag "$image" "$IMAGE"
         docker tag "$stats_resources_image" appwrite-task-stats-resources-dev
+        docker tag "$errors_image" appwrite-worker-errors-dev
         docker tag "$exec_image" appwrite-worker-executions-dev
         docker tag "$functions_image" appwrite-worker-functions-dev
         docker tag "$mails_image" appwrite-worker-mails-dev
