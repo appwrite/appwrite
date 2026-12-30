@@ -156,7 +156,7 @@ type Provider = {
   $createdAt: string
   $updatedAt: string
   teamId: string
-  type: 'oidc'
+  type: 'oidc' | 'saml'
   name: string
   roles: string[]
   enabled: boolean
@@ -166,11 +166,17 @@ type Provider = {
   oidcAuthorizationURL: string
   oidcTokenURL: string
   oidcUserInfoURL: string
+  samlMetadataURL: string
+  samlEntityId: string
+  samlSSOURL: string
+  samlCertificate: string
+  samlSPEntityId: string
+  samlACSURL: string
 }
 
 /**
- * A provider's settings as the API answers them: the routes are OIDC ones and
- * take short names, the model serves every kind of provider and prefixes them.
+ * A provider's settings as the API answers them: the OIDC and SAML routes take
+ * short names, the model serves every kind of provider and prefixes them.
  * The secret is never answered.
  */
 function answered(body: Record<string, unknown>): Record<string, unknown> {
@@ -180,6 +186,10 @@ function answered(body: Record<string, unknown>): Record<string, unknown> {
     authorizationURL: 'oidcAuthorizationURL',
     tokenURL: 'oidcTokenURL',
     userInfoURL: 'oidcUserInfoURL',
+    metadataURL: 'samlMetadataURL',
+    entityId: 'samlEntityId',
+    ssoURL: 'samlSSOURL',
+    certificate: 'samlCertificate',
   }
   const answer: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(body)) {
@@ -205,6 +215,30 @@ function provider(name: string, roles: string[], enabled = true): Provider {
     oidcAuthorizationURL: '',
     oidcTokenURL: '',
     oidcUserInfoURL: '',
+    samlMetadataURL: '',
+    samlEntityId: '',
+    samlSSOURL: '',
+    samlCertificate: '',
+    samlSPEntityId: '',
+    samlACSURL: '',
+  }
+}
+
+const UNREADABLE_METADATA = 'https://idp.example.com/not-metadata'
+const METADATA_ERROR = 'The metadata URL did not return SAML metadata.'
+const SAML_BASE = 'https://cloud.example.com/v1/account/sessions/sso/saml'
+
+function samlProvider(name: string, roles: string[], enabled = true): Provider {
+  const base = provider(name, roles, enabled)
+  return {
+    ...base,
+    type: 'saml',
+    oidcClientId: '',
+    oidcClientSecretSet: false,
+    oidcWellKnownURL: '',
+    samlMetadataURL: 'https://idp.example.com/saml/metadata',
+    samlSPEntityId: `${SAML_BASE}/metadata/${base.$id}`,
+    samlACSURL: `${SAML_BASE}/callback`,
   }
 }
 
@@ -556,7 +590,7 @@ async function mockAppwriteApi(
       apiPath.startsWith(`/teams/${ORGANIZATION.$id}/sso/`) &&
       ((method === 'POST' && apiPath.endsWith('/sso/domains')) ||
         (method === 'PATCH' && apiPath.endsWith('/status')) ||
-        (method === 'POST' && apiPath.endsWith('/providers/oidc')) ||
+        (method === 'POST' && /\/providers\/(oidc|saml)$/.test(apiPath)) ||
         method === 'PUT' ||
         (method === 'PATCH' &&
           apiPath.endsWith('/sso/required') &&
@@ -642,20 +676,44 @@ async function mockAppwriteApi(
         providers: mock.providers,
       })
     }
-    if (apiPath === `${sso}/providers/oidc` && method === 'POST') {
+    if (
+      (apiPath === `${sso}/providers/oidc` ||
+        apiPath === `${sso}/providers/saml`) &&
+      method === 'POST'
+    ) {
       const body = request.postDataJSON()
+      if (body.metadataURL === UNREADABLE_METADATA) {
+        return json(400, {
+          message: METADATA_ERROR,
+          code: 400,
+          type: 'general_argument_invalid',
+          version: '1.0',
+        })
+      }
       mock.sent.providerCreates.push(body)
-      const created = { ...provider(body.name, body.roles), ...answered(body) }
+      const build = apiPath.endsWith('/saml') ? samlProvider : provider
+      const created = { ...build(body.name, body.roles), ...answered(body) }
       mock.providers.push(created)
       return json(201, created)
     }
-    const oidc = apiPath.match(
-      /^\/teams\/[^/]+\/sso\/providers\/oidc\/([^/]+)$/,
+    const saved = apiPath.match(
+      /^\/teams\/[^/]+\/sso\/providers\/(oidc|saml)\/([^/]+)$/,
     )
-    if (oidc && method === 'PUT') {
+    if (saved && method === 'PUT') {
       const body = request.postDataJSON()
-      mock.sent.providerUpdates.push({ providerId: oidc[1], body })
-      const index = mock.providers.findIndex((item) => item.$id === oidc[1])
+      const [, type, providerId] = saved
+      const index = mock.providers.findIndex(
+        (item) => item.$id === providerId && item.type === type,
+      )
+      if (index === -1) {
+        return json(404, {
+          message: 'Identity provider not found.',
+          code: 404,
+          type: 'general_not_found',
+          version: '1.0',
+        })
+      }
+      mock.sent.providerUpdates.push({ providerId, body })
       mock.providers[index] = { ...mock.providers[index], ...answered(body) }
       return json(200, mock.providers[index])
     }
@@ -1132,49 +1190,173 @@ test.describe('organization single sign-on', () => {
     await expect(page.getByText('No identity providers yet')).toBeVisible()
   })
 
-  test('offers SAML as coming soon and takes interest in it', async ({
-    page,
-  }) => {
-    await mockAppwriteApi(page)
+  test('lists each provider in the card of its type', async ({ page }) => {
+    await mockAppwriteApi(page, {
+      providers: [
+        provider('Okta', ['developer']),
+        samlProvider('Entra', ['developer']),
+      ],
+    })
     await openSso(page)
 
-    const savedPrefs = () =>
-      page.waitForRequest(
-        (request) =>
-          request.method() === 'PATCH' &&
-          new URL(request.url()).pathname === '/v1/account/prefs',
-      )
+    const card = (add: string) =>
+      page.locator('div.rounded-xl', {
+        has: page.getByRole('button', { name: add, exact: true }),
+      })
+    const oidc = card('Add identity provider')
+    const saml = card('Add SAML identity provider')
+    await expect(oidc.getByRole('row', { name: /Okta/ })).toBeVisible()
+    await expect(oidc.getByRole('row', { name: /Entra/ })).toHaveCount(0)
+    await expect(saml.getByRole('row', { name: /Entra/ })).toBeVisible()
+    await expect(saml.getByRole('row', { name: /Okta/ })).toHaveCount(0)
+  })
 
-    // SAML sits next to the OIDC providers, with nothing to set up yet
-    const saml = page.locator('div.rounded-xl', {
-      has: page.getByText('SAML is coming soon'),
+  test('connects a SAML provider by metadata URL, then shows what to register', async ({
+    page,
+  }) => {
+    const mock = await mockAppwriteApi(page)
+    await openSso(page)
+    await expect(page.getByText('No SAML identity providers yet')).toBeVisible()
+
+    await page
+      .getByRole('button', { name: 'Add SAML identity provider' })
+      .click()
+    const add = page.getByRole('dialog', { name: 'Add SAML identity provider' })
+    await expect(add.getByLabel('ACS URL')).toHaveValue(
+      /\/account\/sessions\/sso\/saml\/callback$/,
+    )
+    await add.getByLabel('Name').fill('Entra')
+    await add.getByLabel('Metadata URL').fill(UNREADABLE_METADATA)
+    await add.getByRole('button', { name: 'Add', exact: true }).click()
+    // The server's own words, with the form kept as it was
+    await expect(page.getByText(METADATA_ERROR)).toBeVisible()
+    await expect(add.getByLabel('Name')).toHaveValue('Entra')
+
+    await add
+      .getByLabel('Metadata URL')
+      .fill('https://idp.example.com/saml/metadata')
+    await add.getByRole('button', { name: 'Add', exact: true }).click()
+
+    const finish = page.getByRole('dialog', {
+      name: 'Finish at your identity provider',
     })
-    await expect(
-      saml.getByRole('heading', { name: 'Identity providers' }),
-    ).toContainText('SAML')
-    await expect(saml.getByText('Coming soon', { exact: true })).toBeVisible()
-    await expect(saml.getByRole('button', { name: /add/i })).toHaveCount(0)
+    await expect(finish.getByLabel('Appwrite entity ID')).toHaveValue(
+      `${SAML_BASE}/metadata/provider-entra`,
+    )
+    await expect(finish.getByLabel('ACS URL')).toHaveValue(
+      `${SAML_BASE}/callback`,
+    )
+    await expect(finish.getByRole('button', { name: 'Copy' })).toHaveCount(2)
+    await finish.getByRole('button', { name: 'Done' }).click()
 
-    const notify = saml.getByRole('button', { name: 'Notify me' })
-    await expect(notify).toHaveAttribute('aria-pressed', 'false')
-    const added = savedPrefs()
-    await notify.click()
-    expect((await added).postDataJSON().prefs.featureNotifications).toBe(
-      'sso-saml',
+    await expect(finish).toBeHidden()
+    expect(mock.sent.providerCreates).toEqual([
+      {
+        name: 'Entra',
+        roles: ['developer'],
+        metadataURL: 'https://idp.example.com/saml/metadata',
+        entityId: '',
+        ssoURL: '',
+        certificate: '',
+        enabled: true,
+      },
+    ])
+    await expect(page.getByRole('row', { name: /Entra/ })).toBeVisible()
+  })
+
+  test('needs a metadata URL or all three SAML fields', async ({ page }) => {
+    const mock = await mockAppwriteApi(page)
+    await openSso(page)
+
+    await page
+      .getByRole('button', { name: 'Add SAML identity provider' })
+      .click()
+    const add = page.getByRole('dialog', { name: 'Add SAML identity provider' })
+    await add.getByLabel('Name').fill('Keycloak')
+    await add.getByRole('button', { name: 'Set the fields manually' }).click()
+    await add
+      .getByLabel('Identity provider entity ID')
+      .fill('https://kc.example.com/realms/acme')
+    await add
+      .getByLabel('Single sign-on URL')
+      .fill('http://kc.example.com/saml')
+    const submit = add.getByRole('button', { name: 'Add', exact: true })
+    await submit.click()
+    await expect(add.getByLabel('Metadata URL')).toHaveAccessibleDescription(
+      'Enter the metadata URL, or set all three fields manually.',
     )
     await expect(
-      page.getByText("You'll be notified when SAML is available."),
-    ).toBeVisible()
+      add.getByLabel('Single sign-on URL'),
+    ).toHaveAccessibleDescription('Use an https:// URL.')
+    expect(mock.sent.providerCreates).toHaveLength(0)
 
-    // The same button reads the state back, and a second click takes it away
-    const registered = saml.getByRole('button', {
-      name: 'You will be notified',
+    await add
+      .getByLabel('Single sign-on URL')
+      .fill('https://kc.example.com/saml')
+    await add.getByLabel('Signing certificate').fill('MIICert')
+    await submit.click()
+    await expect
+      .poll(() => mock.sent.providerCreates)
+      .toEqual([
+        {
+          name: 'Keycloak',
+          roles: ['developer'],
+          metadataURL: '',
+          entityId: 'https://kc.example.com/realms/acme',
+          ssoURL: 'https://kc.example.com/saml',
+          certificate: 'MIICert',
+          enabled: true,
+        },
+      ])
+  })
+
+  test('updates, disables and deletes a SAML provider', async ({ page }) => {
+    const mock = await mockAppwriteApi(page, {
+      providers: [samlProvider('Entra', ['developer'])],
     })
-    await expect(registered).toHaveAttribute('aria-pressed', 'true')
-    const removed = savedPrefs()
-    await registered.click()
-    expect((await removed).postDataJSON().prefs.featureNotifications).toBe('')
-    await expect(saml.getByRole('button', { name: 'Notify me' })).toBeVisible()
+    await openSso(page)
+
+    await page.getByRole('button', { name: 'Actions for Entra' }).click()
+    await page.getByRole('menuitem', { name: 'Update' }).click()
+    const update = page.getByRole('dialog', {
+      name: 'Update SAML identity provider',
+    })
+    await expect(update.getByLabel('Appwrite entity ID')).toHaveValue(
+      `${SAML_BASE}/metadata/provider-entra`,
+    )
+    await update.getByLabel('Name').fill('Entra (staff)')
+    await update.getByRole('button', { name: 'Update', exact: true }).click()
+    await expect(update).toBeHidden()
+
+    // The switch sends every setting back, as the API replaces them all
+    await page.getByRole('switch', { name: 'Enable Entra (staff)' }).click()
+    await expect
+      .poll(() => mock.sent.providerUpdates.at(-1))
+      .toEqual({
+        providerId: 'provider-entra',
+        body: {
+          name: 'Entra (staff)',
+          roles: ['developer'],
+          metadataURL: 'https://idp.example.com/saml/metadata',
+          entityId: '',
+          ssoURL: '',
+          certificate: '',
+          enabled: false,
+        },
+      })
+
+    await page
+      .getByRole('button', { name: 'Actions for Entra (staff)' })
+      .click()
+    await page.getByRole('menuitem', { name: 'Delete' }).click()
+    await page
+      .getByRole('dialog', { name: 'Delete identity provider' })
+      .getByRole('button', { name: 'Delete', exact: true })
+      .click()
+    await expect
+      .poll(() => mock.sent.providerDeletes)
+      .toEqual(['provider-entra'])
+    await expect(page.getByText('No SAML identity providers yet')).toBeVisible()
   })
 
   test('signs in through the only provider of a work email', async ({
@@ -1554,6 +1736,9 @@ test.describe('organization single sign-on settings', () => {
     await expect(
       page.getByText('Failed to load identity providers'),
     ).toBeVisible()
+    await expect(
+      page.getByText('Failed to load SAML identity providers'),
+    ).toBeVisible()
     // Not mistaken for an organization with nothing set up
     await expect(page.getByText('No domains yet')).toHaveCount(0)
     await expect(page.getByText('No identity providers yet')).toHaveCount(0)
@@ -1564,8 +1749,9 @@ test.describe('organization single sign-on settings', () => {
     mock.listsFail = false
     const retry = page.getByRole('button', { name: 'Try again' })
     await retry.first().click()
-    await expect(retry).toHaveCount(1)
-    await retry.click()
+    // Both provider cards read one list, so one retry loads both
+    await expect(retry).toHaveCount(2)
+    await retry.first().click()
     await expect(retry).toHaveCount(0)
     await expect(page.getByRole('row', { name: /acme\.com/ })).toBeVisible()
     await expect(page.getByRole('row', { name: /Okta/ })).toBeVisible()

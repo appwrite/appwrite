@@ -564,7 +564,7 @@ Use the status-style badge variants so all badges share the same design (tinted 
 - `projects` - Project management, API keys, platforms, webhooks → `services/projects.ts`
 - `domains` - Domain management, DNS records, presets → `services/domains.ts`
 - `console` - Campaigns, coupons, plans, regions, resources → `services/console.ts`
-- `teams`, `vcs`, `backups`, `assistant` (legacy chat), `avatars` → See service files
+- `teams`, `vcs`, `backups`, `assistant` (legacy chat), `avatars` → See service files. An organization's SAML identity providers are **not** in the SDK yet: `createSamlSsoProvider` and `updateSamlSsoProvider` are hand-written in `@/lib/appwrite/team-sso/saml.ts`. Delete them for the generated `teams` methods once a Console SDK release carries them.
 - `agent` - Agent conversations, messages, MCPs, memories, models, automations → **not** from the SDK. The agent API has not merged into cloud `main`, so `sdk.forConsole.agent` is the hand-written client in `@/lib/appwrite/agent`. Keep it in step with `src/Appwrite/Cloud/Platform/Modules/Agent`, and delete it for the generated service once the API ships.
 
 **Project SDK** (`sdk.forProject(projectId)`):

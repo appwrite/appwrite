@@ -209,7 +209,8 @@ export const ANALYTICS_ACTIONS = {
   'compliance-manage-sso': 'Compliance Manage SSO Clicked',
   'compliance-download-dpa': 'Compliance Download DPA Clicked',
   'member-limit-upgrade': 'Member Limit Upgrade Clicked',
-  'member-limit-reached-link-upgrade': 'Member Limit Reached Link Upgrade Clicked',
+  'member-limit-reached-link-upgrade':
+    'Member Limit Reached Link Upgrade Clicked',
   'member-limit-approaching-link-upgrade':
     'Member Limit Approaching Link Upgrade Clicked',
   'project-limit-upgrade': 'Project Limit Upgrade Clicked',
@@ -240,7 +241,8 @@ export const ANALYTICS_ACTIONS = {
   'databases-empty-upgrade': 'Databases Empty State Upgrade Clicked',
   'database-sidebar-upgrade': 'Database Sidebar Upgrade Clicked',
   'create-database-backups-upgrade': 'Create Database Backups Upgrade Clicked',
-  'database-backup-policies-upgrade': 'Database Backup Policies Upgrade Clicked',
+  'database-backup-policies-upgrade':
+    'Database Backup Policies Upgrade Clicked',
   'database-wizard-type-upgrade': 'Database Wizard Type Upgrade Clicked',
   'database-wizard-spec-upgrade': 'Database Wizard Spec Upgrade Clicked',
   'database-wizard-spec-note-upgrade':
@@ -256,14 +258,16 @@ export const ANALYTICS_ACTIONS = {
   'site-build-spec-upgrade': 'Site Build Spec Upgrade Clicked',
   'site-runtime-spec-upgrade': 'Site Runtime Spec Upgrade Clicked',
   'function-build-spec-upgrade': 'Function Build Spec Upgrade Clicked',
-  'function-deployment-spec-upgrade': 'Function Deployment Spec Upgrade Clicked',
+  'function-deployment-spec-upgrade':
+    'Function Deployment Spec Upgrade Clicked',
   'function-create-manual-spec-upgrade':
     'Function Create Manual Spec Upgrade Clicked',
   'function-create-repository-spec-upgrade':
     'Function Create Repository Spec Upgrade Clicked',
   'function-create-template-spec-upgrade':
     'Function Create Template Spec Upgrade Clicked',
-  'function-create-url-spec-upgrade': 'Function Create URL Spec Upgrade Clicked',
+  'function-create-url-spec-upgrade':
+    'Function Create URL Spec Upgrade Clicked',
   'function-cron-upgrade': 'Function Cron Upgrade Clicked',
   'function-cron-locked-upgrade': 'Function Cron Locked Upgrade Clicked',
   'function-email-upgrade': 'Function Email Upgrade Clicked',
@@ -514,6 +518,7 @@ export const ANALYTICS_ACTIONS = {
   'create-org-api-key': 'Create Org API Key Clicked',
   'create-email-domain': 'Create Email Domain Clicked',
   'create-sso-provider': 'Create SSO Provider Clicked',
+  'create-sso-saml-provider': 'Create SSO SAML Provider Clicked',
   'require-sso': 'Require SSO Clicked',
   'notify-sso-saml': 'Notify SSO SAML Clicked',
   'notify-ai-router': 'Notify AI Router Clicked',

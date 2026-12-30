@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react'
 import { Copy, KeyRound, Link2, Pencil, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { CodeSnippetCopyButton } from '@/components/global/shared/CodeSnippetCopyButton'
 import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
@@ -34,11 +33,16 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { analyticsAttrs } from '@/lib/analytics-actions'
-import { ssoRedirectURL, type SSOProvider } from '@/lib/appwrite/team-sso'
+import {
+  ssoRedirectURL,
+  type SSOProvider,
+  type SSOProviderType,
+} from '@/lib/appwrite/team-sso'
 import { useT } from '@/lib/i18n/translate'
 import {
   teamsFor,
   useDeleteSSOProvider,
+  useSaveSamlSSOProvider,
   useSaveSSOProvider,
   useSSODomains,
   useSSOProviders,
@@ -48,7 +52,15 @@ import { teamRoleError, type SSOTarget } from '@/lib/sso-target'
 import { buildConsoleUrl, copyToClipboard } from '@/lib/utils/context-menu'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { closeDialogBeforeOverlayUnmount } from '@/lib/utils/overlay-lock'
-import { EmailDomainRoles, emailDomainRoleLabel } from './EmailDomainRoles'
+import { emailDomainRoleLabel } from './EmailDomainRoles'
+import {
+  httpsURLError,
+  OrganizationRolesField,
+  ProviderEnabledField,
+  ProviderNameField,
+  ReadOnlyURLField,
+} from './ProviderFields'
+import { SAMLProviderForm } from './SAMLProviderForm'
 import { TeamRolesInput } from './TeamRolesInput'
 import {
   focusOnOpen,
@@ -67,19 +79,29 @@ const HEAD =
 /**
  * The identity providers of an organization, or of a team of a project: each
  * signs people in with its own roles. An organization's give Console roles, a
- * team's give role names of the team, typed like a membership's.
+ * team's give role names of the team, typed like a membership's. One card lists
+ * one `type`; the API takes SAML for organizations only.
  */
-export function SSOProvidersCard({ target }: { target: SSOTarget }) {
+export function SSOProvidersCard({
+  target,
+  type = 'oidc',
+}: {
+  target: SSOTarget
+  type?: SSOProviderType
+}) {
   const t = useT()
   const forTeam = target.scope === 'project'
+  const saml = type === 'saml'
   const {
-    providers,
+    providers: allProviders,
     isError: loadFailed,
     isFetching,
     refetch,
   } = useSSOProviders(target)
   const { domains, isSuccess: domainsLoaded } = useSSODomains(target)
-  const save = useSaveSSOProvider(target)
+  const providers = allProviders.filter((provider) => provider.type === type)
+  const saveOidc = useSaveSSOProvider(target)
+  const saveSaml = useSaveSamlSSOProvider(target)
   const remove = useDeleteSSOProvider(target)
   // Adding, updating and turning providers on or off need the Single sign-on
   // add-on; deleting works without it.
@@ -94,7 +116,7 @@ export function SSOProvidersCard({ target }: { target: SSOTarget }) {
   const isLastEnabledWhileRequired = (provider: SSOProvider) =>
     required &&
     provider.enabled &&
-    providers.filter((item) => item.enabled).length === 1
+    allProviders.filter((item) => item.enabled).length === 1
 
   const [editing, setEditing] = useState<SSOProvider | 'new' | null>(null)
   const [deleting, setDeleting] = useState<SSOProvider | null>(null)
@@ -141,12 +163,50 @@ export function SSOProvidersCard({ target }: { target: SSOTarget }) {
       togglingNow.current.delete(provider.$id)
       setToggling(new Set(togglingNow.current))
     }
-    save.mutate(
+    const callbacks = {
+      onSuccess: () =>
+        toast.success(
+          enabled
+            ? t('Identity provider enabled')
+            : isLastEnabledWhileRequired(provider)
+              ? t(
+                  'Identity provider disabled. Require SSO is paused until you enable an identity provider.',
+                )
+              : t('Identity provider disabled'),
+        ),
+      onError: (failure: Error) => {
+        if (onAddonError(failure)) return
+        toast.error(
+          getErrorMessage(failure) || t('Failed to update identity provider'),
+        )
+      },
+      onSettled: settle,
+    }
+    const { $id: providerId, name, roles } = provider
+    if (provider.type === 'saml') {
+      saveSaml.mutate(
+        {
+          providerId,
+          params: {
+            name,
+            roles,
+            metadataURL: provider.samlMetadataURL,
+            entityId: provider.samlEntityId,
+            ssoURL: provider.samlSSOURL,
+            certificate: provider.samlCertificate,
+            enabled,
+          },
+        },
+        callbacks,
+      )
+      return
+    }
+    saveOidc.mutate(
       {
-        providerId: provider.$id,
+        providerId,
         params: {
-          name: provider.name,
-          roles: provider.roles,
+          name,
+          roles,
           clientId: provider.oidcClientId,
           wellKnownURL: provider.oidcWellKnownURL,
           authorizationURL: provider.oidcAuthorizationURL,
@@ -155,25 +215,7 @@ export function SSOProvidersCard({ target }: { target: SSOTarget }) {
           enabled,
         },
       },
-      {
-        onSuccess: () =>
-          toast.success(
-            enabled
-              ? t('Identity provider enabled')
-              : isLastEnabledWhileRequired(provider)
-                ? t(
-                    'Identity provider disabled. Require SSO is paused until you enable an identity provider.',
-                  )
-                : t('Identity provider disabled'),
-          ),
-        onError: (failure: Error) => {
-          if (onAddonError(failure)) return
-          toast.error(
-            getErrorMessage(failure) || t('Failed to update identity provider'),
-          )
-        },
-        onSettled: settle,
-      },
+      callbacks,
     )
   }
 
@@ -207,16 +249,20 @@ export function SSOProvidersCard({ target }: { target: SSOTarget }) {
         <div className="px-6 py-4">
           <h3 className="flex items-center gap-2 text-[15px] font-semibold text-foreground">
             {t('Identity providers')}
-            <Badge variant="outline">OIDC</Badge>
+            <Badge variant="outline">{saml ? 'SAML' : 'OIDC'}</Badge>
           </h3>
           <p className="mt-2 text-[13px] text-muted-foreground">
             {forTeam
               ? t(
                   "Users on the team's verified domains sign in to your app through an identity provider, like Okta, Microsoft Entra ID, Google Workspace or Keycloak, and join the team with its roles.",
                 )
-              : t(
-                  'People on your verified domains sign in through your identity provider, like Okta, Microsoft Entra ID, Google Workspace or Keycloak, and join with its roles.',
-                )}
+              : saml
+                ? t(
+                    'Identity providers that sign people in with SAML 2.0, such as Okta or Microsoft Entra ID.',
+                  )
+                : t(
+                    'People on your verified domains sign in through your identity provider, like Okta, Microsoft Entra ID, Google Workspace or Keycloak, and join with its roles.',
+                  )}
           </p>
         </div>
         <div className="border-t border-border" />
@@ -233,7 +279,11 @@ export function SSOProvidersCard({ target }: { target: SSOTarget }) {
         ) : null}
         {loadFailed ? (
           <SSOListLoadError
-            title={t('Failed to load identity providers')}
+            title={
+              saml
+                ? t('Failed to load SAML identity providers')
+                : t('Failed to load identity providers')
+            }
             onRetry={() => void refetch()}
             retrying={isFetching}
           />
@@ -241,7 +291,11 @@ export function SSOProvidersCard({ target }: { target: SSOTarget }) {
           <div className="px-6 py-4">
             <EmptyState
               icon={KeyRound}
-              title={t('No identity providers yet')}
+              title={
+                saml
+                  ? t('No SAML identity providers yet')
+                  : t('No identity providers yet')
+              }
               description={
                 forTeam
                   ? t(
@@ -367,9 +421,13 @@ export function SSOProvidersCard({ target }: { target: SSOTarget }) {
               className="h-9 text-[13px]"
               disabled={gate.locked}
               onClick={() => openForm('new')}
-              {...analyticsAttrs('create-sso-provider')}
+              {...analyticsAttrs(
+                saml ? 'create-sso-saml-provider' : 'create-sso-provider',
+              )}
             >
-              {t('Add identity provider')}
+              {saml
+                ? t('Add SAML identity provider')
+                : t('Add identity provider')}
             </Button>
           </SSOLockedTooltip>
         </div>
@@ -377,6 +435,7 @@ export function SSOProvidersCard({ target }: { target: SSOTarget }) {
 
       <ProviderDialog
         provider={editing}
+        type={type}
         target={target}
         onOpenChange={(open) => !open && setEditing(null)}
         onCloseAutoFocus={formFocus.onCloseAutoFocus}
@@ -441,19 +500,22 @@ export function SSOProvidersCard({ target }: { target: SSOTarget }) {
   )
 }
 
-/** Add an OpenID Connect provider, or update one: `provider` is `'new'` to add. */
+/** Add a provider of `type`, or update one: `provider` is `'new'` to add. */
 function ProviderDialog({
   provider,
+  type,
   target,
   onOpenChange,
   onCloseAutoFocus,
 }: {
   provider: SSOProvider | 'new' | null
+  type: SSOProviderType
   target: SSOTarget
   onOpenChange: (open: boolean) => void
   onCloseAutoFocus: (event: Event) => void
 }) {
   const open = provider !== null
+  const Form = type === 'saml' ? SAMLProviderForm : OIDCProviderForm
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -461,7 +523,7 @@ function ProviderDialog({
         onCloseAutoFocus={onCloseAutoFocus}
       >
         {open ? (
-          <ProviderForm
+          <Form
             key={provider === 'new' ? 'new' : provider.$id}
             provider={provider === 'new' ? null : provider}
             target={target}
@@ -473,7 +535,7 @@ function ProviderDialog({
   )
 }
 
-function ProviderForm({
+function OIDCProviderForm({
   provider,
   target,
   onDone,
@@ -533,17 +595,7 @@ function ProviderForm({
       tokenURL.trim() !== '' &&
       userInfoURL.trim() !== '')
   /** The client secret travels to these, so they have to be `https://`. */
-  const urlError = (value: string): string | null => {
-    const trimmed = value.trim()
-    if (trimmed === '') return null
-    try {
-      return new URL(trimmed).protocol === 'https:'
-        ? null
-        : t('Use an https:// URL.')
-    } catch {
-      return t('Enter a full URL, starting with https://')
-    }
-  }
+  const urlError = (value: string) => httpsURLError(value, t)
   const required = (value: string) =>
     submitted && value.trim() === '' ? t('Required') : null
   const errors = {
@@ -618,25 +670,12 @@ function ProviderForm({
   }
 
   const enabledRow = (
-    <div className="flex items-center justify-between gap-4">
-      <div>
-        <Label htmlFor="sso-enabled" className="text-[13px] font-medium">
-          {t('Enabled')}
-        </Label>
-        <p id="sso-enabled-hint" className="text-[12px] text-muted-foreground">
-          {forTeam
-            ? t('Users can sign in through this identity provider.')
-            : t('People can sign in through this identity provider.')}
-        </p>
-      </div>
-      <Switch
-        id="sso-enabled"
-        aria-describedby="sso-enabled-hint"
-        checked={enabled}
-        onCheckedChange={setEnabled}
-        disabled={save.isPending}
-      />
-    </div>
+    <ProviderEnabledField
+      checked={enabled}
+      onChange={setEnabled}
+      disabled={save.isPending}
+      forTeam={forTeam}
+    />
   )
 
   return (
@@ -661,55 +700,18 @@ function ProviderForm({
       <div className="max-h-[60vh] space-y-4 overflow-y-auto px-6 py-4">
         {/* Turning a provider on or off is the usual reason to update one. */}
         {provider ? enabledRow : null}
-        <div className="space-y-2">
-          <Label htmlFor="sso-redirect" className="text-[13px] font-medium">
-            {t('Redirect URL')}
-          </Label>
-          <div className="flex items-center gap-2">
-            <Input
-              id="sso-redirect"
-              dir="ltr"
-              value={redirectURL}
-              readOnly
-              className="font-mono text-[12px]"
-            />
-            <CodeSnippetCopyButton content={redirectURL} />
-          </div>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="sso-name" className="text-[13px] font-medium">
-            {t('Name')}
-          </Label>
-          <Input
-            id="sso-name"
-            value={name}
-            placeholder="Okta"
-            maxLength={128}
-            onChange={(event) => setName(event.target.value)}
-            aria-invalid={!!errors.name}
-            aria-describedby="sso-name-message"
-            disabled={save.isPending}
-          />
-          {errors.name ? (
-            <p
-              id="sso-name-message"
-              className={`text-[12px] ${SSO_ERROR_TEXT}`}
-            >
-              {errors.name}
-            </p>
-          ) : (
-            <p
-              id="sso-name-message"
-              className="text-[12px] text-muted-foreground"
-            >
-              {forTeam
-                ? t(
-                    'Your app can show this name when users choose how to sign in.',
-                  )
-                : t('People see the name when they choose how to sign in.')}
-            </p>
-          )}
-        </div>
+        <ReadOnlyURLField
+          id="sso-redirect"
+          label={t('Redirect URL')}
+          value={redirectURL}
+        />
+        <ProviderNameField
+          value={name}
+          onChange={setName}
+          error={errors.name}
+          disabled={save.isPending}
+          forTeam={forTeam}
+        />
         {forTeam ? (
           <div className="space-y-2">
             <Label htmlFor="sso-roles" className="text-[13px] font-medium">
@@ -740,32 +742,12 @@ function ProviderForm({
             </p>
           </div>
         ) : (
-          <div className="space-y-2">
-            <Label id="sso-roles-label" className="text-[13px] font-medium">
-              {t('Roles')}
-            </Label>
-            <EmailDomainRoles
-              value={roles}
-              onChange={setRoles}
-              disabled={save.isPending}
-              labelledBy="sso-roles-label"
-              describedBy="sso-roles-message"
-            />
-            <p
-              id="sso-roles-message"
-              className={`text-[12px] ${
-                submitted && roles.length === 0
-                  ? SSO_ERROR_TEXT
-                  : 'text-muted-foreground'
-              }`}
-            >
-              {roles.length === 0
-                ? t('Pick at least one role.')
-                : t(
-                    'Roles people get when they join through this identity provider.',
-                  )}
-            </p>
-          </div>
+          <OrganizationRolesField
+            value={roles}
+            onChange={setRoles}
+            submitted={submitted}
+            disabled={save.isPending}
+          />
         )}
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">

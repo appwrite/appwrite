@@ -238,7 +238,10 @@ interface Mock {
     verifies: string[]
     deletes: string[]
     providerCreates: Array<Record<string, unknown>>
-    providerUpdates: Array<{ providerId: string; body: Record<string, unknown> }>
+    providerUpdates: Array<{
+      providerId: string
+      body: Record<string, unknown>
+    }>
     providerDeletes: string[]
     requires: boolean[]
     addonCreates: number
@@ -260,7 +263,12 @@ async function mockAppwriteApi(
   options: Partial<
     Pick<
       Mock,
-      'plan' | 'addon' | 'domains' | 'providers' | 'ssoRequired' | 'addonRefuses'
+      | 'plan'
+      | 'addon'
+      | 'domains'
+      | 'providers'
+      | 'ssoRequired'
+      | 'addonRefuses'
     >
   > = {},
 ): Promise<Mock> {
@@ -407,7 +415,10 @@ async function mockAppwriteApi(
       if (apiPath === `${sso}/providers/oidc` && method === 'POST') {
         const body = request.postDataJSON()
         mock.sent.providerCreates.push(body)
-        const created = { ...provider(body.name, body.roles), ...answered(body) }
+        const created = {
+          ...provider(body.name, body.roles),
+          ...answered(body),
+        }
         mock.providers.push(created as Provider)
         return json(201, created)
       }
@@ -580,9 +591,7 @@ test.describe('single sign-on for a team of a project', () => {
     await expect(page.getByRole('row', { name: /acme\.com/ })).toContainText(
       'Verified',
     )
-    await expect(page.getByRole('row', { name: /Okta/ })).toContainText(
-      'admin',
-    )
+    await expect(page.getByRole('row', { name: /Okta/ })).toContainText('admin')
     expectProjectRequests(mock)
   })
 })
@@ -597,7 +606,9 @@ test.describe("single sign-on and the project's add-on, on a team", () => {
     // The offer, where the feature lands: what it does, and what it costs
     const addon = addonCard(page)
     await expect(
-      addon.getByRole('heading', { name: 'Let your customers sign in with their company login' }),
+      addon.getByRole('heading', {
+        name: 'Let your customers sign in with their company login',
+      }),
     ).toBeVisible()
     await expect(addon).toContainText('Users join on their first sign-in')
     await expect(addon).toContainText(
@@ -637,7 +648,9 @@ test.describe("single sign-on and the project's add-on, on a team", () => {
     ).toBeVisible()
     // Enabled: the offer gives way to the card that manages the add-on
     await expect(
-      page.getByRole('heading', { name: 'Let your customers sign in with their company login' }),
+      page.getByRole('heading', {
+        name: 'Let your customers sign in with their company login',
+      }),
     ).toHaveCount(0)
     expectProjectRequests(mock)
   })
@@ -660,7 +673,9 @@ test.describe("single sign-on and the project's add-on, on a team", () => {
       addon.getByRole('button', { name: 'Enable add-on' }),
     ).toHaveCount(0)
     await expect(
-      addon.getByRole('heading', { name: 'Let your customers sign in with their company login' }),
+      addon.getByRole('heading', {
+        name: 'Let your customers sign in with their company login',
+      }),
     ).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Domains' })).toHaveCount(0)
     expect(mock.sent.addonCreates).toBe(0)
@@ -690,7 +705,9 @@ test.describe("single sign-on and the project's add-on, on a team", () => {
     ).toBeDisabled()
     // What was set up before is a warning to act on, not an offer
     await expect(
-      page.getByRole('heading', { name: 'Let your customers sign in with their company login' }),
+      page.getByRole('heading', {
+        name: 'Let your customers sign in with their company login',
+      }),
     ).toHaveCount(0)
 
     // Require SSO can be turned off
@@ -929,7 +946,9 @@ test.describe("setting up a team's single sign-on", () => {
 
     await page.getByRole('button', { name: 'Actions for Okta (sales)' }).click()
     await page.getByRole('menuitem', { name: 'Delete' }).click()
-    const remove = page.getByRole('dialog', { name: 'Delete identity provider' })
+    const remove = page.getByRole('dialog', {
+      name: 'Delete identity provider',
+    })
     await expect(remove).toContainText(
       'Users can no longer sign in through it. Users who already joined stay members.',
     )
@@ -992,12 +1011,49 @@ test.describe("setting up a team's single sign-on", () => {
     expectProjectRequests(mock)
   })
 
-  test('offers SAML as coming soon', async ({ page }) => {
+  test('offers SAML as coming soon and takes interest in it', async ({
+    page,
+  }) => {
     await mockAppwriteApi(page)
     await openTeamSso(page)
 
-    await expect(page.getByText('SAML is coming soon')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Notify me' })).toBeVisible()
+    const savedPrefs = () =>
+      page.waitForRequest(
+        (request) =>
+          request.method() === 'PATCH' &&
+          new URL(request.url()).pathname === '/v1/account/prefs',
+      )
+
+    // SAML sits next to the OIDC providers, with nothing to set up yet
+    const saml = page.locator('div.rounded-xl', {
+      has: page.getByText('SAML is coming soon'),
+    })
+    await expect(
+      saml.getByRole('heading', { name: 'Identity providers' }),
+    ).toContainText('SAML')
+    await expect(saml.getByText('Coming soon', { exact: true })).toBeVisible()
+    await expect(saml.getByRole('button', { name: /add/i })).toHaveCount(0)
+
+    const notify = saml.getByRole('button', { name: 'Notify me' })
+    await expect(notify).toHaveAttribute('aria-pressed', 'false')
+    const added = savedPrefs()
+    await notify.click()
+    expect((await added).postDataJSON().prefs.featureNotifications).toBe(
+      'sso-saml',
+    )
+    await expect(
+      page.getByText("You'll be notified when SAML is available."),
+    ).toBeVisible()
+
+    // The same button reads the state back, and a second click takes it away
+    const registered = saml.getByRole('button', {
+      name: 'You will be notified',
+    })
+    await expect(registered).toHaveAttribute('aria-pressed', 'true')
+    const removed = savedPrefs()
+    await registered.click()
+    expect((await removed).postDataJSON().prefs.featureNotifications).toBe('')
+    await expect(saml.getByRole('button', { name: 'Notify me' })).toBeVisible()
   })
 
   test("shows each platform's steps with this project's endpoint, ID, domain and provider", async ({
@@ -1029,7 +1085,10 @@ test.describe("setting up a team's single sign-on", () => {
     ])
 
     // Web: three steps, the first one open, with this project's values
-    await expect(platforms.getByRole('tab', { name: 'Web' })).toHaveAttribute('aria-selected', 'true')
+    await expect(platforms.getByRole('tab', { name: 'Web' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
     await expect(app).toContainText('npm install appwrite')
     await expect(steps.getByRole('tab')).toHaveText([
       '1. Find providers',
@@ -1037,14 +1096,22 @@ test.describe("setting up a team's single sign-on", () => {
       '3. Create session',
     ])
     await expect(app).toContainText(`export const ENDPOINT = '${endpoint}'`)
-    await expect(app).toContainText(`export const PROJECT_ID = '${PROJECT.$id}'`)
+    await expect(app).toContainText(
+      `export const PROJECT_ID = '${PROJECT.$id}'`,
+    )
     await expect(app).toContainText('account.listSSOProviders({ email })')
 
     // A step on the left opens its code, and the code tabs follow
-    await app.getByRole('button', { name: /Send the browser to the chosen one/ }).click()
-    await expect(steps.getByRole('tab', { name: '2. Redirect' })).toHaveAttribute('aria-selected', 'true')
+    await app
+      .getByRole('button', { name: /Send the browser to the chosen one/ })
+      .click()
+    await expect(
+      steps.getByRole('tab', { name: '2. Redirect' }),
+    ).toHaveAttribute('aria-selected', 'true')
     await expect(app).toContainText('account.createSSOToken({')
-    await expect(app).toContainText("sessionStorage.setItem('sso-state', state)")
+    await expect(app).toContainText(
+      "sessionStorage.setItem('sso-state', state)",
+    )
     await steps.getByRole('tab', { name: '3. Create session' }).click()
     await expect(app).toContainText('src/pages/sso-callback.ts')
     await expect(app).toContainText('await account.createSession({')
@@ -1075,7 +1142,9 @@ test.describe("setting up a team's single sign-on", () => {
     // HTTP shows a real request and answer, with this team's domain and provider
     await platforms.getByRole('tab', { name: 'HTTP' }).click()
     await expect(app).not.toContainText('Installation')
-    await expect(app).toContainText('GET /v1/account/sessions/sso/providers?email=jane%40acme.com')
+    await expect(app).toContainText(
+      'GET /v1/account/sessions/sso/providers?email=jane%40acme.com',
+    )
     await expect(app).toContainText(`X-Appwrite-Project: ${PROJECT.$id}`)
     await expect(app).toContainText('"name": "Okta"')
     await steps.getByRole('tab', { name: '2. Redirect' }).click()
@@ -1088,7 +1157,10 @@ test.describe("setting up a team's single sign-on", () => {
   }) => {
     const mock = await mockAppwriteApi(page, {
       domains: [domain('acme.com', 'verified')],
-      providers: [provider('Okta', ['admin']), provider('Old login', ['admin'], false)],
+      providers: [
+        provider('Okta', ['admin']),
+        provider('Old login', ['admin'], false),
+      ],
     })
     await openTeamSso(page)
     await expect.poll(() => mock.sent.sso.length).toBeGreaterThan(0)
@@ -1101,7 +1173,9 @@ test.describe("setting up a team's single sign-on", () => {
       }
     })
     const copied = () =>
-      page.evaluate(() => (window as unknown as { __copied: string[] }).__copied)
+      page.evaluate(
+        () => (window as unknown as { __copied: string[] }).__copied,
+      )
 
     const app = card(page, 'Add sign-in to your app')
     await app.getByRole('button', { name: 'Copy prompt' }).click()

@@ -2,7 +2,6 @@ import { useParams } from '@tanstack/react-router'
 import { SettingsCardsList } from '@/components/global/shared/settings-search/SettingsCardsList'
 import { EmailDomainsCard } from '@/components/global/shared/sso/EmailDomainsCard'
 import { RequireSSOCard } from '@/components/global/shared/sso/RequireSSOCard'
-import { SAMLProvidersCard } from '@/components/global/shared/sso/SAMLProvidersCard'
 import { useSSOPageState } from '@/components/global/shared/sso/SSOCardHelpers'
 import { SSOProvidersCard } from '@/components/global/shared/sso/SSOProvidersCard'
 import { SSOAddonCard } from '@/components/global/shared/sso-addon/SSOAddonCard'
@@ -77,10 +76,9 @@ export function SingleSignOn() {
               'identity provider',
               'okta',
               'entra',
-              'coming soon',
             ],
           },
-          node: <SAMLProvidersCard />,
+          node: <SSOProvidersCard target={target} type="saml" />,
         },
         {
           id: 'sso-required',

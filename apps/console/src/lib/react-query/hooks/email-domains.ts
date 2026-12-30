@@ -6,8 +6,13 @@ import {
 } from '@tanstack/react-query'
 import type { Teams } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
+import {
+  createSamlSsoProvider,
+  updateSamlSsoProvider,
+} from '@/lib/appwrite/team-sso'
 import type {
   OidcProviderParams,
+  SamlProviderParams,
   SSODomain,
   SSODomainList,
   SSOProviderList,
@@ -145,8 +150,10 @@ export function useDeleteSSODomain(target: SSOTarget) {
 export function ssoProvidersQueryOptions(target: SSOTarget | null) {
   return queryOptions({
     queryKey: ssoQueryKey('ssoProviders', target),
-    queryFn: (): Promise<SSOProviderList> =>
-      teamsFor(target!).listSSOProviders({ teamId: requireTeamId(target!) }),
+    queryFn: () =>
+      teamsFor(target!).listSSOProviders({
+        teamId: requireTeamId(target!),
+      }) as Promise<SSOProviderList>,
     enabled: !!target && !!ssoTargetTeamId(target),
     staleTime: LONG_STALE_TIME,
   })
@@ -188,7 +195,7 @@ function useRefreshSSOProviders(target: SSOTarget) {
     })
 }
 
-/** Creates the provider, or updates it when `providerId` is given. */
+/** Creates the OIDC provider, or updates it when `providerId` is given. */
 export function useSaveSSOProvider(target: SSOTarget) {
   const refresh = useRefreshSSOProviders(target)
   return useMutation({
@@ -210,6 +217,27 @@ export function useSaveSSOProvider(target: SSOTarget) {
             ...params,
             clientSecret: params.clientSecret ?? '',
           }),
+    onSuccess: refresh,
+  })
+}
+
+/** Creates the SAML provider, or updates it when `providerId` is given. */
+export function useSaveSamlSSOProvider(target: SSOTarget) {
+  const refresh = useRefreshSSOProviders(target)
+  return useMutation({
+    mutationFn: ({
+      providerId,
+      params,
+    }: {
+      providerId?: string
+      params: SamlProviderParams
+    }) => {
+      const { client } = teamsFor(target)
+      const teamId = requireTeamId(target)
+      return providerId
+        ? updateSamlSsoProvider(client, { teamId, providerId, ...params })
+        : createSamlSsoProvider(client, { teamId, ...params })
+    },
     onSuccess: refresh,
   })
 }
