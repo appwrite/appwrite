@@ -12,7 +12,7 @@ For each event it:
 4. finds or creates its release (`errorReleases`; a function's or a site's release is its deployment) and its issue (`errorIssues`, unique by fingerprint), in the project's database;
 5. writes its row to `errors_events`, one insert per batch, at most 500 ms after the batch's first message or at 1,000 messages or 16 MiB.
 
-A message is acknowledged once ClickHouse has stored it. An insert that fails is retried on the queue's backoff; when ClickHouse refuses the rows themselves (HTTP 400), each message is written on its own, and only the one holding the bad row is dead-lettered. A message that holds no event is dead-lettered at once. Issue and release creation is idempotent, so a retry makes no second issue.
+A message is acknowledged once ClickHouse has stored it and its issue is updated. An insert that fails is retried on the queue's backoff; when ClickHouse refuses the rows themselves (HTTP 400), each message is written on its own, and only the one holding the bad row is dead-lettered. A message that holds no event is dead-lettered at once. Issue and release creation is idempotent, so a retry makes no second issue. An issue update that fails retries its messages: their events are already stored, so the retry writes no row and only updates the issue again.
 
 After the insert, each touched issue gets its `count`, `userCount` and `lastSeen` from `errors_issue_hourly`, at most once a minute per issue, and its latest release and environments. A resolved issue reopens (`substatus` `regressed`) when an event comes from a release no older than the one it was resolved in, or when either has no release.
 

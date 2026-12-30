@@ -417,6 +417,48 @@ async fn a_failed_insert_is_retried_and_its_retry_makes_no_second_issue() {
 }
 
 #[tokio::test]
+async fn a_failed_issue_update_is_retried_and_its_retry_writes_no_second_row() {
+    let config = config();
+    let db = database().await;
+    let projects = Projects(Some(db.clone()));
+    let (probe, _) = clickhouse(&[(200, "")]).await;
+    let state = State {
+        config: &config,
+        clickhouse: &probe,
+        store: &projects,
+        issues: Issues::default(),
+        releases: Releases::default(),
+        maps: maps(&config),
+    };
+    let issue = state
+        .issues
+        .resolve(
+            &db,
+            &message("1", "boom", ""),
+            &fingerprint::resolve(&message("1", "boom", "").event),
+            &Release::default(),
+        )
+        .await
+        .unwrap();
+    let stored = format!(r#"{{"eventId":"{:0>32}"}}"#, 1);
+    let counts = format!(r#"{{"issueId":"{issue}","events":"1","users":1,"lastSeen":"2026-12-29 11:00:00.000"}}"#);
+    let (clickhouse, requests) = clickhouse(&[(200, ""), (200, ""), (500, ""), (200, &stored), (200, &counts)]).await;
+    let state = State { clickhouse: &clickhouse, ..state };
+
+    let failed = flush(&state, vec![held(message("1", "boom", ""))]).await;
+    assert_eq!(failed, Ok(vec![(0, utopia_queue::Failure::Retry)]), "the counts could not be read");
+
+    assert_eq!(flush(&state, vec![held(message("1", "boom", ""))]).await, Ok(Vec::new()));
+    assert_eq!(
+        requests.lock().unwrap().len(),
+        5,
+        "the retry looks for stored events and reads the counts, nothing more"
+    );
+    let row = db.get_document("errorIssues", &issue, Vec::new(), false).await.unwrap();
+    assert_eq!(text(&row, "count"), "1");
+}
+
+#[tokio::test]
 async fn an_event_already_stored_or_repeated_is_written_once() {
     let config = config();
     let db = database().await;
