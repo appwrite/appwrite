@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useMatches, useRouterState } from '@tanstack/react-router'
+import { OptionalCatchBoundary } from '@/components/global/providers/OptionalCatchBoundary'
 import { ConsoleLayout } from '@/components/global/layout/ConsoleLayout'
 import { StandaloneCommandCenterScope } from '@/components/global/providers/StandaloneCommandCenterScope'
 import { MarketingScrollToTop } from '@/lib/marketing/MarketingScrollToTop'
@@ -88,9 +89,11 @@ function MarketingConsoleShell({ children }: MarketingSiteLayoutProps) {
 
   const headerBanner =
     shellOptions.headerBanner === 'init-org-promo' ? (
-      <Suspense fallback={null}>
-        <InitOrgPromoBannerSlot />
-      </Suspense>
+      <OptionalCatchBoundary name="init-banner">
+        <Suspense fallback={null}>
+          <InitOrgPromoBannerSlot />
+        </Suspense>
+      </OptionalCatchBoundary>
     ) : undefined
 
   return (
