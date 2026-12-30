@@ -242,6 +242,8 @@ async fn connect(
 
 async fn handle_delivery(state: &AppState, policy: &impl RunPolicy, delivery: &Delivery) -> Result<(), QueueFailure> {
     let span = span(&state.config, ACTION);
+    let payload = &delivery.envelope.payload;
+    continue_trace(&span, payload["traceparent"].as_str(), payload["requestId"].as_str());
     span.set("queue.pid", delivery.envelope.pid.as_str());
     span.set("message.timestamp", delivery.envelope.timestamp.to_string());
     span.set("message.attempt", (delivery.attempts + 1) as i64);
@@ -1105,6 +1107,31 @@ fn span(config: &Config, action: &str) -> Span {
     span
 }
 
+/// Continues on `span` the trace of the request or job that queued its message, as `app/worker.php`
+/// and `appwrite_worker::continue_trace` do: a valid W3C `traceparent` gives the span its trace and
+/// parent ids, a valid request id becomes `request.id`, and anything else leaves the span's own trace.
+fn continue_trace(span: &Span, traceparent: Option<&str>, request_id: Option<&str>) {
+    if let Some(traceparent) = traceparent {
+        let parts: Vec<&str> = traceparent.split('-').collect();
+        let xdigits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit());
+        if parts.len() == 4
+            && parts[0] == "00"
+            && xdigits(parts[1], 32)
+            && xdigits(parts[2], 16)
+            && xdigits(parts[3], 2)
+        {
+            span.set("span.trace_id", parts[1]);
+            span.set("span.parent_id", parts[2]);
+        }
+    }
+    let valid = |id: &&str| {
+        (8..=128).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
+    };
+    if let Some(request_id) = request_id.filter(valid) {
+        span.set("request.id", request_id);
+    }
+}
+
 fn sample(span: &Span) -> bool {
     if span.error().is_some() || !span.action().starts_with("worker.") {
         return true;
@@ -1163,6 +1190,26 @@ mod tests {
 
     use super::*;
     use crate::db::ClaimedSchedule;
+
+    #[test]
+    fn a_queued_trace_continues_on_the_delivery_span() {
+        let span = Span::new(ACTION);
+        continue_trace(
+            &span,
+            Some("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"),
+            Some("0b6f3c2e-8a1d-4f6b-9c3e-2d7a5b8e1f40"),
+        );
+        assert_eq!(span.get("span.trace_id").as_str(), Some("0af7651916cd43dd8448eb211c80319c"));
+        assert_eq!(span.get("span.parent_id").as_str(), Some("b7ad6b7169203331"));
+        assert_eq!(span.get("request.id").as_str(), Some("0b6f3c2e-8a1d-4f6b-9c3e-2d7a5b8e1f40"));
+
+        let own = Span::new(ACTION);
+        let trace_id = own.get("span.trace_id");
+        continue_trace(&own, Some("garbage"), Some("bad id"));
+        assert_eq!(own.get("span.trace_id"), trace_id);
+        assert!(own.get("span.parent_id").is_null());
+        assert!(own.get("request.id").is_null());
+    }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     enum Schedule {

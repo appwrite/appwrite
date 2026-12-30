@@ -11,4 +11,4 @@ mod span;
 
 pub use config::{Config, load};
 pub use metrics::meters;
-pub use span::{exporters, sample, span};
+pub use span::{continue_trace, exporters, sample, span};

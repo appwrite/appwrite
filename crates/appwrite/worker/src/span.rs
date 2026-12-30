@@ -17,6 +17,35 @@ pub fn span(config: &Config, queue: &str, action: &str) -> Span {
     span
 }
 
+/// Continues on `span` the trace of the request or job that queued its message, as `app/worker.php`
+/// does with the payload's optional `traceparent` and `requestId` keys.
+///
+/// A valid W3C `traceparent` (`00-<32 hex>-<16 hex>-<2 hex>`) gives the span its trace id, and its
+/// parent id becomes `span.parent_id`; a request id of 8 to 128 ASCII letters, digits, `.`, `_`, `:`
+/// or `-` is written as `request.id`. A message queued without them, or with malformed ones, keeps
+/// the span's own new trace.
+pub fn continue_trace(span: &Span, traceparent: Option<&str>, request_id: Option<&str>) {
+    if let Some(traceparent) = traceparent {
+        let parts: Vec<&str> = traceparent.split('-').collect();
+        let xdigits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit());
+        if parts.len() == 4
+            && parts[0] == "00"
+            && xdigits(parts[1], 32)
+            && xdigits(parts[2], 16)
+            && xdigits(parts[3], 2)
+        {
+            span.set("span.trace_id", parts[1]);
+            span.set("span.parent_id", parts[2]);
+        }
+    }
+    let valid = |id: &&str| {
+        (8..=128).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
+    };
+    if let Some(request_id) = request_id.filter(valid) {
+        span.set("request.id", request_id);
+    }
+}
+
 /// The workers' sampler: a `worker.*` span is written only when it failed, is not `info`, or is
 /// a retry. Every other span, such as `process.start`, is written.
 pub fn sample(span: &Span) -> bool {
@@ -52,7 +81,7 @@ mod tests {
     use utopia_config::{Config as _, Environment};
     use utopia_span::{Failure, Span};
 
-    use super::{Config, sample, sentry, span};
+    use super::{Config, continue_trace, sample, sentry, span};
 
     #[test]
     fn worker_spans_sample_errors_non_info_and_retries_only() {
@@ -75,6 +104,38 @@ mod tests {
         let start = Span::new("process.start");
         start.set("level", "info");
         assert!(sample(&start));
+    }
+
+    #[test]
+    fn a_queued_trace_continues_on_the_worker_span() {
+        let worker = Span::new("worker.mails");
+        let own = worker.get("span.id");
+        continue_trace(
+            &worker,
+            Some("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"),
+            Some("0b6f3c2e-8a1d-4f6b-9c3e-2d7a5b8e1f40"),
+        );
+        assert_eq!(worker.get("span.trace_id").as_str(), Some("0af7651916cd43dd8448eb211c80319c"));
+        assert_eq!(worker.get("span.parent_id").as_str(), Some("b7ad6b7169203331"));
+        assert_eq!(worker.get("span.id"), own);
+        assert_eq!(worker.get("request.id").as_str(), Some("0b6f3c2e-8a1d-4f6b-9c3e-2d7a5b8e1f40"));
+    }
+
+    #[test]
+    fn a_message_without_a_valid_trace_keeps_its_own() {
+        for (traceparent, request_id) in [
+            (None, None),
+            (Some("not-a-traceparent"), Some("short")),
+            (Some("01-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"), Some("has space in it")),
+            (Some("00-0af7651916cd43dd8448eb211c80319z-b7ad6b7169203331-01"), Some("newline\ninside")),
+        ] {
+            let worker = Span::new("worker.mails");
+            let own = worker.get("span.trace_id");
+            continue_trace(&worker, traceparent, request_id);
+            assert_eq!(worker.get("span.trace_id"), own, "{traceparent:?}");
+            assert!(worker.get("span.parent_id").is_null(), "{traceparent:?}");
+            assert!(worker.get("request.id").is_null(), "{request_id:?}");
+        }
     }
 
     #[test]

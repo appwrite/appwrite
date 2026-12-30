@@ -780,6 +780,41 @@ final class RequestTest extends TestCase
         $this->assertSame($expected, $request->getMode());
     }
 
+    public function testGetIdKeepsAValidRequestIdHeader(): void
+    {
+        $request = $this->post([], ['x-request-id' => 'edge-01:abc.def_ghi'], []);
+
+        $this->assertSame('edge-01:abc.def_ghi', $request->getId());
+    }
+
+    /**
+     * @return \Iterator<string, array{array<string, string>}>
+     */
+    public static function generatedIdCases(): \Iterator
+    {
+        yield 'no header' => [[]];
+        yield 'too short' => [['x-request-id' => 'abc']];
+        yield 'not allowed characters' => [['x-request-id' => 'abc def<script>']];
+    }
+
+    /**
+     * @param array<string, string> $headers
+     */
+    #[DataProvider('generatedIdCases')]
+    public function testGetIdGeneratesAStableUuidOtherwise(array $headers): void
+    {
+        $request = $this->post([], $headers, []);
+
+        $id = $request->getId();
+        $parts = \explode('-', $id);
+
+        $this->assertSame([8, 4, 4, 4, 12], \array_map(\strlen(...), $parts));
+        $this->assertTrue(\ctype_xdigit(\implode('', $parts)));
+        $this->assertSame('4', $parts[2][0]);
+        $this->assertSame($id, $request->getId());
+        $this->assertNotSame($id, $this->post([], $headers, [])->getId());
+    }
+
     /**
      * @param array<string, mixed> $payload
      * @param array<string, string> $headers

@@ -6,6 +6,7 @@ $registerWorkerMessageResources = require __DIR__ . '/init/worker/message.php';
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Certificates\External;
 use Appwrite\Certificates\LetsEncrypt;
+use Appwrite\Event\Message\TraceContext;
 use Appwrite\Platform\Appwrite;
 use Appwrite\SMTP\Secure;
 use Appwrite\Workers\Jobs;
@@ -124,8 +125,12 @@ try {
     $worker->init()->action(function () use ($worker, $registerWorkerMessageResources) {
         $registerWorkerMessageResources($worker->context());
         $message = $worker->context()->get('message');
-        $spanQueue = $message instanceof \Utopia\Queue\Message ? $message->getQueue() : 'worker';
-        Span::init("worker.{$spanQueue}");
+        if ($message instanceof \Utopia\Queue\Message) {
+            // Continue the trace of the request or job that queued this one, when the message carries it.
+            TraceContext::fromArray($message->getPayload())->init("worker.{$message->getQueue()}");
+        } else {
+            Span::init('worker.worker');
+        }
     });
 
     $worker->shutdown()->action(function () {

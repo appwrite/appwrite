@@ -72,6 +72,11 @@ impl Consumer {
     async fn work(&self, delivery: &Delivery, span: &Span) -> Result<(), (String, queue::Failure)> {
         let retry = |reason: String| (reason, queue::Failure::Retry);
         let envelope = &delivery.envelope;
+        appwrite_worker::continue_trace(
+            span,
+            envelope.payload["traceparent"].as_str(),
+            envelope.payload["requestId"].as_str(),
+        );
         span.set("queue.pid", envelope.pid.as_str());
         span.set("message.timestamp", envelope.timestamp.to_string());
         span.set("message.attempts", document::whole(delivery.attempts));

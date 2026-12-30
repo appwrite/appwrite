@@ -138,6 +138,8 @@ impl ScreenshotRunner {
 
     /// Handles one `v1-screenshots` delivery, finishing `span` with status and error if retried.
     pub async fn handle(&self, delivery: &Delivery, span: Span) -> Result<(), queue::Failure> {
+        let payload = &delivery.envelope.payload;
+        appwrite_worker::continue_trace(&span, payload["traceparent"].as_str(), payload["requestId"].as_str());
         span.set("message.attempt", (delivery.attempts + 1) as f64);
         match self.handle_payload(&delivery.envelope.payload, delivery.is_last_attempt, &span).await {
             Ok(()) => {

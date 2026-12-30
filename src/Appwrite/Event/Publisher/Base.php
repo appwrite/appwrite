@@ -3,8 +3,10 @@
 namespace Appwrite\Event\Publisher;
 
 use Appwrite\Event\Message\Base as BaseMessage;
+use Appwrite\Event\Message\TraceContext;
 use Utopia\Queue\Publisher\Synchronous as Publisher;
 use Utopia\Queue\Queue;
+use Utopia\Span\Span;
 
 readonly class Base
 {
@@ -14,11 +16,11 @@ readonly class Base
     }
 
     /**
-     * Publish a message to the queue
+     * Publish a message to the queue, with the trace of the current span for the job to continue
      */
     public function publish(Queue $queue, BaseMessage $message): string|bool
     {
-        $payload = $message->toArray();
+        $payload = $message->toArray() + TraceContext::fromSpan(Span::current())->toArray();
 
         return $this->publisher->publish($queue, $payload);
     }

@@ -17,6 +17,8 @@ use Tests\Unit\Execution\FailingClient;
 use Utopia\Client\Psr18\ResponseStreamingClientInterface;
 use Utopia\Psr7\Response as HttpResponse;
 use Utopia\Psr7\Stream;
+use Utopia\Span\Span;
+use Utopia\Span\Storage\Memory;
 
 final class RetiredTest extends TestCase
 {
@@ -172,6 +174,26 @@ final class RetiredTest extends TestCase
         $this->assertSame(200, $status);
         $this->assertSame($directives, $log['headers']['cache-control']);
         $this->assertSame('image/png', $log['headers']['content-type']);
+    }
+
+    public function testForwardsTheRequestIdAndTrace(): void
+    {
+        Span::setStorage(new Memory());
+        try {
+            $span = Span::init('http.request');
+            $incoming = new SwooleRequest();
+            $incoming->server = ['request_method' => 'GET', 'request_uri' => '/v1/avatars/flags/us'];
+            $incoming->header = ['x-request-id' => 'edge-0123456789'];
+            $client = new CapturingClient();
+            $log = [];
+
+            (new Retired('http://rust.test', $client))->forward(new Request($incoming), $this->recordingResponse($log));
+
+            $this->assertSame('edge-0123456789', $client->requests[0]->getHeaderLine('x-request-id'));
+            $this->assertSame($span->getTraceparent(), $client->requests[0]->getHeaderLine('traceparent'));
+        } finally {
+            Span::setStorage(null);
+        }
     }
 
     public function testReconstructsMultipartUploadsAndChunksLargeResponses(): void

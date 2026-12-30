@@ -332,6 +332,7 @@ impl<S: PlatformStore, E: EventSink> WebhookRunner<S, E> {
 
     async fn process(&self, pid: &str, attempts: u64, payload: &Value) -> Result<(), queue::Failure> {
         let message_span = span(&self.config, ACTION);
+        appwrite_worker::continue_trace(&message_span, payload["traceparent"].as_str(), payload["requestId"].as_str());
         message_span.set("message.id", pid).set("message.attempt", (attempts + 1) as i64);
 
         let Some(obj) = payload.as_object().filter(|m| !m.is_empty()) else {
