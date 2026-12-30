@@ -12,7 +12,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
-use Utopia\Config\Config;
 use Utopia\Database\Adapter;
 use Utopia\Database\Adapter\SQLite;
 use Utopia\Database\Attribute;
@@ -96,7 +95,7 @@ final class SubQueryCacheTest extends TestCase
         $this->dbForPlatform = $this->factory->platform();
         $this->dbForPlatform->create();
         $this->dbForPlatform->getAuthorization()->disable();
-        $this->create($this->dbForPlatform, 'projectKeys', Config::getParam('collections', [])['console']['projectKeys']['attributes']);
+        $this->create($this->dbForPlatform, 'projectKeys', self::collections()['console']['projectKeys']['attributes']);
         $this->key('console');
     }
 
@@ -114,7 +113,7 @@ final class SubQueryCacheTest extends TestCase
         $database = $set === 'console' ? $this->dbForPlatform : $this->project();
 
         // First what the filter reads, and what the rows' own filters read: they also run for the documents created below
-        $collections = Config::getParam('collections', []);
+        $collections = self::collections();
         $schema = $collections[$set][$related] ?? $collections['projects'][$related];
         $this->create($database, $related, $schema['attributes']);
         foreach ($schema['attributes'] as $attribute) {
@@ -188,7 +187,7 @@ final class SubQueryCacheTest extends TestCase
      */
     public static function attributes(): iterable
     {
-        foreach (Config::getParam('collections', []) as $set => $collections) {
+        foreach (self::collections() as $set => $collections) {
             foreach ($collections as $id => $collection) {
                 foreach ($collection['attributes'] ?? [] as $attribute) {
                     foreach ($attribute->filters as $filter) {
@@ -199,6 +198,18 @@ final class SubQueryCacheTest extends TestCase
                 }
             }
         }
+    }
+
+    /**
+     * This repository's own collections: an edition that runs these tests loads its own into Config, with filters READS does not know.
+     *
+     * @return array<string, array<string, array<string, mixed>>>
+     */
+    private static function collections(): array
+    {
+        static $collections = null;
+
+        return $collections ??= include __DIR__ . '/../../../app/config/collections.php';
     }
 
     private function project(): Database
