@@ -150,6 +150,59 @@ final class CachePurgeTest extends TestCase
         $this->assertSame($before, $this->snapshot());
     }
 
+    public function testKeysBehindAnUnknownPrefixFailThePurge(): void
+    {
+        $known = 'default-cache-db:appwrite:_1::collection:users:some-id';
+        $unknown = ['other:' . $known, 'other:default-cache:db:_1::database:7:collection:some-id'];
+        foreach ([$known, ...$unknown] as $key) {
+            $this->seed($key);
+        }
+
+        foreach ([false, true] as $commit) {
+            try {
+                $this->purge(commit: $commit);
+                $this->fail('A purge that left keys it could not read succeeded');
+            } catch (\RuntimeException $error) {
+                $this->assertStringContainsString('2 keys look like cached rows behind a prefix that is not known', $error->getMessage());
+                $this->assertStringNotContainsString('other:', $error->getMessage());
+            }
+        }
+        $this->assertSame(0, $this->redis->exists($known));
+        $this->assertSame(2, $this->redis->exists(...$unknown));
+
+        $this->assertSame(2, $this->purge(namespaces: ['', 'other:'])[0]);
+        $this->assertSame([], $this->redis->keys('*'));
+    }
+
+    #[DataProvider('namespaces')]
+    public function testDeletesWhatTheCacheWroteUnderItsNamespace(string $namespace): void
+    {
+        $cache = new Cache(new RedisCache($this->redis))->withNamespace($namespace);
+        $cache->save('default-cache-db:appwrite:_1::collection:users:some-id', ['name' => 'cached'], 'field');
+
+        $this->assertSame(1, $this->purge(namespaces: ['', $namespace])[0]);
+
+        $this->assertSame([], $this->redis->keys('*'));
+    }
+
+    /**
+     * @return \Iterator<string, array{string}>
+     */
+    public static function namespaces(): \Iterator
+    {
+        yield 'none' => [''];
+        yield 'with a separator' => ['v2:'];
+        yield 'without one' => ['v2'];
+        yield 'with capitals' => ['Blue:Green:'];
+    }
+
+    public function testAPurgeWithoutAServerFails(): void
+    {
+        $this->expectException(\RuntimeException::class);
+
+        $this->purge(servers: []);
+    }
+
     public function testAPurgeThatStopsHalfwayFailsAndCanBeRunAgain(): void
     {
         $this->seed('default-cache-db:appwrite:_1::collection:users:some-id');
@@ -286,9 +339,10 @@ final class CachePurgeTest extends TestCase
     /**
      * @param list<\Redis>|null $servers
      * @param array<string, array<string, array<string, mixed>>>|null $collections
+     * @param list<string> $namespaces
      * @return array{int, string} How many keys it reports, and its output
      */
-    private function purge(bool $commit = true, string $pattern = '', ?array $servers = null, ?array $collections = null): array
+    private function purge(bool $commit = true, string $pattern = '', ?array $servers = null, ?array $collections = null, array $namespaces = ['', 'v2:']): array
     {
         $collections ??= [
             'console' => ['teams' => $this->collection('subQueryOrganizationKeys'), 'rules' => $this->collection('subQueryRuleRecords'), 'plain' => $this->collection('json')],
@@ -297,7 +351,7 @@ final class CachePurgeTest extends TestCase
             'buckets' => ['files' => $this->collection('json')],
         ];
 
-        $purge = new class ($servers ?? [$this->redis], $collections, ['', 'v2:']) extends CachePurge {
+        $purge = new class ($servers ?? [$this->redis], $collections, $namespaces) extends CachePurge {
             public string $output = '';
 
             #[\Override]

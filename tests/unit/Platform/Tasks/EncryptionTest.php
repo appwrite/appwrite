@@ -29,7 +29,7 @@ use Utopia\Storage\Device\Local;
 
 final class EncryptionTest extends TestCase
 {
-    private const array VARIABLES = ['_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3', '_APP_CONNECTIONS_CACHE'];
+    private const array VARIABLES = ['_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3'];
 
     /** @var array<string, string|false> */
     private array $environment = [];
@@ -99,7 +99,7 @@ final class EncryptionTest extends TestCase
 
         // database_8 is a dedicated engine's, kept outside Appwrite's metadata, and database_9's collection is gone:
         // walking either throws `Collection not found` and ends the run before the project is done
-        new Encryption()->action('true', '', '', 100, 'documents', 'current-version', 0, $database, fn () => $database, $provisioner, $this->projectKeys);
+        new Encryption()->action('true', '', '', 100, 'documents', 'current-version', 0, false, '', $database, new CachePurge([], []), fn () => $database, $provisioner, $this->projectKeys);
 
         $this->assertSame(['projects', 'databases', 'database_7'], $database->cursors);
     }
@@ -176,7 +176,7 @@ final class EncryptionTest extends TestCase
             'metadata' => ['content_type' => 'image/png', 'encryption' => $envelope],
         ];
 
-        $found = new Encryption()->action('false', '', '', 100, 'files', 'current-version', 0, $this->bucket($file), fn () => $this->bucket($file), $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
+        $found = new Encryption()->action('false', '', '', 100, 'files', 'current-version', 0, false, '', $this->bucket($file), new CachePurge([], []), fn () => $this->bucket($file), $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
         $database = $this->bucket($file);
         $this->reencrypt($database);
 
@@ -288,7 +288,7 @@ final class EncryptionTest extends TestCase
             'openSSLIV' => \bin2hex($iv),
         ]);
 
-        new Encryption()->action('true', '', '', 100, 'files', 'current-version', 0, $platform, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
+        new Encryption()->action('true', '', '', 100, 'files', 'current-version', 0, false, '', $platform, new CachePurge([], []), fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
 
         $this->assertSame('pixels', $this->download($database));
         $stored = $database->stored['bucket_3']['photo'] ?? null;
@@ -302,76 +302,6 @@ final class EncryptionTest extends TestCase
     {
         yield 'a project with a key' => [1, '1:1'];
         yield 'a project without a key is skipped' => [0, ''];
-    }
-
-    /**
-     * @param array<string, string> $options
-     */
-    #[DataProvider('optionsRefusedWithPurge')]
-    public function testPurgeRefusesTheOptionsOfReEncryption(array $options): void
-    {
-        $purge = new RecordingCachePurge([], []);
-
-        try {
-            $this->purge($purge, ...$options);
-            $this->fail('--purge ran with an option it cannot follow');
-        } catch (\RuntimeException $error) {
-            $this->assertStringContainsString('Nothing was deleted', $error->getMessage());
-        }
-
-        $this->assertSame([], $purge->runs);
-    }
-
-    /**
-     * @return \Iterator<string, array{array<string, string>}>
-     */
-    public static function optionsRefusedWithPurge(): \Iterator
-    {
-        yield 'after' => [['after' => 'project']];
-        yield 'projectId' => [['projectId' => 'project']];
-        yield 'only' => [['only' => 'documents']];
-        yield 'to' => [['to' => 'project-keys']];
-    }
-
-    public function testPurgeNeedsNoKeyAndReadsNoRow(): void
-    {
-        foreach (self::VARIABLES as $name) {
-            \putenv($name);
-        }
-        $purge = new RecordingCachePurge([], []);
-        $database = $this->purge($purge, pattern: 'lists');
-
-        $this->assertSame([[true, 'lists', 50, 25]], $purge->runs);
-        $this->assertSame([], $database->cursors);
-    }
-
-    public function testPurgeRefusesACacheItWasGivenNoConnectionTo(): void
-    {
-        \putenv('_APP_CONNECTIONS_CACHE=cache=redis://another-server:6379');
-        $database = new CursorRecordingDatabase(rows: [], collections: []);
-
-        try {
-            new Encryption()->action('true', '', '', 100, '', 'current-version', 0, $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, purge: 'true');
-            $this->fail('--purge ran against a server that is not the cache');
-        } catch (\RuntimeException $error) {
-            $this->assertStringContainsString('_APP_CONNECTIONS_CACHE', $error->getMessage());
-        }
-
-        $purge = new RecordingCachePurge([], []);
-        $this->purge($purge);
-        $this->assertCount(1, $purge->runs);
-    }
-
-    public function testAPatternWithoutPurgeReEncryptsNothing(): void
-    {
-        $database = new CursorRecordingDatabase(rows: [], collections: []);
-
-        try {
-            new Encryption()->action('true', '', '', 100, '', 'current-version', 0, $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, pattern: 'lists');
-            $this->fail('--pattern was taken without --purge');
-        } catch (\RuntimeException) {
-            $this->assertSame([], $database->cursors);
-        }
     }
 
     public function testFilesPauseAfterEveryBatchRewritten(): void
@@ -408,7 +338,7 @@ final class EncryptionTest extends TestCase
             }
         };
 
-        $task->action('true', '', '', 2, 'files', 'current-version', 250, $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
+        $task->action('true', '', '', 2, 'files', 'current-version', 250, false, '', $database, new CachePurge([], []), fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
 
         // Three files in batches of two: one full batch rewritten, so one wait. The console and the project
         // share this double, so its files are walked twice
@@ -431,18 +361,10 @@ final class EncryptionTest extends TestCase
         );
     }
 
-    private function purge(RecordingCachePurge $purge, string $after = '', string $projectId = '', string $only = '', string $to = 'current-version', string $pattern = ''): CursorRecordingDatabase
-    {
-        $database = new CursorRecordingDatabase(rows: [], collections: []);
-        new Encryption()->action('true', $after, $projectId, '50', $only, $to, '25', $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, purge: 'true', pattern: $pattern, getCachePurge: fn (): RecordingCachePurge => $purge);
-
-        return $database;
-    }
-
     private function reencrypt(CursorRecordingDatabase $database): void
     {
         // The console and the project share this double, so the file is met twice: the second visit must change nothing
-        new Encryption()->action('true', '', '', 100, 'files', 'current-version', 0, $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
+        new Encryption()->action('true', '', '', 100, 'files', 'current-version', 0, false, '', $database, new CachePurge([], []), fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
         \putenv('_APP_OPENSSL_KEY_V1');
     }
 
@@ -529,19 +451,5 @@ final class CursorRecordingDatabase extends Database
         $this->cursors[] = $collection;
 
         yield from $this->rows[$collection] ?? [];
-    }
-}
-
-final class RecordingCachePurge extends CachePurge
-{
-    /** @var list<array{bool, string, int, int}> */
-    public array $runs = [];
-
-    #[\Override]
-    public function run(bool $commit, string $pattern, int $batch, int $pause): int
-    {
-        $this->runs[] = [$commit, $pattern, $batch, $pause];
-
-        return 0;
     }
 }

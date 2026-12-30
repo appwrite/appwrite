@@ -10,7 +10,6 @@ use Appwrite\Encryption\Project\Owner;
 use Appwrite\Encryption\Rewriter;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Storage\Encryption as FileEncryption;
-use Utopia\Config\Config;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -72,9 +71,10 @@ class Encryption extends Action
             ->param('only', '', new WhiteList(['', 'documents', 'files'], true), 'Re-encrypt only stored documents or only storage files.', true)
             ->param('to', self::TO_CURRENT_VERSION, new WhiteList([self::TO_CURRENT_VERSION, self::TO_PROJECT_KEYS], true), 'What to re-encrypt onto: the current _APP_OPENSSL_KEY version, or each project\'s own key for stored values that have none yet (documents only: file keys stay on the server key). Projects without a key are skipped and fail the run: run migrate first.', true)
             ->param('pause', 100, new Range(0, 60000), 'Milliseconds to wait after each batch of documents that wrote something, and after every --batch files rewritten, so one project never floods its database or storage. With --purge, after each batch of cached keys that deleted something.', true)
-            ->param('purge', false, new Boolean(true), 'Only delete the cached copies of rows that may hold encrypted values, in this region; they are cached again when next read. Without --commit=true, only count them. Not with --after, --projectId, --only or --to=project-keys; --to=current-version is the default, so it is ignored.', true)
+            ->param('purge', false, new Boolean(true), 'Only delete the cached copies of rows that may hold encrypted values, in this region; they are cached again when next read. Run it only once every server is updated, as an older one can cache them decrypted again. Without --commit=true, only count them. Not with --after, --projectId, --only or --to=project-keys; --to=current-version is the default, so it is ignored.', true)
             ->param('pattern', '', new WhiteList(['', CachePurge::DOCUMENTS, CachePurge::LISTS], true), 'With --purge, delete only cached documents or only cached lists of rows.', true)
             ->inject('dbForPlatform')
+            ->inject('cachePurge')
             ->inject('getProjectDB')
             ->inject('databaseFactory')
             ->inject('projectKeys')
@@ -84,23 +84,17 @@ class Encryption extends Action
     /**
      * @param callable(Document): Database $getProjectDB
      * @param (callable(Document): Device)|null $getDeviceForFiles
-     * @param (callable(): CachePurge)|null $getCachePurge
      * @return int How many documents, or moving onto project keys values, or with --purge cached keys, were found or written
      */
-    public function action(bool|string $commit, string $after, string $projectId, int|string $batch, string $only, string $to, int|string $pause, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null, bool|string $purge = false, string $pattern = '', ?callable $getCachePurge = null): int
+    public function action(bool|string $commit, string $after, string $projectId, int|string $batch, string $only, string $to, int|string $pause, bool|string $purge, string $pattern, Database $dbForPlatform, CachePurge $cachePurge, callable $getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null): int
     {
         // Before anything else, as this needs no key and reads no row
         if (\strval($purge) === 'true' || $purge === true) {
             if ($after !== '' || $projectId !== '' || $only !== '' || $to !== self::TO_CURRENT_VERSION) {
                 throw new \RuntimeException('--purge does not re-encrypt: give it without --after, --projectId, --only and --to. Nothing was deleted.');
             }
-            // Another server than the default holds the cache: an empty one would look like a finished purge
-            if ($getCachePurge === null && System::getEnv('_APP_CONNECTIONS_CACHE', '') !== '') {
-                throw new \RuntimeException('--purge only knows the cache at _APP_REDIS_HOST, and _APP_CONNECTIONS_CACHE names another. Nothing was deleted.');
-            }
-            $getCachePurge ??= fn (): CachePurge => new CachePurge([$this->connect()], Config::getParam('collections', []));
 
-            return $getCachePurge()->run(\strval($commit) === 'true' || $commit === true, $pattern, (int) $batch, (int) $pause);
+            return $cachePurge->run(\strval($commit) === 'true' || $commit === true, $pattern, (int) $batch, (int) $pause);
         }
         if ($pattern !== '') {
             throw new \RuntimeException('--pattern needs --purge. Nothing was read.');
@@ -254,24 +248,6 @@ class Encryption extends Action
         Console::success(($commit ? 'Re-encrypted ' : 'Found ') . $total . ' documents with values under an older key version');
 
         return $total;
-    }
-
-    /**
-     * The server the cache is on. The cache itself cannot list its keys.
-     */
-    private function connect(): \Redis
-    {
-        $timeout = (float) System::getEnv('_APP_REDIS_TIMEOUT', 3);
-        $redis = new \Redis();
-        $redis->connect(System::getEnv('_APP_REDIS_HOST', 'redis'), (int) System::getEnv('_APP_REDIS_PORT', '6379'), $timeout);
-        $redis->setOption(\Redis::OPT_READ_TIMEOUT, $timeout);
-
-        $password = System::getEnv('_APP_REDIS_PASS', '');
-        if ($password !== '') {
-            $redis->auth(\array_values(\array_filter([System::getEnv('_APP_REDIS_USER', ''), $password])));
-        }
-
-        return $redis;
     }
 
     protected function wait(int $milliseconds): void

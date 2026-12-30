@@ -12,6 +12,8 @@ use Utopia\Database\Attribute;
  *
  * Whole keys are deleted, whichever release wrote them. Any other key stays: rate limits, collection definitions,
  * the `#state` and `#epoch` records that tell stale entries apart, and documents without encrypted values.
+ *
+ * Run it once no server on such a release is left: one that is still running can write such an entry again.
  */
 class CachePurge
 {
@@ -48,16 +50,22 @@ class CachePurge
 
     private bool $files = false;
 
+    /** @var list<string> */
+    private readonly array $namespaces;
+
     /**
-     * @param list<\Redis> $servers Every server the cache is spread over
+     * @param list<\Redis> $servers Every server the cache is spread over. Without one, run() fails
      * @param array<string, array<string, array<string, mixed>>> $collections The `collections` config
-     * @param list<string> $namespaces What the cache puts in front of its keys
+     * @param list<string> $namespaces What the cache puts in front of its keys, as given to `Cache::withNamespace()`
      */
     public function __construct(
         private readonly array $servers,
         array $collections,
-        private readonly array $namespaces = [''],
+        array $namespaces = [''],
     ) {
+        // The cache lowercases a key with its namespace
+        $this->namespaces = \array_map(\strtolower(...), $namespaces);
+
         foreach ($collections as $group => $members) {
             foreach ($members as $id => $collection) {
                 // A `subQuery*` filter embeds rows of another collection, and does not say which
@@ -91,9 +99,14 @@ class CachePurge
      */
     public function run(bool $commit, string $pattern, int $batch, int $pause): int
     {
+        if ($this->servers === []) {
+            throw new \RuntimeException('No cache server was given to purge, so nothing was deleted. If _APP_CONNECTIONS_CACHE is set, run it once per server, with that empty and the server as _APP_REDIS_HOST.');
+        }
+
         /** @var array<string, array{keys: int, bytes: int}> $counts */
         $counts = [];
         $failed = 0;
+        $unknown = 0;
         $stopped = null;
 
         try {
@@ -107,7 +120,18 @@ class CachePurge
 
                     $names = [];
                     foreach ($keys as $key) {
-                        $name = $this->getName($key, $pattern);
+                        // Only the records beside entries have a #, which no ID can
+                        if (\str_contains($key, '#')) {
+                            continue;
+                        }
+
+                        $entry = $this->getEntry($key);
+                        if ($entry === null) {
+                            $unknown += $this->isPrefixed($key) ? 1 : 0;
+                            continue;
+                        }
+
+                        $name = $this->getName($entry[0], $entry[1], $pattern);
                         if ($name !== null) {
                             $names[$key] = $name;
                         }
@@ -142,12 +166,14 @@ class CachePurge
 
         $total = \array_sum(\array_column($counts, 'keys'));
         $summary = ($commit ? 'Deleted ' : 'Found ') . $total . ' cached keys that may hold decrypted values';
-        if ($stopped !== null || $failed > 0) {
+        $problems = [
+            ...($stopped !== null ? ['The purge stopped before the end of the cache. Run it again.'] : []),
+            ...($failed > 0 ? [$failed . ' keys could not be checked or deleted. Run it again.'] : []),
+            ...($unknown > 0 ? [$unknown . ' keys look like cached rows behind a prefix that is not known, and were left. Run it again with that prefix as _APP_CACHE_NAMESPACE.'] : []),
+        ];
+        if ($problems !== []) {
             $this->print($summary . ', not complete');
-            throw new \RuntimeException(
-                ($stopped !== null ? 'The purge stopped before the end of the cache' : $failed . ' keys could not be checked or deleted') . '. Run it again.',
-                previous: $stopped
-            );
+            throw new \RuntimeException(\implode(' ', $problems), previous: $stopped);
         }
         $this->print($summary);
 
@@ -187,15 +213,12 @@ class CachePurge
     }
 
     /**
-     * What a key is counted as, or null for one to keep. Never an ID, as this is printed.
+     * The parts of a cache entry's key before and after `:collection:`, or null when it is not one under a known namespace.
+     *
+     * @return array{list<string>, list<string>}|null
      */
-    private function getName(string $key, string $pattern): ?string
+    private function getEntry(string $key): ?array
     {
-        // Only the records beside entries have a #, which no ID can
-        if (\str_contains($key, '#')) {
-            return null;
-        }
-
         foreach ($this->namespaces as $namespace) {
             if (!\str_starts_with($key, $namespace)) {
                 continue;
@@ -203,16 +226,42 @@ class CachePurge
 
             [$scope, $target] = \explode(':collection:', \substr($key, \strlen($namespace)), 2) + [1 => ''];
             $scope = \explode(':', $scope);
-            $target = \explode(':', $target, 2);
-
-            if (\str_ends_with($scope[0], '-cache') && ($scope[\count($scope) - 2] ?? '') === 'database') {
-                // With a second part it is the version of the lists, which a read filling them compares
-                return \count($target) === 1 && $target[0] !== '' && $pattern !== self::DOCUMENTS ? 'row lists' : null;
+            if ($this->isCacheName($scope[0])) {
+                return [$scope, \explode(':', $target, 2)];
             }
+        }
 
-            if (\str_contains($scope[0], '-cache-')) {
-                return ($target[1] ?? '') !== '' && $pattern !== self::LISTS ? $this->getDocumentsName($target[0]) : null;
-            }
+        return null;
+    }
+
+    /**
+     * Whether a key that is no entry would be one without what is in front of it.
+     */
+    private function isPrefixed(string $key): bool
+    {
+        return \array_any(\explode(':', \explode(':collection:', $key, 2)[0]), $this->isCacheName(...));
+    }
+
+    private function isCacheName(string $part): bool
+    {
+        return \str_contains($part, '-cache-') || \str_ends_with($part, '-cache');
+    }
+
+    /**
+     * What an entry is counted as, or null for one to keep. Never an ID, as this is printed.
+     *
+     * @param list<string> $scope
+     * @param list<string> $target
+     */
+    private function getName(array $scope, array $target, string $pattern): ?string
+    {
+        if (\str_ends_with($scope[0], '-cache') && ($scope[\count($scope) - 2] ?? '') === 'database') {
+            // With a second part it is the version of the lists, which a read filling them compares
+            return \count($target) === 1 && $target[0] !== '' && $pattern !== self::DOCUMENTS ? 'row lists' : null;
+        }
+
+        if (\str_contains($scope[0], '-cache-')) {
+            return ($target[1] ?? '') !== '' && $pattern !== self::LISTS ? $this->getDocumentsName($target[0]) : null;
         }
 
         return null;
