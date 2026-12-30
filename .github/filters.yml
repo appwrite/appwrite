@@ -418,7 +418,7 @@ worker-errors:
   - 'rust-toolchain.toml'
   - 'apps/worker-errors/**'
   - 'crates/appwrite/{errors,logging,worker}/**'
-  - 'crates/utopia/{async,cache,circuit-breaker,clickhouse,client,config,database,dsn,mongo,php-std,pools,query,queue,span,system,telemetry,user-agent,validators}/**'
+  - 'crates/utopia/{async,cache,circuit-breaker,clickhouse,client,config,database,dsn,mongo,php-std,pools,query,queue,span,storage,system,telemetry,user-agent,validators}/**'
 
 worker-executions:
   - 'Cargo.toml'
