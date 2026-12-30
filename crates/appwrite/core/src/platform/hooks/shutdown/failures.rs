@@ -185,6 +185,7 @@ fn method(authentication: crate::platform::Authentication) -> &'static str {
         EmailOtp => "email-otp",
         Passkey => "passkey",
         Qr => "qr",
+        Ldap => "ldap",
     }
 }
 

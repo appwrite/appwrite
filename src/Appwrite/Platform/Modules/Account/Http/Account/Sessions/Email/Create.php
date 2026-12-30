@@ -66,6 +66,7 @@ class Create extends Action
             ->label('auth.type', 'email-password')
             ->label('audits.event', 'session.create')
             ->label('audits.resource', 'user/{response.userId}')
+            ->label('audits.data', ['method' => 'email-password'])
             ->label('audits.userId', '{response.userId}')
             ->label('sdk', new Method(
                 namespace: 'account',

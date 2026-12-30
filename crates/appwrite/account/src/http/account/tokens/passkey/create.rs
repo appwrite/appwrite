@@ -1,5 +1,6 @@
 //! `POST /v1/account/tokens/passkey`: `Modules/Account/Http/Account/Tokens/Passkey/Create.php`.
 
+use serde_json::json;
 use utopia_http::Response;
 
 use appwrite_core::database::unique_id;
@@ -38,6 +39,8 @@ pub async fn action(context: &mut ActionContext<'_>, _: Params) -> Result<Respon
     let ceremony = passkeys::start(context)?;
     let challenge = ceremony.authenticate().map_err(|error| Error::internal(error.to_string()))?;
     context.commit();
-    let stored = passkeys::issue(context, &unique_id(), &ceremony, &challenge).await?;
+    let stored =
+        passkeys::issue(context, &unique_id(), passkeys::AUTHENTICATION, &ceremony, &challenge, None, json!([]))
+            .await?;
     Ok(passkeys::respond(context, &stored, "", challenge))
 }

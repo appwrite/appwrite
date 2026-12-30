@@ -89,11 +89,16 @@ impl Context {
     /// The session a sign-in created, for a client whose origin is not verified:
     /// `X-Fallback-Cookies: {"<key>": "<encoded>"}` (`json_encode`, slashes escaped).
     pub fn fallback_session(&self, response: &mut Response, encoded: &str) {
+        self.fallback_cookie(response, &self.store.key, encoded);
+    }
+
+    /// `X-Fallback-Cookies` with `key` alone, for a client whose origin is not verified.
+    pub fn fallback_cookie(&self, response: &mut Response, key: &str, encoded: &str) {
         if self.domain_verification() {
             return;
         }
         let mut fallback = serde_json::Map::new();
-        fallback.insert(self.store.key.clone(), serde_json::Value::String(encoded.to_owned()));
+        fallback.insert(key.to_owned(), serde_json::Value::String(encoded.to_owned()));
         response.add("x-fallback-cookies", &json_encode(&serde_json::Value::Object(fallback)));
     }
 

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Auth;
 
 use Appwrite\Auth\Attempt;
-use Appwrite\Event\Message\AuditFailure;
+use Appwrite\Event\Message\Audit as AuditMessage;
 use Appwrite\Event\Publisher\Audit as AuditPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Utopia\Request;
@@ -86,7 +86,7 @@ final class AttemptTest extends TestCase
         ]);
     }
 
-    private function failed(Attempt $attempt, Request $request, Document $user = new Document(), bool|string $admitted = true, string $secret = self::SECRET): AuditFailure
+    private function failed(Attempt $attempt, Request $request, Document $user = new Document(), bool|string $admitted = true, string $secret = self::SECRET): AuditMessage
     {
         $route = $this->emailSession();
 
@@ -171,8 +171,8 @@ final class AttemptTest extends TestCase
         $project = $this->project();
 
         $this->assertSame(
-            $this->failed(new Attempt(), $this->request(['email' => 'ada@example.com']))->details['identifier'],
-            $this->failed(new Attempt(), $this->request(['email' => ' ADA@example.com '], '198.51.100.7'))->details['identifier'],
+            $this->failed(new Attempt(), $this->request(['email' => 'ada@example.com']))->data['identifier'],
+            $this->failed(new Attempt(), $this->request(['email' => ' ADA@example.com '], '198.51.100.7'))->data['identifier'],
         );
         $this->assertNotSame(Attempt::hash(self::SECRET, $project, 'ada@example.com'), Attempt::hash(self::SECRET, $project, 'bob@example.com'));
         // Scoped to the project and keyed by the server's secret.
@@ -229,11 +229,34 @@ final class AttemptTest extends TestCase
 
     public function testTheFirstDroppedFailureSaysSo(): void
     {
-        $details = $this->failed(new Attempt(), $this->request(['email' => self::EMAIL]), admitted: 'limited')->details;
+        $details = $this->failed(new Attempt(), $this->request(['email' => self::EMAIL]), admitted: 'limited')->data;
 
         $this->assertTrue($details['limited']);
         $this->assertSame(Attempt::LIMIT, $details['limit']);
         $this->assertSame(Attempt::WINDOW, $details['window']);
-        $this->assertArrayNotHasKey('limited', $this->failed(new Attempt(), $this->request([]))->details);
+        $this->assertArrayNotHasKey('limited', $this->failed(new Attempt(), $this->request([]))->data);
+    }
+
+    public function testTheRouteDetailsAreKeptUnderTheFailure(): void
+    {
+        $route = $this->emailSession()->label('audits.data', ['method' => 'oauth2', 'provider' => 'github', 'error' => 'spoofed', 'password' => 'leaked']);
+
+        $message = (new Attempt())->failure(
+            event: 'session.create.failed',
+            route: $route,
+            request: $this->request(['email' => self::EMAIL, 'password' => self::PASSWORD]),
+            project: $this->project(),
+            user: new Document(),
+            impersonator: new Document(),
+            mode: APP_MODE_DEFAULT,
+            error: Exception::USER_INVALID_CREDENTIALS,
+            code: 401,
+            secret: self::SECRET,
+        )->toArray();
+
+        $this->assertSame('oauth2', $message['data']['method']);
+        $this->assertSame('github', $message['data']['provider']);
+        $this->assertSame('user_invalid_credentials', $message['data']['error']);
+        $this->assertArrayNotHasKey('password', $message['data']);
     }
 }

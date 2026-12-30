@@ -34,8 +34,10 @@ const DRY_RUN: [(&str, &str); 3] =
     [("x-appwrite-shadow", "1"), ("x-appwrite-shadow-key", SHADOW_KEY), ("x-appwrite-shadow-effects", "1")];
 
 /// The times a run takes as now, and what each run generates for itself, at any depth of an answer.
-const GENERATED: [&str; 13] = [
+const GENERATED: [&str; 14] = [
     "challenge",
+    // The handle a person has in their passkeys.
+    "id",
     "$createdAt",
     "$updatedAt",
     "accessedAt",
@@ -138,8 +140,13 @@ fn without_generated_ids(text: &str) -> String {
 
 /// The `name=value` of the session cookie `answer` set, for a `Cookie` header.
 fn session_cookie(answer: &Answer) -> String {
+    cookie(answer, "a_session_p1=")
+}
+
+/// The `name=value` of the cookie `answer` set that starts with `name`.
+fn cookie(answer: &Answer, name: &str) -> String {
     let cookies = answer.headers.get("set-cookie").map(String::as_str).unwrap_or_default();
-    let start = cookies.find("a_session_p1=").unwrap_or_else(|| panic!("no session cookie in {cookies}"));
+    let start = cookies.find(name).unwrap_or_else(|| panic!("no {name} cookie in {cookies}"));
     cookies[start..].split(';').next().unwrap_or_default().to_owned()
 }
 
@@ -267,7 +274,7 @@ async fn account_writes_story() {
     let code = rig.queued("v1-mails")["variables"]["otp"].as_str().unwrap().to_owned();
     let redeem = json!({"tokenId": token.body["$id"], "secret": code});
     let route = "/v1/account/sessions/token";
-    rig.write("POST", route, route, &[], Some(redeem), 201).await;
+    let browser = rig.write("POST", route, route, &[], Some(redeem), 201).await;
 
     let route = "/v1/account/tokens/magic-url";
     rig.write("POST", route, route, &[], Some(json!({"userId": "mu", "email": "mu@example.com"})), 201).await;
@@ -392,6 +399,49 @@ async fn account_writes_story() {
     let signed_in = rig.write("PUT", route, route, &[], Some(completed), 201).await;
     assert_eq!(signed_in.body["userId"], "u1");
     assert!(signed_in.body["secret"].as_str().is_some_and(|secret| !secret.is_empty()));
+
+    // Ada registers another passkey, and approves a sign-in on another device.
+    let route = "/v1/account/passkeys";
+    let started = rig.write("POST", route, route, &[ADA], Some(json!({"passkeyId": "k5"})), 201).await;
+    let mut credential = passkey("webauthn.create", &started.body["publicKey"], |_| {
+        let point = key.verifying_key().to_sec1_point(false);
+        let mut data = authenticator_data(0x40, 0);
+        data.extend([0; 16]);
+        data.extend([0, 16]);
+        data.extend([8; 16]);
+        // The COSE key of an ES256 passkey.
+        data.extend([0xa5, 1, 2, 3, 0x26, 0x20, 1, 0x21, 0x58, 32]);
+        data.extend(point.x().unwrap());
+        data.extend([0x22, 0x58, 32]);
+        data.extend(point.y().unwrap());
+        let mut attestation = b"\xa3\x63fmt\x64none\x67attStmt\xa0\x68authData\x58".to_vec();
+        attestation.push(data.len() as u8);
+        attestation.extend(data);
+        vec![("attestationObject", base64url(&attestation))]
+    });
+    credential["id"] = json!(base64url(&[8; 16]));
+    credential["rawId"] = credential["id"].clone();
+    let route = "/v1/account/passkeys/:passkeyId/verification";
+    let target = "/v1/account/passkeys/k5/verification";
+    rig.write("PUT", route, target, &[ADA], Some(json!({"credential": credential})), 200).await;
+    let route = "/v1/account/tokens/qr";
+    let token = rig.write("POST", route, route, &[], Some(json!({"url": "http://localhost/qr"})), 201).await;
+    let target = format!("/v1/account/tokens/qr/{}/status", token.body["$id"].as_str().unwrap());
+    let route = "/v1/account/tokens/qr/:tokenId/status";
+    rig.write("PATCH", route, &target, &[ADA], Some(json!({"status": "approved"})), 200).await;
+
+    // A browser gets a device, which takes its session in, switches to that session and signs out.
+    let signed_in = session_cookie(&browser);
+    let route = "/v1/account/devices";
+    let device = rig.write("POST", route, route, &[("cookie", &signed_in)], Some(json!({})), 201).await;
+    assert_eq!(device.body["activeSessionId"], browser.body["$id"]);
+    let held = cookie(&device, "a_device_p1=");
+    let route = "/v1/account/devices/:deviceId/session";
+    let switch = json!({"sessionId": browser.body["$id"]});
+    let target = "/v1/account/devices/current/session";
+    rig.write("PATCH", route, target, &[("cookie", &held)], Some(switch), 200).await;
+    let route = "/v1/account/devices/:deviceId";
+    rig.write("DELETE", route, "/v1/account/devices/current", &[("cookie", &held)], None, 204).await;
 
     let route = "/v1/account/targets/push";
     rig.write("POST", route, route, &[ADA], Some(json!({"targetId": "push1", "identifier": "token-1"})), 201).await;

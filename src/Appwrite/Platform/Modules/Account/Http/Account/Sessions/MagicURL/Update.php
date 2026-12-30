@@ -51,6 +51,7 @@ class Update extends Base
             ->label('scope', 'sessions.write')
             ->label('audits.event', 'session.create')
             ->label('audits.resource', 'user/{response.userId}')
+            ->label('audits.data', ['method' => 'magic-url'])
             ->label('audits.userId', '{response.userId}')
             ->label('sdk', new Method(
                 namespace: 'account',

@@ -3,7 +3,6 @@
 namespace Appwrite\Event\Publisher;
 
 use Appwrite\Event\Message\Audit as AuditMessage;
-use Appwrite\Event\Message\AuditFailure;
 use Utopia\Console\Console;
 use Utopia\Queue\Publisher\Synchronous as Publisher;
 use Utopia\Queue\Queue;
@@ -18,7 +17,7 @@ readonly class Audit extends Base
         parent::__construct($publisher);
     }
 
-    public function enqueue(AuditMessage|AuditFailure $message): string|bool
+    public function enqueue(AuditMessage $message): string|bool
     {
         if (System::getEnv('_APP_EDITION', 'self-hosted') === 'self-hosted') {
             return false;

@@ -32,7 +32,7 @@ fn public_key(key: &Json) -> Option<String> {
 }
 
 /// `Jwks::fetch()`: the provider's RSA signing keys as PEM, by key ID.
-pub(crate) async fn fetch(url: &'static str) -> Outcome<HashMap<String, String>> {
+pub async fn fetch(url: &str) -> Outcome<HashMap<String, String>> {
     let unavailable = || invalid("Failed to fetch the provider signing keys. Please try again.");
     let malformed = || invalid("The provider returned an invalid signing key document. Please try again.");
     let client = client()

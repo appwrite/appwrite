@@ -2,8 +2,8 @@
 
 namespace Appwrite\Auth;
 
+use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Message\Audit as AuditMessage;
-use Appwrite\Event\Message\AuditFailure;
 use Appwrite\Utopia\Request;
 use Utopia\Abuse\Adapter\TimeLimit;
 use Utopia\Database\Document;
@@ -135,7 +135,7 @@ final class Attempt
         int $code,
         string $secret,
         bool|string $admitted = true,
-    ): AuditFailure {
+    ): AuditMessage {
         $account = $user->isEmpty() ? $this->user : $user;
 
         [$identifierType, $identifier] = $this->identifier($request, $project, $secret);
@@ -158,36 +158,36 @@ final class Attempt
             $resource = $identifier !== '' ? 'identifier/' . $identifier : 'ip/' . $request->getIP();
         }
 
-        // The sign-in method a route declares: the `auth.type` label, or `method` of its `audits.data` label where it has one.
-        $data = $route->getLabel('audits.data', []);
-        $method = \is_array($data) && \is_string($data['method'] ?? null) ? $data['method'] : $route->getLabel('auth.type', '');
+        // The details the route declares for every request (its `audits.data` label, as the audits shutdown hook
+        // merges them), under the failure's. The sign-in method falls back to the route's `auth.type` label.
+        $routeData = $route->getLabel('audits.data', []);
+        $routeData = \is_array($routeData) ? $routeData : [];
+        $method = $route->getLabel('auth.type', '');
+        $routeData['method'] ??= \is_string($method) ? $method : '';
 
-        $details = [
+        $data = [
             'error' => $error,
             'code' => $code,
-            'method' => \is_string($method) ? $method : '',
             'identifier' => $identifier,
             'identifierType' => $identifier !== '' ? $identifierType : '',
         ];
         if ($admitted === 'limited') {
-            $details += ['limited' => true, 'limit' => self::LIMIT, 'window' => self::WINDOW];
+            $data += ['limited' => true, 'limit' => self::LIMIT, 'window' => self::WINDOW];
         }
 
-        return new AuditFailure(
-            audit: new AuditMessage(
-                event: $event,
-                project: $project,
-                user: $actor,
-                impersonatorUser: $impersonator,
-                resource: $resource,
-                mode: $mode,
-                ip: $request->getIP(),
-                userAgent: $request->getUserAgent(''),
-                hostname: $request->getHostname(),
-                sdk: \strtolower($request->getHeaderLine('x-sdk-name', '')),
-                sdkVersion: $request->getHeaderLine('x-sdk-version', ''),
-            ),
-            details: $details,
+        return new AuditMessage(
+            event: $event,
+            project: $project,
+            user: $actor,
+            impersonatorUser: $impersonator,
+            resource: $resource,
+            mode: $mode,
+            ip: $request->getIP(),
+            userAgent: $request->getUserAgent(''),
+            hostname: $request->getHostname(),
+            sdk: \strtolower($request->getHeaderLine('x-sdk-name', '')),
+            sdkVersion: $request->getHeaderLine('x-sdk-version', ''),
+            data: AuditContext::filterData(\array_merge($routeData, $data)),
         );
     }
 

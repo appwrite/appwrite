@@ -325,9 +325,10 @@ impl LogFormat {
 /// The access log's settings ([`crate::telemetry::log_access`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AccessLog {
-    /// `_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET`: the share, 0 to 1, of the successful `GET`s with no
-    /// credential that are logged. 1, the default, logs them all; every other request is logged.
-    pub sample_2xx_get: f64,
+    /// `_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET`: the share, 0 to 1, of the successful
+    /// `GET`s a credential (session, JWT, key) authenticated that are logged. 1, the default, logs
+    /// them all; every other request, a guest's included, is always logged.
+    pub sample_authenticated_2xx_get: f64,
 }
 
 impl AccessLog {
@@ -336,11 +337,11 @@ impl AccessLog {
         let enabled = raw("_APP_RUST_ACCESS_LOG")
             .is_some_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "enabled" | "true" | "1"));
         // Read raw so the literal "0" logs none of them.
-        let sample_2xx_get = raw("_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET")
+        let sample_authenticated_2xx_get = raw("_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET")
             .and_then(|value| value.trim().parse::<f64>().ok())
             .filter(|value| (0.0..=1.0).contains(value))
             .unwrap_or(1.0);
-        enabled.then_some(Self { sample_2xx_get })
+        enabled.then_some(Self { sample_authenticated_2xx_get })
     }
 }
 
@@ -441,8 +442,9 @@ pub struct Config {
     pub slow_request: Duration,
     /// `_APP_RUST_LOG_FORMAT`: how log lines are written ([`LogFormat`]).
     pub log_format: LogFormat,
-    /// `_APP_RUST_ACCESS_LOG` and `_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET`: one line for each request
-    /// answered ([`crate::telemetry::log_access`]); `None`, the default, writes none.
+    /// `_APP_RUST_ACCESS_LOG` and `_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET`: one line
+    /// for each request answered ([`crate::telemetry::log_access`]); `None`, the default, writes
+    /// none.
     pub access_log: Option<AccessLog>,
     /// Temporary Cloud create and PATCH verification fraction. Zero disables readback.
     pub create_readback_rate: f64,
@@ -472,8 +474,12 @@ pub struct Config {
     /// executions run on.
     pub executor_host: String,
     pub executor_secret: utopia_config::Secret<String>,
+    /// `_APP_JOBS_HOST` and `_APP_JOBS_SECRET`: the OpenRuntimes jobs service builds run on.
+    pub jobs_host: String,
+    pub jobs_secret: utopia_config::Secret<String>,
     /// `_APP_VCS_GITHUB_WEBHOOK_SECRET`: what GitHub signs its webhooks with; empty when unset.
     pub github_webhook_secret: utopia_config::Secret<String>,
+    pub vcs: Vcs,
     /// `_APP_REVIEWS_SECRET`: what the review service proves itself with; empty when unset.
     pub reviews_secret: utopia_config::Secret<String>,
     pub functions_runtimes: Vec<String>,
@@ -513,6 +519,9 @@ pub struct Config {
     /// The scheme the OAuth2 and magic URL links use: `http` when
     /// `_APP_OPTIONS_FORCE_HTTPS` is `disabled`, else `https`.
     pub link_scheme: &'static str,
+    /// The scheme of the links to a deployment's own address, which the router serves: `https` when
+    /// either `_APP_OPTIONS_FORCE_HTTPS` or `_APP_OPTIONS_ROUTER_FORCE_HTTPS` forces it.
+    pub preview_scheme: &'static str,
     /// `_APP_CONSOLE_ROOT_SESSION=enabled`: console cookies go on the
     /// registrable domain.
     pub console_root_session: bool,
@@ -559,6 +568,50 @@ pub struct Config {
     pub executions_dsn: String,
     /// `_APP_MAINTENANCE_RETENTION_EXECUTION`: how long an execution is kept, in seconds; 0 keeps it forever.
     pub executions_retention: i64,
+}
+
+/// How the Git providers are reached (`app/config/vcs.php`). What a provider does not use, or this
+/// server does not set, is empty.
+#[derive(Debug, Clone)]
+pub struct Vcs {
+    pub github_app_id: String,
+    pub github_private_key: utopia_config::Secret<String>,
+    pub gitlab_endpoint: String,
+    pub gitlab_webhook_secret: utopia_config::Secret<String>,
+    pub gitea_endpoint: String,
+    pub gitea_webhook_secret: utopia_config::Secret<String>,
+    pub bitbucket_webhook_secret: utopia_config::Secret<String>,
+    pub origin_client_id: String,
+    pub origin_private_key: utopia_config::Secret<String>,
+    pub entire_plugin: String,
+    pub entire_private_key: utopia_config::Secret<String>,
+    pub entire_issuer: String,
+    pub entire_endpoint: String,
+    /// `_APP_VCS_WEBHOOK_URL`: where the providers send their webhooks, when it is not
+    /// `_APP_DOMAIN`.
+    pub webhook_url: String,
+}
+
+impl Vcs {
+    fn from_env() -> Self {
+        let text = |name: &str, default: &str| env_or(name, default).into_owned();
+        Self {
+            github_app_id: text("_APP_VCS_GITHUB_APP_ID", ""),
+            github_private_key: text("_APP_VCS_GITHUB_PRIVATE_KEY", "").into(),
+            gitlab_endpoint: text("_APP_VCS_GITLAB_ENDPOINT", "https://gitlab.com"),
+            gitlab_webhook_secret: text("_APP_VCS_GITLAB_WEBHOOK_SECRET", "").into(),
+            gitea_endpoint: text("_APP_VCS_GITEA_ENDPOINT", ""),
+            gitea_webhook_secret: text("_APP_VCS_GITEA_WEBHOOK_SECRET", "").into(),
+            bitbucket_webhook_secret: text("_APP_VCS_BITBUCKET_WEBHOOK_SECRET", "").into(),
+            origin_client_id: text("_APP_VCS_ORIGIN_CLIENT_ID", ""),
+            origin_private_key: text("_APP_VCS_ORIGIN_PRIVATE_KEY", "").into(),
+            entire_plugin: text("_APP_VCS_ENTIRE_PLUGIN", ""),
+            entire_private_key: text("_APP_VCS_ENTIRE_PRIVATE_KEY", "").into(),
+            entire_issuer: text("_APP_VCS_ENTIRE_ISSUER", ""),
+            entire_endpoint: text("_APP_VCS_ENTIRE_ENDPOINT", "https://us.auth.entire.io"),
+            webhook_url: text("_APP_VCS_WEBHOOK_URL", ""),
+        }
+    }
 }
 
 /// The entries of a comma-separated list of domains as `general.php` reads them: `explode(',')`
@@ -816,7 +869,10 @@ impl Config {
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             executor_host: env_or("_APP_EXECUTOR_HOST", "").into_owned(),
             executor_secret: env_or("_APP_EXECUTOR_SECRET", "").into_owned().into(),
+            jobs_host: env_or("_APP_JOBS_HOST", "").into_owned(),
+            jobs_secret: env_or("_APP_JOBS_SECRET", "").into_owned().into(),
             github_webhook_secret: env_or("_APP_VCS_GITHUB_WEBHOOK_SECRET", "").into_owned().into(),
+            vcs: Vcs::from_env(),
             reviews_secret: env_or("_APP_REVIEWS_SECRET", "").into_owned().into(),
             // Only an unset, empty or "0" setting means unrestricted. Preserve empty
             // entries and whitespace in a configured list, just like PHP explode().
@@ -849,6 +905,13 @@ impl Config {
             system_email_name: env_or("_APP_SYSTEM_EMAIL_NAME", "Appwrite Server").into_owned(),
             console_url_explicit: env("_APP_CONSOLE_URL").is_some(),
             link_scheme: if env("_APP_OPTIONS_FORCE_HTTPS").as_deref() == Some("disabled") { "http" } else { "https" },
+            preview_scheme: if env("_APP_OPTIONS_FORCE_HTTPS").as_deref() == Some("disabled")
+                && env_or("_APP_OPTIONS_ROUTER_FORCE_HTTPS", "disabled") != "enabled"
+            {
+                "http"
+            } else {
+                "https"
+            },
             console_root_session: env_or("_APP_CONSOLE_ROOT_SESSION", "disabled") == "enabled",
             console_trusted_projects: list(env("_APP_CONSOLE_TRUSTED_PROJECTS")),
             rules_md5: env_or("_APP_RULES_FORMAT", "") == "md5",
@@ -1007,14 +1070,17 @@ mod tests {
         assert_eq!(from(&[]), None);
         assert_eq!(from(&[("_APP_RUST_ACCESS_LOG", "disabled")]), None);
         assert_eq!(from(&[("_APP_RUST_ACCESS_LOG", "0")]), None);
-        assert_eq!(from(&[("_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET", "0.5")]), None);
+        assert_eq!(from(&[("_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET", "0.5")]), None);
         for value in ["enabled", "true", "1", "Enabled"] {
-            assert_eq!(from(&[("_APP_RUST_ACCESS_LOG", value)]), Some(AccessLog { sample_2xx_get: 1.0 }), "{value}");
+            let all = Some(AccessLog { sample_authenticated_2xx_get: 1.0 });
+            assert_eq!(from(&[("_APP_RUST_ACCESS_LOG", value)]), all, "{value}");
         }
-        let sampled = |rate: &str| {
-            from(&[("_APP_RUST_ACCESS_LOG", "enabled"), ("_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET", rate)])
-                .map(|log| log.sample_2xx_get)
+        let sampled = |name: &str, rate: &str| {
+            from(&[("_APP_RUST_ACCESS_LOG", "enabled"), (name, rate)]).map(|log| log.sample_authenticated_2xx_get)
         };
+        // The variable before it sampled the requests without credentials: it is not read.
+        assert_eq!(sampled("_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET", "0.25"), Some(1.0));
+        let sampled = |rate: &str| sampled("_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET", rate);
         assert_eq!(sampled("0.25"), Some(0.25));
         assert_eq!(sampled("0"), Some(0.0));
         // Out of range or not a number: all of them.

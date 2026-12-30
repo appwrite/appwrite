@@ -67,7 +67,7 @@ where
 
     fn call(&mut self, mut request: Request) -> Self::Future {
         let id = request_id::resolve(request.header(request_id::HEADER));
-        request.set_header(request_id::HEADER, id.clone());
+        request.set_request_id(request_id::HEADER, id.clone());
         let span = if self.span {
             // The project the request names; the one it resolves to is recorded once known.
             let project = request.header("x-appwrite-project").filter(|project| !project.is_empty());
@@ -444,7 +444,7 @@ impl<S> Layer<S> for TelemetryLayer {
 #[derive(Clone)]
 pub(super) struct AccessLog {
     state: Arc<State>,
-    sample_2xx_get: f64,
+    sample_authenticated_2xx_get: f64,
 }
 
 impl AccessLog {
@@ -452,7 +452,7 @@ impl AccessLog {
     /// writes none: the live process already logs each request it gets a copy of.
     pub(super) fn new(state: &Arc<State>) -> Option<Self> {
         let config = state.config.access_log.filter(|_| !state.is_shadow())?;
-        Some(Self { state: state.clone(), sample_2xx_get: config.sample_2xx_get })
+        Some(Self { state: state.clone(), sample_authenticated_2xx_get: config.sample_authenticated_2xx_get })
     }
 
     /// What the line needs of `request` as it arrived.
@@ -461,6 +461,8 @@ impl AccessLog {
         let remote = request.remote_addr().unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
         Arrived {
             id: request.header(request_id::HEADER).unwrap_or_default().to_owned(),
+            trace_id: request.header(request_id::TRACEPARENT).and_then(request_id::trace_id).map(str::to_owned),
+            body_size: request.body().len(),
             ip: crate::network::client_ip(remote, request.headers(), &config.trusted_headers, &config.trusted_proxies),
             host: super::context::trusted_hostname(request, &config.trusted_proxies),
             user_agent: request.header("user-agent").unwrap_or_default().to_owned(),
@@ -471,6 +473,8 @@ impl AccessLog {
 /// What the access log writes of a request as it arrived.
 struct Arrived {
     id: String,
+    trace_id: Option<String>,
+    body_size: usize,
     ip: String,
     host: String,
     user_agent: String,
@@ -503,7 +507,7 @@ where
         let start = Instant::now();
         let method = request.method().to_owned();
         let scheme = request.protocol();
-        let request_size = request.size();
+        let request_size = request.incoming_size();
         let auth = telemetry::auth_scheme(|name| request.header(name).is_some_and(|value| !value.is_empty()));
         let access = self.access.clone().map(|log| {
             let arrived = log.arrived(&request);
@@ -553,6 +557,7 @@ where
                 auth: &auth,
             };
             http.ended(&served);
+            http.security(&served, response.extensions().get::<telemetry::ErrorKind>().copied());
             http.write_ended(&served, &pools);
             if served.status == 408 && http.list_timeouts_enabled() {
                 http.list_timeout(&served, response.extensions_mut().remove::<telemetry::ListTimeoutStage>());
@@ -566,13 +571,16 @@ where
                     .is_some_and(|error| error.0 == crate::ErrorType::DatabaseTimeout.name());
                 let (connected, longest) = (telemetry::connected(&pools), telemetry::longest_call(&pools));
                 let limit = answer.state.config.statement_timeout;
-                if telemetry::slow(served.duration, connected, longest, timed_out, limit) {
+                // Outside work takes the place of the time on a connection.
+                let worked = if answer.waits_outside { served.duration } else { connected };
+                if telemetry::slow(served.duration, worked, longest, timed_out, limit) {
                     let hooks = answer.state.hooks.clone();
                     let answer = super::SlowAnswer {
                         state: answer.state,
                         project: answer.project,
                         plan: answer.plan,
                         route: served.route.unwrap_or(""),
+                        waits_outside: answer.waits_outside,
                         status: served.status,
                         total: served.duration,
                         connected,
@@ -600,16 +608,20 @@ where
                 let config = &log.state.config;
                 let line = telemetry::Access {
                     id: &arrived.id,
+                    trace_id: arrived.trace_id.as_deref(),
                     ip: &arrived.ip,
                     user_agent: &arrived.user_agent,
                     host: &arrived.host,
                     project: &matched.project,
                     user: &matched.user.id,
+                    auth: &matched.auth,
+                    request_body_size: arrived.body_size,
+                    response_body_size: response.body_size(),
                     mode: matched.mode,
                     region: &config.region,
                     service: &config.telemetry_service,
                 };
-                telemetry::log_access(&served, &line, log.sample_2xx_get);
+                telemetry::log_access(&served, &line, log.sample_authenticated_2xx_get);
             }
             telemetry::log_if_slow(slow, &served, &matched.project, matched.mode, &matched.user, &pools);
             let error = response.extensions_mut().remove::<telemetry::ErrorKind>();

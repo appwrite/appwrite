@@ -52,6 +52,19 @@ impl KeyType {
             _ => KeyType::Unknown,
         }
     }
+
+    /// The prefix the type's secret starts with (`standard`, `ephemeral`, ...), or `unknown`.
+    pub fn name(self) -> &'static str {
+        match self {
+            KeyType::Standard => "standard",
+            KeyType::Ephemeral => "ephemeral",
+            KeyType::Dynamic => "dynamic",
+            KeyType::Organization => "organization",
+            KeyType::Account => "account",
+            KeyType::OAuth2 => "oauth2",
+            KeyType::Unknown => "unknown",
+        }
+    }
 }
 
 /// A decoded `X-Appwrite-Key` (`Appwrite\Auth\Key`).
@@ -246,7 +259,7 @@ impl ApiKey {
 /// Whether a session was created at or before `invalidated_at`
 /// (`auths.sessionsInvalidatedAt`, in the API's date format): PHP compares
 /// `DateTime::formatTz($session->getCreatedAt()) <= $invalidatedAt`.
-fn invalidated(created_at: Option<Timestamp>, invalidated_at: Option<&str>) -> bool {
+pub fn invalidated(created_at: Option<Timestamp>, invalidated_at: Option<&str>) -> bool {
     let Some(invalidated_at) = invalidated_at else { return false };
     created_at.as_ref().map(Timestamp::format_tz).unwrap_or_default().as_str() <= invalidated_at
 }
