@@ -8,7 +8,7 @@ use serde_json::Value;
 
 impl ActionContext<'_> {
     /// Correlation for an executor call. The HTTP layer already resolved the ID used on
-    /// the access line and response. Keep trace state local to this request.
+    /// the access line. Keep trace state local to this request.
     pub fn executor_context(&self) -> (String, String) {
         use crate::request_id;
         use utopia_span::Span;

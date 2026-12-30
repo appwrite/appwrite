@@ -441,7 +441,10 @@ impl Hooks for Failing {
         _: &'a ExecutionCompleted,
         message: &'a mut Value,
     ) -> BoxFuture<'a, ()> {
-        Box::pin(async move { message["edition"] = json!(context.project.id) })
+        Box::pin(async move {
+            message["edition"] = json!(context.project.id);
+            message["requestId"] = json!(context.request_id());
+        })
     }
 
     fn shutdown<'a>(&'a self, _: &'a appwrite_core::platform::Finished) -> BoxFuture<'a, ()> {
@@ -1242,7 +1245,7 @@ async fn sync_executions_run_on_the_executor() {
         assert!(usage[1].get("edition").is_none());
     }
 
-    // A second HTTP request starts a new trace and uses the ID returned to its caller.
+    // A second HTTP request starts a new trace and uses the ID seen by the edition.
     let second = send_body(
         &api,
         "POST",
@@ -1252,12 +1255,11 @@ async fn sync_executions_run_on_the_executor() {
     )
     .await;
     assert_eq!(second.status, 201);
-    let id = &second.headers["x-request-id"];
-    assert!(appwrite_core::request_id::valid(id));
-    assert_ne!(id, "exec-12345678");
     let request = seen.lock().unwrap().clone();
     let (outer, multipart) = request.split_once("\r\n\r\n").unwrap();
-    assert!(outer.contains(&format!("x-request-id: {id}\r\n")));
+    let id = outer.lines().find_map(|line| line.strip_prefix("x-request-id: ")).unwrap();
+    assert!(appwrite_core::request_id::valid(id));
+    assert_ne!(id, "exec-12345678");
     let parent = outer.lines().find_map(|line| line.strip_prefix("traceparent: ")).unwrap();
     let trace = appwrite_core::request_id::trace_id(parent).unwrap();
     assert_ne!(trace, "0af7651916cd43dd8448eb211c80319c");
@@ -1265,5 +1267,8 @@ async fn sync_executions_run_on_the_executor() {
     utopia_async::timeout(std::time::Duration::from_secs(10), recorder.finished.notified())
         .await
         .expect("second execution shutdown did not finish");
+    let messages = recorder.messages.lock().unwrap();
+    let ids: Vec<_> = messages.iter().filter_map(|message| message["requestId"].as_str()).collect();
+    assert_eq!(ids, ["exec-12345678", id]);
     remove_databases("sync");
 }
