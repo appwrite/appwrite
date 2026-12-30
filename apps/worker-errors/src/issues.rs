@@ -97,14 +97,6 @@ impl Issues {
                 .collect()
         };
         let counts = if due.is_empty() { HashMap::new() } else { counts(clickhouse, project, &due).await? };
-        {
-            let mut counted = self.counted.borrow_mut();
-            if counted.len() >= CACHED {
-                counted.retain(|_, at| at.elapsed() < COUNTED);
-            }
-            let now = Instant::now();
-            counted.extend(due.iter().map(|issue| ((project.to_owned(), (*issue).to_owned()), now)));
-        }
 
         for (issue, events) in latest {
             let row = db.get_document(COLLECTION, issue, Vec::new(), false).await.map_err(|e| e.to_string())?;
@@ -152,6 +144,13 @@ impl Issues {
             }
             db.update_document(COLLECTION, issue, changes).await.map_err(|e| e.to_string())?;
         }
+        // Marked only once written, so the retry of a failed update counts again.
+        let mut counted = self.counted.borrow_mut();
+        if counted.len() >= CACHED {
+            counted.retain(|_, at| at.elapsed() < COUNTED);
+        }
+        let now = Instant::now();
+        counted.extend(due.iter().map(|issue| ((project.to_owned(), (*issue).to_owned()), now)));
         Ok(())
     }
 }

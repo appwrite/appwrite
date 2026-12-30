@@ -5,8 +5,8 @@
 //! is dropped. Every other event is fingerprinted, its issue and release found or created in the
 //! project's database, and its row written to `errors_events` in one insert per batch, at most
 //! LINGER after the batch's first message. A message is acknowledged once ClickHouse has stored
-//! it, so a killed worker loses nothing; the issue and release lookups are idempotent, so a retry
-//! makes no second issue.
+//! it and its issue is updated, so a killed worker loses nothing; the issue and release lookups
+//! are idempotent and a stored event is not written again, so a retry makes no second issue or row.
 //!
 //! An insert that fails is retried on the queue's backoff, unless ClickHouse refused the rows
 //! themselves: then each message is written on its own, so only the one that holds the bad row
@@ -281,17 +281,14 @@ impl<S: Store> Batch for Events<'_, S> {
                 let found = insert::stored(state.clickhouse, sequence, &ids[sequence]).await;
                 stored.insert(sequence, found);
             }
-            match &stored[sequence] {
+            // A stored event is not written again, but its issue is: a retry finishes an update that failed.
+            let duplicate = match &stored[sequence] {
                 Err(error) => {
                     failed.push((index, refuse(state.config, message, error.clone(), utopia_queue::Failure::Retry)));
                     continue;
                 }
-                Ok(found) if found.contains(&message.event.event_id) => {
-                    duplicates += 1;
-                    continue;
-                }
-                Ok(_) => {}
-            }
+                Ok(found) => found.contains(&message.event.event_id),
+            };
             if !written.insert((sequence, message.event.event_id.as_str())) {
                 duplicates += 1;
                 continue;
@@ -303,10 +300,14 @@ impl<S: Store> Batch for Events<'_, S> {
             };
             match resolved.await {
                 Ok((release, issue)) => {
-                    let row = insert::row(message, &issue, fingerprint, &release, state.config.retention);
-                    let mut chunk = row.to_string().into_bytes();
-                    chunk.push(b'\n');
-                    chunks.push((index, chunk));
+                    if duplicate {
+                        duplicates += 1;
+                    } else {
+                        let row = insert::row(message, &issue, fingerprint, &release, state.config.retention);
+                        let mut chunk = row.to_string().into_bytes();
+                        chunk.push(b'\n');
+                        chunks.push((index, chunk));
+                    }
                     let event = &message.event;
                     let touched = Seen { issue, release: event.release.clone(), environment: release.environment };
                     seen.insert(index, ((project.id.clone(), project.sequence.clone()), touched));
@@ -353,19 +354,21 @@ impl<S: Store> Batch for Events<'_, S> {
             }
         }
 
-        // Stored is stored: a failed issue update is reported, and the next event writes it again.
         let mut stored: Vec<_> = seen.into_iter().collect();
         stored.sort_by_key(|(index, _)| *index);
-        let mut by_project: HashMap<(String, String), Vec<Seen>> = HashMap::new();
-        for (_, (project, touched)) in stored {
-            by_project.entry(project).or_default().push(touched);
+        let mut by_project: HashMap<(String, String), (Vec<usize>, Vec<Seen>)> = HashMap::new();
+        for (index, (project, touched)) in stored {
+            let entry = by_project.entry(project).or_default();
+            entry.0.push(index);
+            entry.1.push(touched);
         }
-        for ((id, sequence), touched) in by_project {
+        for ((id, sequence), (indexes, touched)) in by_project {
             let Some(Some(db)) = databases.get(&id) else { continue };
             if let Err(error) = state.issues.update(db, state.clickhouse, &sequence, &touched).await {
                 let update = span(state.config, ACTION);
                 update.set("project.id", id.as_str());
                 update.finish_with(None, Some(Failure::new("Exception", error)));
+                failed.extend(indexes.into_iter().map(|index| (index, utopia_queue::Failure::Retry)));
             }
         }
         Ok(failed)
