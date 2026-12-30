@@ -86,6 +86,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     user.update_history(&mut updates, &new_password, limit);
     updates.put("passwordPwned", pwned.map(Value::Bool).unwrap_or(Value::Null));
     updates.put("passwordUpdate", Timestamp::now().into());
+    updates.put("reset", Value::Bool(false));
     updates.put("hash", Value::from(proof.name()));
     updates.put("hashOptions", proofs::hash_options(proof.as_ref()));
 

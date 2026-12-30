@@ -480,6 +480,7 @@ async fn seed_grace(db: &Database) {
                     ("emailVerification", Value::Bool(true)),
                     ("mfaRecoveryCodes", strings(&["aaaaaaaaaa", "bbbbbbbbbb"])),
                     ("prefs", r#"{"theme":"light"}"#.into()),
+                    ("passwordUpdate", "2026-01-01T00:00:00.000+00:00".into()),
                 ],
             ),
         )
@@ -1689,6 +1690,41 @@ async fn removing_a_target_or_an_identity_is_audited() {
     rig.done();
 }
 
+#[utopia_async::test]
+async fn a_password_reset_is_forced_until_a_new_password_is_set() {
+    let rig = Rig::new("password_reset").await;
+    // SQLite gives a boolean back as text.
+    let reset = async |id: &str| stored(&rig.project_db, "users", id).await["reset"] == json!("1");
+
+    let (status, body, jobs, purges) = rig.live("DELETE", "/v1/users/u2/password", "").await;
+    assert_eq!((status, body.as_str()), (204, ""));
+    assert!(reset("u2").await);
+    assert!(purges.iter().any(|key| key.contains("users:u2")), "the cached user stays: {purges:?}");
+    let audits: Vec<_> = jobs.iter().filter(|(queue, _)| queue == "v1-audits").map(|(_, audit)| audit).collect();
+    assert_eq!(audits.len(), 1);
+    assert_eq!((&audits[0]["event"], &audits[0]["resource"]), (&json!("password.delete"), &json!("user/u2")));
+    // The sessions stay.
+    assert!(!stored(&rig.project_db, "sessions", "s1").await.is_null());
+
+    // A new password lifts it, and so does clearing the password.
+    for password in ["correct-horse-battery", ""] {
+        rig.live("DELETE", "/v1/users/u2/password", "").await;
+        assert!(reset("u2").await);
+        let body = json!({ "password": password }).to_string();
+        let (status, body, ..) = rig.live("PATCH", "/v1/users/u2/password", &body).await;
+        assert_eq!(status, 200, "{body}");
+        assert!(!reset("u2").await, "{password:?}");
+    }
+
+    // A user without a password has none to reset, and an unknown one is not found.
+    let (status, ..) = rig.live("DELETE", "/v1/users/u1/password", "").await;
+    assert_eq!(status, 204);
+    assert!(!reset("u1").await);
+    let (status, body, ..) = rig.live("DELETE", "/v1/users/nobody/password", "").await;
+    assert_eq!((status, &parsed(&body)["type"]), (404, &json!("user_not_found")));
+    rig.done();
+}
+
 macro_rules! cases {
     ($($name:ident: $method:literal $route:literal as $target:literal, $body:expr, $status:literal, $generated:expr;)*) => {
         const CASES: &[Case] = &[$(Case {
@@ -1749,6 +1785,7 @@ cases! {
     name: "PATCH" "/v1/users/:userId/name" as "/v1/users/u2/name", r#"{"name":"Admiral"}"#, 200, NONE;
     password: "PATCH" "/v1/users/:userId/password" as "/v1/users/u2/password",
         r#"{"password":"correct-horse-battery"}"#, 200, ["password"];
+    password_delete: "DELETE" "/v1/users/:userId/password" as "/v1/users/u2/password", "", 204, NONE;
     email: "PATCH" "/v1/users/:userId/email" as "/v1/users/u2/email", r#"{"email":"hopper@example.com"}"#, 200, NONE;
     phone: "PATCH" "/v1/users/:userId/phone" as "/v1/users/u2/phone", r#"{"number":"+14155550122"}"#, 200, NONE;
     email_verification: "PATCH" "/v1/users/:userId/verification" as "/v1/users/u2/verification",
@@ -1796,7 +1833,7 @@ fn every_write_route_is_dry_run_and_checked() {
             (route.method().to_string(), route.path())
         })
         .collect();
-    assert_eq!(writes.len(), 34);
+    assert_eq!(writes.len(), 35);
     for (method, path) in &writes {
         assert!(
             CASES.iter().any(|case| case.method == method && case.route == *path),

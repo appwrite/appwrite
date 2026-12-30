@@ -116,6 +116,10 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     {
         return Err(Error::new(ErrorType::UserPasswordResetRequired));
     }
+    // So does a reset of this user's own password, until they set a new one.
+    if user.reset == Some(true) {
+        return Err(Error::new(ErrorType::UserPasswordResetRequired));
+    }
     context.validate_password(&password, Some(&user)).await?;
 
     let secret = proofs::session_secret();
