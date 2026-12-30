@@ -171,6 +171,136 @@ final class AuditTest extends TestCase
         }
     }
 
+    /**
+     * An identity row as stored: the provider's tokens sit next to the fields an audit keeps.
+     */
+    private function storedIdentity(): Document
+    {
+        return new Document([
+            '$id' => 'identity-id',
+            '$createdAt' => '2026-01-02T03:04:05.000+00:00',
+            '$updatedAt' => '2026-06-07T08:09:10.000+00:00',
+            '$permissions' => ['read("any")'],
+            'userInternalId' => '7',
+            'userId' => 'user-id',
+            'provider' => 'github',
+            'providerUid' => 'github-uid-123',
+            'providerEmail' => 'jane@example.test',
+            'providerAccessToken' => 'gho_access-token-value',
+            'providerRefreshToken' => 'ghr_refresh-token-value',
+            'providerAccessTokenExpiry' => '2026-06-07T09:09:10.000+00:00',
+            'providerIdToken' => 'eyJ.id-token-value.sig',
+            'secrets' => ['idToken' => 'eyJ.nested-id-token.sig'],
+            'photo' => 'https://avatars.example.test/u/1',
+        ]);
+    }
+
+    private function contextWithDetails(): AuditContext
+    {
+        return new AuditContext(
+            project: new Document(['$id' => 'project-id', '$sequence' => '42']),
+            user: $this->storedUser('user-id', '7', 'Jane', 'jane@example.test'),
+            mode: 'default',
+            ip: '203.0.113.10',
+            userAgent: 'Mozilla/5.0',
+            hostname: 'cloud.appwrite.io',
+            event: 'identity.delete',
+            resource: 'identity/identity-id',
+        );
+    }
+
+    public function testQueuesNoDetailsKeyWithoutDetails(): void
+    {
+        $this->assertArrayNotHasKey('data', $this->message()->toArray());
+    }
+
+    public function testIdentityDetailsKeepOnlyTheNamedFields(): void
+    {
+        $context = $this->contextWithDetails()->setData(AuditContext::identityData($this->storedIdentity(), linkedAt: true));
+        $data = Audit::fromContext($context)->toArray();
+
+        $this->assertSame([
+            'provider' => 'github',
+            'providerEmail' => 'jane@example.test',
+            'linkedAt' => '2026-01-02T03:04:05.000+00:00',
+        ], $data['data']);
+
+        $this->assertSame(
+            ['provider' => 'github', 'providerEmail' => 'jane@example.test'],
+            AuditContext::identityData($this->storedIdentity()),
+        );
+    }
+
+    public function testNoIdentityTokenReachesTheMessage(): void
+    {
+        $identity = $this->storedIdentity();
+        $context = $this->contextWithDetails()
+            // Even handed the whole row, the context keeps only the allow-listed keys
+            ->setData($identity->getArrayCopy())
+            ->addEvent('identity.create', 'identity/identity-id', $identity->getArrayCopy());
+
+        $messages = [Audit::fromContext($context), ...Audit::fromContextEvents($context)];
+        $this->assertCount(2, $messages);
+
+        foreach ($messages as $message) {
+            $data = $message->toArray();
+            $this->assertSame(['provider' => 'github', 'providerEmail' => 'jane@example.test'], $data['data']);
+
+            $encoded = \json_encode($data, JSON_THROW_ON_ERROR);
+            foreach (['providerAccessToken', 'providerRefreshToken', 'providerIdToken', 'providerUid', 'secrets', 'Token'] as $key) {
+                $this->assertStringNotContainsString($key, $encoded, "{$key} must not be queued");
+            }
+            foreach (['gho_access-token-value', 'ghr_refresh-token-value', 'id-token-value', 'nested-id-token', 'github-uid-123'] as $secret) {
+                $this->assertStringNotContainsString($secret, $encoded);
+            }
+        }
+    }
+
+    public function testDetailsKeepOnlyAllowListedScalars(): void
+    {
+        $context = $this->contextWithDetails()->setData([
+            'method' => 'oauth2',
+            'provider' => \str_repeat('a', AuditContext::DATA_MAX_LENGTH + 10),
+            'providerEmail' => ['nested' => 'value'],
+            'linkedAt' => '',
+            'actorEmail' => 'someone@example.test',
+            'secret' => 'value',
+        ]);
+
+        $this->assertSame([
+            'method' => 'oauth2',
+            'provider' => \str_repeat('a', AuditContext::DATA_MAX_LENGTH),
+        ], $context->data);
+    }
+
+    public function testOtherEventsShareTheRequestActor(): void
+    {
+        $context = $this->contextWithDetails()
+            ->setData(['method' => 'oauth2', 'provider' => 'github'])
+            ->addEvent('identity.create', 'identity/identity-id', ['provider' => 'github', 'providerEmail' => 'jane@example.test']);
+
+        [$message] = Audit::fromContextEvents($context);
+        $data = $message->toArray();
+
+        $this->assertSame('identity.create', $data['event']);
+        $this->assertSame('identity/identity-id', $data['resource']);
+        $this->assertSame('user-id', $data['user']['$id']);
+        $this->assertSame('project-id', $data['project']['$id']);
+        $this->assertSame('203.0.113.10', $data['ip']);
+        $this->assertSame(['provider' => 'github', 'providerEmail' => 'jane@example.test'], $data['data']);
+        $this->assertSame(['method' => 'oauth2', 'provider' => 'github'], Audit::fromContext($context)->toArray()['data']);
+    }
+
+    public function testDetailsSurviveTheQueue(): void
+    {
+        $context = $this->contextWithDetails()->setData(['method' => 'oauth2', 'provider' => 'github']);
+        $data = \json_decode(\json_encode(Audit::fromContext($context)->toArray(), JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+
+        $this->assertSame(['method' => 'oauth2', 'provider' => 'github'], Audit::fromArray($data)->data);
+        $this->assertSame([], Audit::fromArray(['event' => 'user.update', 'data' => ''])->data);
+        $this->assertSame([], Audit::fromArray(['event' => 'user.update', 'data' => ['providerAccessToken' => 'x']])->data);
+    }
+
     public function testReadsMessagesWithMissingFields(): void
     {
         $message = Audit::fromArray(['event' => 'user.update']);
