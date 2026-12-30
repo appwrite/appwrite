@@ -41,8 +41,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let db = context.db()?;
     let mut user = base::load_for_change(&db, &params.user_id, &[base::TARGETS]).await?;
     context.commit();
-    // Without a password there is none to reset, and the first one the user sets has to work.
-    if user.password_update.is_some() {
+    // Without a password, or with a cleared one, there is none to reset, and the first one the
+    // user sets has to work.
+    if user.password.as_deref().is_some_and(|password| !password.is_empty()) {
         let mut updates = Document::default();
         updates.put("reset", Value::Bool(true));
         user = base::store_user(&db, &user.id, updates, &[base::TARGETS]).await?;

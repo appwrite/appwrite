@@ -480,6 +480,7 @@ async fn seed_grace(db: &Database) {
                     ("emailVerification", Value::Bool(true)),
                     ("mfaRecoveryCodes", strings(&["aaaaaaaaaa", "bbbbbbbbbb"])),
                     ("prefs", r#"{"theme":"light"}"#.into()),
+                    ("password", "a-password-hash".into()),
                     ("passwordUpdate", "2026-01-01T00:00:00.000+00:00".into()),
                 ],
             ),
@@ -1716,7 +1717,11 @@ async fn a_password_reset_is_forced_until_a_new_password_is_set() {
         assert!(!reset("u2").await, "{password:?}");
     }
 
-    // A user without a password has none to reset, and an unknown one is not found.
+    // A cleared password is none to reset, a user without one has none either, and an unknown user
+    // is not found.
+    let (status, ..) = rig.live("DELETE", "/v1/users/u2/password", "").await;
+    assert_eq!(status, 204);
+    assert!(!reset("u2").await);
     let (status, ..) = rig.live("DELETE", "/v1/users/u1/password", "").await;
     assert_eq!(status, 204);
     assert!(!reset("u1").await);
