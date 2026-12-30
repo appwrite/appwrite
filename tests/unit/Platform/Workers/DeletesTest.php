@@ -448,6 +448,25 @@ final class DeletesTest extends TestCase
         $this->assertSame(['kept'], $this->keyOwners());
     }
 
+    public function testAProjectsJobRemovesARowThatIsStillThereBeforeTheKeys(): void
+    {
+        $this->addSealedProjects();
+        $project = $this->database->skipFilters(fn (): Document => $this->database->getDocument('projects', 'first'), [...APP_PROJECTS_SUBQUERIES, 'encrypt']);
+        $job = new DeleteMessage(project: $project, type: DELETE_TYPE_DOCUMENT, document: $project);
+
+        $loaded = [];
+        $executionStore = $this->createStub(ExecutionStore::class);
+        $executionStore->method('deleteProject')->willReturnCallback(function () use ($job, &$loaded): void {
+            $loaded[] = $this->loadProject($job)->getId();
+        });
+
+        $this->work($job, $this->database, $this->projectDatabase('1'), $executionStore);
+
+        $this->assertSame([''], $loaded);
+        $this->assertSame(['second', 'kept'], $this->projectIds());
+        $this->assertSame(['second', 'kept'], $this->keyOwners());
+    }
+
     public function testAJobOfALiveProjectWithoutItsKeyFails(): void
     {
         $this->addSealedProjects();
