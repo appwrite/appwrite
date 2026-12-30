@@ -67,6 +67,18 @@ impl KeyType {
     }
 }
 
+/// When the grant behind an OAuth2 token ends. An edition with such tokens leaves it in the request's
+/// context: a key made, changed or read through one lasts no longer than the grant.
+#[derive(Debug, Clone, Copy)]
+pub struct GrantEnd(pub Timestamp);
+
+impl GrantEnd {
+    /// A key that never expires outlives every grant that ends.
+    pub fn covers(&self, expire: Option<Timestamp>) -> bool {
+        expire.is_some_and(|expire| expire <= self.0)
+    }
+}
+
 /// A decoded `X-Appwrite-Key` (`Appwrite\Auth\Key`).
 #[derive(Debug, Clone)]
 pub struct ApiKey {

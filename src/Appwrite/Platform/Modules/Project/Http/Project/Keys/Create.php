@@ -81,6 +81,7 @@ class Create extends Base
             ->inject('project')
             ->inject('authorization')
             ->inject('apiKey')
+            ->inject('bearer')
             ->inject('request')
             ->callback($this->action(...));
     }
@@ -97,6 +98,7 @@ class Create extends Base
         Document $project,
         Authorization $authorization,
         ?Key $apiKey,
+        ?object $bearer,
         Request $request,
     ) {
         // A JWT stands in for its session for a few minutes; a key it left behind would outlive it
@@ -112,6 +114,11 @@ class Create extends Base
         // A key hands out no more than it holds: no broader scopes and no later expiry
         if ($apiKey !== null && !$apiKey->mayCreate(API_KEY_STANDARD, $scopes, $expire)) {
             throw new Exception(Exception::KEY_CREATION_DENIED);
+        }
+
+        // A key made through an OAuth2 token reaches no further than the grant behind it
+        if ($bearer !== null && !$bearer->mayCreate($apiKey?->getScopes() ?? [], $scopes, $expire)) {
+            throw new Exception(Exception::KEY_CREATION_DENIED, 'An OAuth2 token can only give a key scopes it holds and an expiry no later than its grant\'s.');
         }
 
         $keyId = ($keyId == 'unique()') ? Id::unique() : $keyId;
