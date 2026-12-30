@@ -57,9 +57,11 @@ fn version_queries(platform: &Database) -> usize {
     count
 }
 
-/// Each kind of platform row a project writes: its collection, its encrypted attribute, and what
-/// names its project.
-fn rows(sequence: &str) -> [(&'static str, &'static str, Vec<(&'static str, Value)>); 4] {
+/// What names the project of a row.
+type Owner = Vec<(&'static str, Value)>;
+
+/// Each kind of platform row a project writes: its collection, its encrypted attribute, and its owner.
+fn rows(sequence: &str) -> [(&'static str, &'static str, Owner); 4] {
     let project = Value::from(sequence);
     [
         ("webhooks", "httpPass", vec![("projectInternalId", project.clone())]),
