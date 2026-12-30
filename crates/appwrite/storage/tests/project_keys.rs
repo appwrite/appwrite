@@ -25,6 +25,7 @@ use support::{
 };
 use utopia_compression::{Algorithm, Gzip};
 use utopia_database::database::Hook;
+use utopia_database::datetime::Timestamp;
 use utopia_database::hook::Transform;
 use utopia_database::value::list;
 use utopia_database::{Attribute, Collection, Database, Document, Event, Value};
@@ -601,16 +602,21 @@ impl Hooks for Recorded {
 #[utopia_async::test]
 async fn an_upload_reads_no_projects_row_for_the_key_version() {
     let test = "project-key-statements";
-    let (pools, _, db) = uploads(test, 1, true, true).await;
+    let (pools, platform_db, db) = uploads(test, 1, true, true).await;
+    // Accessed today, so no request stamps it.
+    set(&platform_db, "projects", "p1", &[("accessedAt", Timestamp::now().into())]).await;
     let statements = Arc::new(Statements::default());
     let hooks = Arc::new(Recorded(statements.clone()));
     let cache = Arc::new(utopia_cache::Memory::new());
     let app = platform_with(&pools, cache, fake_redis(Commands::default()), None, hooks).await;
 
-    let first = upload(&app, "first", "photo.bin", b"first", None).await;
-    assert_eq!(first.status, 201, "{:?}", first.body);
-    support::settle().await;
-    assert_ne!(statements.projects(), Vec::<String>::new(), "the project itself is read once");
+    // The first request records the onboarding stages, which drops the cached project: the second caches it.
+    for id in ["first", "second"] {
+        let answer = upload(&app, id, "photo.bin", b"first", None).await;
+        assert_eq!(answer.status, 201, "{id}: {:?}", answer.body);
+        support::settle().await;
+    }
+    assert_ne!(statements.projects(), Vec::<String>::new(), "the project itself is read");
 
     let (start, end) = (vec![b'A'; CHUNK], b"the last chunk".to_vec());
     let total = start.len() + end.len();
