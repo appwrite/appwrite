@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
@@ -21,6 +22,7 @@ import {
 } from '@/components/global/auth/AuthFlowCard'
 import { AuthFlowIllustrationColumn } from '@/components/global/auth/AuthFlowShell'
 import { useT, type Translator } from '@/lib/i18n/translate'
+import { isBreachedPasswordError } from '@/lib/utils/breached-password'
 
 const createResetPasswordSchema = (t: Translator) =>
   z
@@ -38,6 +40,8 @@ type ResetPasswordValues = z.infer<ReturnType<typeof createResetPasswordSchema>>
 interface ResetProps {
   onSubmit: (data: { password: string }) => void
   isLoading?: boolean
+  /** Error of the last submit; a breached password is shown on the password field. */
+  error?: unknown
   isSuccess?: boolean
   preview?: boolean
 }
@@ -47,6 +51,7 @@ const illustration = <AuthFlowIllustrationColumn />
 export function Reset({
   onSubmit,
   isLoading,
+  error,
   isSuccess,
   preview = false,
 }: ResetProps) {
@@ -59,6 +64,20 @@ export function Reset({
       confirmPassword: '',
     },
   })
+
+  // A new error object arrives for every refused submit, so the message returns each time.
+  useEffect(() => {
+    if (!isBreachedPasswordError(error)) return
+    form.setError(
+      'password',
+      {
+        message: t(
+          'This password was found in a known data breach. Choose a different one.',
+        ),
+      },
+      { shouldFocus: true },
+    )
+  }, [error, form, t])
 
   const handleSubmit = (data: ResetPasswordValues) => {
     onSubmit({ password: data.password })
