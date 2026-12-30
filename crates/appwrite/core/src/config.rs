@@ -443,8 +443,8 @@ pub struct Config {
     /// `_APP_RUST_LOG_FORMAT`: how log lines are written ([`LogFormat`]).
     pub log_format: LogFormat,
     /// `_APP_RUST_ACCESS_LOG` and `_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET`: one line
-    /// for each request answered ([`crate::telemetry::log_access`]); `None`, the default, writes
-    /// none.
+    /// for each request ([`crate::telemetry::log_access`], `AccessLayer` in
+    /// `platform/layers.rs`); `None`, the default, writes none.
     pub access_log: Option<AccessLog>,
     /// Temporary Cloud create and PATCH verification fraction. Zero disables readback.
     pub create_readback_rate: f64,

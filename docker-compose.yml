@@ -537,7 +537,8 @@ services:
       - _APP_CONSOLE_ROOT_SESSION
       - _APP_RUST_LOG
       # `text` (default) or `json` log lines; `_APP_RUST_ACCESS_LOG=enabled` writes one line per
-      # request, and `_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET` (0 to 1, default 1)
+      # request (the fields the proxy in front cannot log, joined to its line on `request.id`),
+      # and `_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET` (0 to 1, default 1)
       # samples the successful GETs a session, JWT or key authenticated; guests' requests are
       # always logged (crates/appwrite/core/src/config.rs).
       - _APP_RUST_LOG_FORMAT

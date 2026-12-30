@@ -884,7 +884,8 @@ async fn php_serves_a_declined_request_under_its_id() {
 
 /// With `_APP_RUST_ACCESS_LOG`, each request is logged once with its ID, client, route template
 /// and outcome, and never its query string or credentials; the lines a request logs on its way
-/// carry its ID too. One PHP answered is marked `forwarded`.
+/// carry its ID too. The access line itself is written outside the request's span, and leaves
+/// what the edge logs to the edge. One PHP answered is marked `forwarded`.
 #[utopia_async::test]
 async fn the_access_log_writes_one_line_a_request() {
     let captured = Captured::default();
@@ -920,8 +921,6 @@ async fn the_access_log_writes_one_line_a_request() {
     for field in [
         "request.id=\"access-test-0001\"",
         "client.ip=\"203.0.113.9\"",
-        "user_agent.original=\"AppwriteTest/1.0\"",
-        "http.host=\"localhost\"",
         "http.request.method=\"GET\"",
         "http.route=\"/v1/users/:userId\"",
         &format!("http.response.status_code={status}"),
@@ -931,15 +930,13 @@ async fn the_access_log_writes_one_line_a_request() {
         "key.type=\"standard\"",
         "key.id=\"active-key\"",
         "auth.credentials=\"key\"",
-        "http.request.body.size=0",
-        &format!("http.response.body.size={}", answer.body_size()),
-        "request.mode=\"default\"",
         "duration_ms=",
         "forwarded=false",
-        "region=\"fra\"",
-        "service=\"appwrite-rust\"",
     ] {
         assert!(line.contains(field), "{field} is not in {line}");
+    }
+    for absent in ["request{", "AppwriteTest", "http.host", "body.size", "request.mode", "region", "service"] {
+        assert!(!line.contains(absent), "{absent} is in {line}");
     }
     for secret in ["query-secret", "secret=", "missing-user", KEY] {
         assert!(lines.iter().all(|line| !line.contains(secret)), "{secret} logged: {lines:?}");
@@ -962,9 +959,8 @@ async fn the_access_log_writes_one_line_a_request() {
     let access: Vec<&String> = lines.iter().filter(|line| line.contains(" access ")).collect();
     assert_eq!(access.len(), 1, "{lines:?}");
     assert!(access[0].contains("forwarded=true") && access[0].contains("http.route=\"/v1/users\""), "{}", access[0]);
-    // Declined before its key was resolved: PHP's own line names the credential.
+    // Declined before its key was resolved: the credential is unknown here.
     assert!(access[0].contains("auth.scheme=\"unknown\"") && !access[0].contains("key.id"), "{}", access[0]);
-    assert!(access[0].contains("http.response.body.size=12"), "{}", access[0]);
 
     remove_databases("access");
 }
@@ -1030,7 +1026,7 @@ async fn access_lines(captured: &Captured, run: impl std::future::Future<Output 
 }
 
 /// The access line names the credential that authenticated the request, not the headers it
-/// carried, with its body sizes and the trace ID of a valid `traceparent`. Only a successful
+/// carried, and the trace ID of a valid `traceparent`. Only a successful
 /// `GET` a credential authenticated is sampled: a guest's is always written.
 #[utopia_async::test]
 async fn the_access_log_names_the_credential_and_samples_only_authenticated_reads() {
@@ -1058,23 +1054,19 @@ async fn the_access_log_names_the_credential_and_samples_only_authenticated_read
     let keyed = [("host", "localhost"), ("x-appwrite-project", "active"), ("x-appwrite-key", KEY)];
 
     // A guest's successful read is written, even with none sampled.
-    let mut body_size = 0;
     let lines = access_lines(&captured, async {
         let answer = call(&none, "GET", "/v1/whoami?token=query-secret", &guest).await;
         assert_eq!(answer.status().as_u16(), 200);
-        body_size = answer.body_size();
     })
     .await;
     assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(body_size > 0);
     for field in [
         "http.route=\"/v1/whoami\"",
         "http.response.status_code=200",
+        "user.id=\"\"",
         "auth.scheme=\"none\"",
         "auth.credentials=\"none\"",
         &format!("trace_id=\"{trace}\""),
-        "http.request.body.size=0",
-        &format!("http.response.body.size={body_size}"),
     ] {
         assert!(lines[0].contains(field), "{field} is not in {}", lines[0]);
     }
@@ -1119,7 +1111,7 @@ async fn the_access_log_names_the_credential_and_samples_only_authenticated_read
     .await;
     assert!(lines.len() == 1 && !lines[0].contains("trace_id"), "{lines:?}");
 
-    // A write the key authenticated is always written, with the size of the body it sent.
+    // A write the key authenticated is always written.
     let mut json = keyed.to_vec();
     json.push(("content-type", "application/json"));
     let body = r#"{"userId":"unique()","email":"someone@example.com","password":"a-password-1"}"#;
@@ -1128,7 +1120,7 @@ async fn the_access_log_names_the_credential_and_samples_only_authenticated_read
     })
     .await;
     assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(lines[0].contains(&format!("http.request.body.size={}", body.len())), "{}", lines[0]);
+    assert!(lines[0].contains("http.request.method=\"POST\""), "{}", lines[0]);
     assert!(lines[0].contains("auth.scheme=\"key\"") && lines[0].contains("key.id=\"active-key\""), "{}", lines[0]);
 
     for secret in [KEY, "a-password-1", "someone@example.com", "query-secret"] {
@@ -1136,4 +1128,94 @@ async fn the_access_log_names_the_credential_and_samples_only_authenticated_read
     }
 
     remove_databases("access-auth");
+}
+
+/// `GET /v1/hang`: never answers, as a request whose client leaves first.
+struct Hang;
+
+impl Module for Hang {
+    fn name(&self) -> &'static str {
+        "hang"
+    }
+
+    fn routes(&self) -> Vec<Route> {
+        vec![appwrite_core::route! {
+            utopia_http::Method::GET, "/v1/hang",
+            namespace: "hang",
+            name: "getHang",
+            sdk: "get",
+            scopes: &["public"],
+            groups: &[Group::Api],
+            labels: Labels::NONE,
+            action: hang,
+        }]
+    }
+}
+
+async fn hang(_context: &mut Context) -> appwrite_core::Result<Response> {
+    std::future::pending().await
+}
+
+/// Every request gets exactly one access line: a CORS preflight answered before the routes, and
+/// a request whose client left before it was answered (a 499, written when it is dropped).
+#[utopia_async::test]
+async fn every_request_gets_one_access_line() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
+
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("access-every", &*telemetry).await;
+    let api = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+        config.access_log = Some(appwrite_core::config::AccessLog { sample_authenticated_2xx_get: 1.0 });
+    })
+    .await
+    .module(&Hang);
+
+    let preflight = [
+        ("host", "localhost"),
+        ("origin", "http://localhost"),
+        ("access-control-request-method", "GET"),
+        ("x-request-id", "access-preflight-1"),
+    ];
+    let lines = access_lines(&captured, async {
+        call(&api, "OPTIONS", "/v1/users", &preflight).await;
+    })
+    .await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("request.id=\"access-preflight-1\""), "{}", lines[0]);
+    // Answered before the routes: no route, no credential.
+    for field in ["http.request.method=\"OPTIONS\"", "http.route=\"\"", "auth.scheme=\"none\""] {
+        assert!(lines[0].contains(field), "{field} is not in {}", lines[0]);
+    }
+
+    let headers = [
+        ("host", "localhost"),
+        ("x-appwrite-project", "active"),
+        ("x-appwrite-key", KEY),
+        ("x-request-id", "access-left-1"),
+    ];
+    let lines = access_lines(&captured, async {
+        let mut service = api.clone().into_service();
+        std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+        let request = utopia_http::Request::new("GET", "/v1/hang", headers, Bytes::new());
+        let mut answer = Box::pin(service.call(request));
+        for _ in 0..20 {
+            let polled = std::future::poll_fn(|context| {
+                std::task::Poll::Ready(std::future::Future::poll(answer.as_mut(), context))
+            })
+            .await;
+            assert!(polled.is_pending(), "never answered");
+            utopia_async::sleep(Duration::from_millis(5)).await;
+        }
+        drop(answer);
+    })
+    .await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    for field in ["request.id=\"access-left-1\"", "http.response.status_code=499", "error.type=\"client_closed\""] {
+        assert!(lines[0].contains(field), "{field} is not in {}", lines[0]);
+    }
+
+    remove_databases("access-every");
 }
