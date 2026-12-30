@@ -16,6 +16,7 @@ use support::{
     Arguments, ClickHouse, Commands, Seeded, all_rows, document, get, key, log, messages, platform_configured, pools,
     recording_redis, remove_databases, rows, seed, send, send_json, settle, storage,
 };
+use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, PermissionType, Query, Value};
 use utopia_telemetry::NoTelemetry;
 
@@ -991,6 +992,23 @@ async fn a_canceled_build_is_reported_on_its_commit_and_pull_request() {
     missing.push(("providerCommentId", "404".into()));
     stack.deploy("gone", &missing).await;
     assert_eq!(stack.send("PATCH", "/v1/sites/st1/deployments/gone/status", json!({})).await.status, 200);
+}
+
+#[utopia_async::test]
+async fn a_comment_lock_left_behind_is_taken_over() {
+    let stack = Stack::new("abandoned_lock").await;
+    stack.link("st1", "gitea").await;
+    let platform = &stack.seeded.platform;
+    let left = Timestamp::now().add_seconds(-185).format_tz();
+    let lock = Document::from_pairs([("$id", "5".into()), ("$createdAt", left.as_str().into())]).unwrap();
+    platform.with_preserve_dates(true, platform.create_document("vcsCommentLocks", lock)).await.unwrap();
+
+    stack.deploy("pull", &[commit(), vec![("providerCommentId", "5".into())]].concat()).await;
+    assert_eq!(stack.send("PATCH", "/v1/sites/st1/deployments/pull/status", json!({})).await.status, 200);
+
+    assert!(stack.asked().iter().any(|(request, _)| request.ends_with("/issues/comments/5")), "{:?}", stack.asked());
+    let locks = platform.find("vcsCommentLocks", Vec::new(), PermissionType::Read).await.unwrap();
+    assert!(locks.is_empty());
 }
 
 #[utopia_async::test]

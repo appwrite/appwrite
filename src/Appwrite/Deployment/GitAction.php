@@ -2,8 +2,10 @@
 
 namespace Appwrite\Deployment;
 
+use Appwrite\Extend\Exception;
 use Appwrite\Vcs\Comment;
 use Appwrite\Vcs\Factory as VcsFactory;
+use Appwrite\Vcs\Locks;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -107,18 +109,11 @@ final class GitAction
             return;
         }
 
-        // Serialize comment updates across concurrent builds via a lock document.
-        $retries = 0;
-        while (true) {
-            try {
-                $dbForPlatform->createDocument('vcsCommentLocks', new Document(['$id' => $commentId]));
-                break;
-            } catch (\Throwable $err) {
-                if (++$retries >= 9) {
-                    throw $err;
-                }
-                \sleep(1);
-            }
+        // The builds of one pull request share its comment, so it is changed under a lock
+        $locks = new Locks($dbForPlatform);
+        $holder = $locks->acquire($commentId);
+        if ($holder === null) {
+            throw new Exception(Exception::GENERAL_RESOURCE_LOCKED);
         }
 
         try {
@@ -130,7 +125,7 @@ final class GitAction
             $comment->addBuild($project, $resource, $isSite ? 'site' : 'function', $status, $deployment->getId(), ['type' => 'logs'], $previewUrl, $commitHash);
             $vcs->updateComment($owner, $repositoryName, $commentId, $comment->generateComment());
         } finally {
-            $dbForPlatform->deleteDocument('vcsCommentLocks', $commentId);
+            $locks->release($commentId, $holder);
         }
     }
 

@@ -206,6 +206,7 @@ final class GitDeploymentsTest extends TestCase
         $authorization = new Authorization();
         $lockChecks = [];
         $dbForPlatform = $this->createStub(Database::class);
+        $dbForPlatform->method('getAuthorization')->willReturn($authorization);
         $dbForPlatform->method('getDocument')->willReturn($project);
         $dbForPlatform->method('findOne')->willReturn(new Document());
         $dbForPlatform->method('createDocument')->willReturnCallback(static function (string $collection, Document $document) use ($authorization, &$lockChecks): Document {
@@ -214,11 +215,11 @@ final class GitDeploymentsTest extends TestCase
             }
             return $document;
         });
-        $dbForPlatform->method('deleteDocument')->willReturnCallback(static function (string $collection) use ($authorization, &$lockChecks): bool {
+        $dbForPlatform->method('deleteDocuments')->willReturnCallback(static function (string $collection) use ($authorization, &$lockChecks): int {
             if ($collection === 'vcsCommentLocks') {
                 $lockChecks[] = $authorization->getStatus();
             }
-            return true;
+            return 1;
         });
 
         $comment = '';
@@ -418,6 +419,7 @@ final class GitDeploymentsTest extends TestCase
         });
 
         $dbForPlatform = $this->createStub(Database::class);
+        $dbForPlatform->method('getAuthorization')->willReturn(new Authorization());
         $dbForPlatform->method('getDocument')->willReturn($project);
         $dbForPlatform->method('find')->willReturn([new Document(['providerCommentId' => 'comment'])]);
         $dbForPlatform->method('findOne')->willReturn(new Document());

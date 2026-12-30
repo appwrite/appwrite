@@ -1,7 +1,5 @@
 //! `Appwrite\Deployment\GitAction`: tells the Git provider how a deployment ended, by a check on its
 //! commit, the deployed resource where the provider shows those, and the pull request's comment.
-use std::time::Duration;
-
 use appwrite_core::Result;
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::ActionContext;
@@ -9,10 +7,8 @@ use utopia_database::{Database, Document, Query, Value};
 use utopia_vcs::Git;
 
 use crate::comment::{Build, Comment};
+use crate::locks::Lock;
 use crate::vcs;
-
-/// How often the lock on a comment is tried, a second apart.
-const LOCK_ATTEMPTS: usize = 9;
 
 /// What became of a deployment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,11 +207,10 @@ impl Report<'_> {
         if id.is_empty() {
             return Ok(());
         }
-        lock(platform, &id).await?;
+        let lock = Lock::acquire(platform, &id).await.map_err(|error| error.to_string())?;
         let updated = self.update_comment(adapter, &id, preview).await;
-        let unlocked = platform.delete_document("vcsCommentLocks", &id).await;
-        updated?;
-        unlocked.map(drop).map_err(|error| error.to_string())
+        lock.release(platform).await;
+        updated
     }
 
     async fn update_comment(&self, adapter: &dyn Git, id: &str, preview: String) -> Result<(), String> {
@@ -239,16 +234,4 @@ impl Report<'_> {
         let body = comment.render(self.context.config(), adapter.supports_comment_images())?;
         adapter.update_comment(&owner, &name, id, &body).await.map(drop).map_err(|error| error.to_string())
     }
-}
-
-async fn lock(platform: &Database, comment_id: &str) -> Result<(), String> {
-    for attempt in 1.. {
-        let lock = Document::from_pairs([("$id", comment_id.into())]).map_err(|error| error.to_string())?;
-        match platform.create_document("vcsCommentLocks", lock).await {
-            Ok(_) => break,
-            Err(error) if attempt == LOCK_ATTEMPTS => return Err(error.to_string()),
-            Err(_) => utopia_async::sleep(Duration::from_secs(1)).await,
-        }
-    }
-    Ok(())
 }
