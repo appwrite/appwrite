@@ -45,21 +45,15 @@ pub fn decode_with_leeway(key: &str, token: &str, max_age: i64, leeway: i64) -> 
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .ok_or_else(|| "JSON failed: Syntax error".to_owned())?;
-    // `SigningKey::decode()` refuses an `alg` or `kid` adhocore cannot use as an array key. An empty
-    // `alg` array is only missing.
-    let malformed = || "Invalid token: Malformed".to_owned();
-    match header.get("alg") {
-        Some(Value::Object(_)) => return Err(malformed()),
-        Some(Value::Array(items)) if !items.is_empty() => return Err(malformed()),
-        _ => {}
+    // `SigningKey::decode()` refuses a header whose `alg` or `kid` is a JSON array or object, empty
+    // or not, before adhocore reads it.
+    if ["alg", "kid"].iter().any(|k| matches!(header.get(*k), Some(Value::Array(_) | Value::Object(_)))) {
+        return Err("Invalid token: Malformed header".to_owned());
     }
     let alg =
         header.get("alg").and_then(Value::as_str).ok_or_else(|| "Invalid token: Missing header algo".to_owned())?;
     if !matches!(alg, "HS256" | "HS384" | "HS512" | "RS256" | "RS384" | "RS512") {
         return Err("Invalid token: Unsupported header algo".to_owned());
-    }
-    if matches!(header.get("kid"), Some(Value::Array(_) | Value::Object(_))) {
-        return Err(malformed());
     }
     let mut mac = HmacSha256::new_from_slice(key.as_bytes()).expect("HMAC accepts any key length");
     mac.update(format!("{}.{}", parts[0], parts[1]).as_bytes());
@@ -123,6 +117,22 @@ mod tests {
         assert_eq!(decode_accepted(&keys[..1], &token, 3600, 0).unwrap_err(), "Invalid token: Signature failed");
         assert_eq!(decode_accepted(&[], &token, 3600, 0).unwrap_err(), "Signing key cannot be empty");
         assert_eq!(decode_accepted(&keys, "a.b", 3600, 0).unwrap_err(), "Invalid token: Incomplete segments");
+    }
+
+    #[test]
+    fn header_alg_or_kid_that_is_not_a_string_is_malformed() {
+        // `SigningKey::decode()` checks these before the library, so a missing `alg` next to an
+        // object `kid` is still malformed, and an empty `alg` array is not only missing.
+        for header in [
+            r#"{"alg":["HS256"],"typ":"JWT"}"#,
+            r#"{"alg":{"a":"HS256"},"typ":"JWT"}"#,
+            r#"{"alg":[],"typ":"JWT"}"#,
+            r#"{"alg":"HS256","kid":["k"]}"#,
+            r#"{"kid":{"k":1}}"#,
+        ] {
+            let token = format!("{}.e30.c2ln", URL_SAFE_NO_PAD.encode(header));
+            assert_eq!(decode("secret", &token, 3600).unwrap_err(), "Invalid token: Malformed header", "{header}");
+        }
     }
 
     #[test]
