@@ -1,6 +1,6 @@
 //! `PUT /v1/account/tokens/passkey`: `Modules/Account/Http/Account/Tokens/Passkey/Update.php`.
 
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Query, Value};
 use utopia_http::Response;
@@ -58,7 +58,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         members.retain(|name, _| ALLOWED_KEYS.contains(&name.as_str()));
     }
     let credential = passkeys::array(&credential);
-    let state = passkeys::consume(context, &params.challenge_id, &ceremony).await?;
+    let state =
+        passkeys::consume(context, &params.challenge_id, passkeys::AUTHENTICATION, &ceremony, None, json!([])).await?;
     let identifier = ceremony.identify(&credential).map_err(passkeys::failed)?;
 
     let db = context.db()?;

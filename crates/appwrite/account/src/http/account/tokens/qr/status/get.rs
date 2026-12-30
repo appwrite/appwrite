@@ -39,7 +39,7 @@ pub const ROUTE: Route = route!(
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
-    let token = super::super::challenge(context, &params.token_id).await?;
+    let token = super::super::challenge(&context.db()?, &params.token_id, false).await?;
     // PHP also verifies the proof for an empty challenge before returning the same refusal.
     if !token_verify(&params.secret, token.string("token").as_deref().unwrap_or_default()) || token.is_empty() {
         return Err(Error::new(ErrorType::UserInvalidToken));
