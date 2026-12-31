@@ -162,7 +162,7 @@ async fn check_escalation(db: &Database, team: &str, escalation_id: &str) -> Res
 /// PHP: `Base::resolveResource()`.
 async fn resolve_resource(ctx: &mut ActionContext<'_>, rules: &Rules) -> Result<(String, String)> {
     let kind = &rules.resource_type;
-    let Some(collection) = rules::collection(kind) else {
+    let Some(collection) = rules::collection(kind, ctx.alert_registry()) else {
         let project = ctx.project();
         return Ok((project.id.clone(), project.sequence.clone()));
     };

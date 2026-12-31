@@ -438,6 +438,10 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.team_model(self.0, team)
     }
 
+    pub fn alert_registry(&self) -> super::AlertRegistry {
+        self.0.state.hooks.alert_registry()
+    }
+
     pub fn monitor_model(&self) -> Result<Option<super::ModelExtension>> {
         self.0.state.hooks.monitor_model(self.0)
     }

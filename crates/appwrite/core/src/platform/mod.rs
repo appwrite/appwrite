@@ -762,6 +762,16 @@ impl ProjectNames {
 /// Extends a rendered response using its stored row. Prepared once per request.
 pub type ModelExtension = Box<dyn Fn(&utopia_database::Document, &mut Map<String, Value>) + Send + Sync>;
 
+/// What an edition's monitors can watch besides `app/config/alerts.json`, listed after it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AlertRegistry {
+    /// Each resource type and the project collection its resources are stored in, `None` when it
+    /// has none.
+    pub resources: &'static [(&'static str, Option<&'static str>)],
+    /// Each metric and the resource types it is recorded for.
+    pub metrics: &'static [(&'static str, &'static [&'static str])],
+}
+
 /// An additional project policy. The platform supplies the ID separately from its settings.
 pub struct ProjectPolicy {
     pub id: &'static str,
@@ -842,6 +852,12 @@ pub trait Hooks: Send + Sync + 'static {
     /// Changes the `project` model's answer for `row` to the edition's. Cloud adds its LDAP, OAuth2 server
     /// and billing fields, and names an environment by the project it belongs to.
     fn project_model(&self, _context: &Context, _row: &utopia_database::Document, _answer: &mut Map<String, Value>) {}
+
+    /// The resources and metrics usage monitor rules accept besides CE's. PHP: what an edition's
+    /// `app/config/alerts.php` adds.
+    fn alert_registry(&self) -> AlertRegistry {
+        AlertRegistry::default()
+    }
 
     /// Prepared for monitor list, get and usage create/update before any write. The returned
     /// function runs after response format conversion, on answers only, not event payloads.
