@@ -13,6 +13,7 @@ import { appwriteApiPath } from './helpers/appwrite-url'
 const ORG_ID = 'org-annual'
 const CARD_ID = 'card-visa'
 const TERM_END = '2027-12-27T00:00:00.000+00:00'
+const EDUCATION_ENDED = '2026-11-01T00:00:00.000+00:00'
 
 const FREE = { $id: 'tier-0', name: 'Free', order: 0, price: 0 }
 const START = {
@@ -43,13 +44,22 @@ const TRIAL = {
   order: 10,
   price: 25,
 }
-const PLANS = [FREE, START, START_ANNUAL, PRO, PRO_ANNUAL, TRIAL, SCALE].map(
-  (plan) => ({
-    ...plan,
-    desc: `The ${plan.name} plan`,
-    selfService: true,
-  }),
-)
+/** Granted by the Education program, so never on the plan list. */
+const EDUCATION = { $id: 'auto-1', name: 'Education', order: 0, price: 0 }
+const PLANS = [
+  FREE,
+  START,
+  START_ANNUAL,
+  PRO,
+  PRO_ANNUAL,
+  TRIAL,
+  SCALE,
+  EDUCATION,
+].map((plan) => ({
+  ...plan,
+  desc: `The ${plan.name} plan`,
+  selfService: true,
+}))
 
 const CARD = {
   $id: CARD_ID,
@@ -130,6 +140,7 @@ async function mockAppwriteApi(
       billingPlanId: plan,
       paymentMethodId: CARD_ID,
       billingTermEndDate: plan.endsWith('-annual') ? TERM_END : null,
+      educationExpiresAt: plan === EDUCATION.$id ? EDUCATION_ENDED : null,
     })
     const body = () =>
       JSON.parse(request.postData() ?? '{}') as { billingPlan?: string }
@@ -260,6 +271,30 @@ test.describe('annual plans', () => {
       .click()
     await expect(page.getByText('Annual Org is on Pro')).toBeVisible()
     expect(changes).toEqual([PRO.$id])
+  })
+
+  test('an organization leaving Education picks monthly Pro by default', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page, { currentPlan: EDUCATION.$id })
+    await page.goto(`/organizations/${ORG_ID}/settings/billing`)
+
+    // Test for SUCCESS: the picker opens on monthly, with annual on the toggle.
+    const picker = page.getByRole('dialog', {
+      name: 'Congratulations on graduating from the Appwrite Education program!',
+    })
+    await expect(interval(page, 'Monthly')).toBeChecked()
+    await expect(interval(page, 'Annual')).toContainText('Save 20%')
+    await expect(picker.getByText('$25', { exact: true })).toBeVisible()
+    await expect(picker.getByText('billed annually')).toHaveCount(0)
+
+    // Test for SUCCESS: the checkout asks for the month.
+    await proCta(page).click()
+    await picker.getByRole('button', { name: 'Continue' }).click()
+    await page.waitForURL(/plan=tier-1(&|$)/)
+    await expect(
+      page.getByText('Then $25.00 / month', { exact: false }),
+    ).toBeVisible()
   })
 
   test('a Free organization upgrades to annual Pro', async ({ page }) => {
