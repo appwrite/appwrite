@@ -21,11 +21,6 @@
     },
     {
         "route": "*",
-        "condition": "unmatched",
-        "reason": "writes under the dry-run paths that no Rust route dry-runs (passkey registration and sign-in, devices, ID-token sessions) stay on PHP alone; crates/appwrite/server/tests/dry_runs.rs keeps routes.json to every route that does"
-    },
-    {
-        "route": "*",
         "condition": "console",
         "reason": "a dry run does not cover the console project, whose documents are the platform database's, which has no overlay (appwrite_core::shadow)"
     },
@@ -138,5 +133,25 @@
         "route": "POST /v1/functions/:functionId/executions",
         "condition": "never-requested",
         "reason": "The Users and Account pair suites do not create executions. ExecutionReplayTest.php checks the immediate async POST and both recorded jobs directly on the shadow API."
+    },
+    {
+        "route": "POST /v1/vcs/github/events",
+        "condition": "never-requested",
+        "reason": "The Users and Account pair suites send no webhooks. GitHubEventsReplayTest.php sends deliveries directly to the shadow API."
+    },
+    {
+        "route": "PUT /v1/presences/:presenceId",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Account suite, which sets no presence; the presences step in e2e-rust covers the live route"
+    },
+    {
+        "route": "PATCH /v1/presences/:presenceId",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Account suite, which sets no presence; the presences step in e2e-rust covers the live route"
+    },
+    {
+        "route": "DELETE /v1/presences/:presenceId",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Account suite, which sets no presence; the presences step in e2e-rust covers the live route"
     }
 ]

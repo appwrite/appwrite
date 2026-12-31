@@ -132,4 +132,4 @@ cargo fmt --all --check
 
 ## License
 
-BSD-3-Clause. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

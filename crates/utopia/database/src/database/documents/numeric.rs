@@ -253,6 +253,7 @@ impl Database {
         assert_positive_change(&value)?;
 
         let collection = self.silent(self.get_collection(collection)).await?;
+        self.assert_writable(&collection)?;
         let numeric_attribute = self.numeric_attribute(&collection, attribute)?;
         let declared = match &numeric_attribute {
             Some(a) => Some(a.clone()),

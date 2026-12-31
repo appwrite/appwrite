@@ -28,7 +28,7 @@ opentelemetry_sdk = { version = "0.33", default-features = false, features = ["m
 php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std", default-features = false }
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
 time = { version = "0.3", features = ["formatting", "parsing"] }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-postgres = { version = "0.7.12", default-features = false, features = ["runtime"] }

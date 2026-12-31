@@ -5,6 +5,8 @@ mod http {
     pub mod presences;
 }
 mod model;
+mod permissions;
+mod store;
 
 pub struct Presences;
 

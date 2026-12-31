@@ -108,7 +108,8 @@ export function buildDatabasesUsageCategoryMetrics(): UsageCategory['metrics'] {
     id: metric.id,
     name: metric.name,
     description: '',
-    unit: metric.id === 'reads' || metric.id === 'writes' ? 'operations' : 'count',
+    unit:
+      metric.id === 'reads' || metric.id === 'writes' ? 'operations' : 'count',
     currentValue: 0,
     quota: null,
     timeSeries: [],
@@ -444,10 +445,7 @@ export function buildStorageUsageCategoryMetrics(): UsageCategory['metrics'] {
     id: metric.id,
     name: metric.name,
     description: '',
-    unit:
-      metric.id === 'image-transformations'
-        ? 'origin images'
-        : 'bytes',
+    unit: metric.id === 'image-transformations' ? 'origin images' : 'bytes',
     currentValue: 0,
     quota: null,
     timeSeries: [],
@@ -514,7 +512,7 @@ export const AI_USAGE_CATEGORY: AIUsageCategory = {
   label: 'AI',
   icon: 'Sparkles',
   description:
-    'AI requests and the tokens they used, with breakdowns by status and by model.',
+    'What AI requests cost and the tokens they used, with breakdowns by model and by status.',
   metrics: [
     { id: 'requests', name: 'Requests' },
     { id: 'input-tokens', name: 'Input tokens' },

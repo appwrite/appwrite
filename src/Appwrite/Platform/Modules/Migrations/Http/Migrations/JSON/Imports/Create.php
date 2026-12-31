@@ -161,7 +161,7 @@ class Create extends Action
         $migrationId = Id::unique();
         $newPath = $deviceForMigrations->getPath($migrationId . '_' . $fileId . '.json');
 
-        $encryption = new Encryption($file, $bucket, $internalFile ? $console : $project, $projectKeys);
+        $encryption = new Encryption($file, $internalFile ? $console : $project, $projectKeys);
         if ($encryption->isSegmented()) {
             $encryption->copy($deviceForFiles, $deviceForMigrations, $newPath, 'application/json');
         } elseif ($hasEncryption || $hasCompression) {

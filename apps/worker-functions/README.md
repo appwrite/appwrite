@@ -9,6 +9,10 @@ cargo build --manifest-path apps/worker-functions/Cargo.toml
 cargo test --manifest-path apps/worker-functions/Cargo.toml
 ```
 
+## Extending
+
+Downstream editions call `worker_functions::run_with` with a `RunPolicy`. `before_run` is asked before each event and scheduled run, and `before_api_run` before each async run created through the API. Either allows the run or names the reason to skip it. A run that already has an execution is marked as failed when it is skipped, and starts anyway when the policy cannot be read. `before_api_run` allows every run unless overridden, and `run` allows every run.
+
 ## Configuration
 
 Reads environment variables (over an optional YAML config file passed as the first argument):

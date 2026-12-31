@@ -31,6 +31,11 @@ final class VideosCustomServerTest extends Scope
     use SideServer;
     use VideoCustom;
 
+    /** Videos one caller may create, captions one video may add and renditions one video may encode in an hour. */
+    private const int VIDEO_LIMIT = 10;
+    private const int CAPTION_LIMIT = 30;
+    private const int RENDITION_LIMIT = 15;
+
     private function headers(): array
     {
         return \array_merge([
@@ -349,10 +354,12 @@ final class VideosCustomServerTest extends Scope
      * The list returns every codec; one ladder is a Query.equal('codec', [...])
      * filter. Only h264 is enabled here, so no hevc or vp9 profile can exist.
      */
+    #[Group('projectReads')]
     public function testListProfilesByCodec(): void
     {
         $all = $this->client->call(Client::METHOD_GET, '/project/videos/profiles', $this->headers());
         $this->assertEquals(200, $all['headers']['status-code']);
+        $this->assertRustRead($all);
         $allIds = \array_column($all['body']['profiles'], '$id');
         $this->assertNotEmpty($allIds);
         $this->assertEquals(\count($allIds), $all['body']['total']);
@@ -1440,7 +1447,7 @@ final class VideosCustomServerTest extends Scope
             (new Command('docker'))
                 ->argument('exec')
                 ->flag('-i')
-                ->argument('appwrite')
+                ->argument('appwrite-worker-videos')
                 ->argument('ffprobe')
                 ->argument('-v')->argument('error')
                 ->argument('-select_streams')->argument('a:0')
@@ -1820,7 +1827,7 @@ final class VideosCustomServerTest extends Scope
             );
             $outbound = \array_sum(\array_column($usage['body']['metrics'][1]['points'], 'value'));
             $this->assertGreaterThan(0, $outbound);
-            $this->assertLessThan(Base::SOURCE_OPTIONS['request_size'], $outbound, 'a range the worker read was counted as bandwidth');
+            $this->assertLessThan(1024 * 1024, $outbound, 'a range the worker read was counted as bandwidth');
             $this->assertLessThan($size, $outbound);
         }, 60_000, 500);
     }
@@ -1832,6 +1839,7 @@ final class VideosCustomServerTest extends Scope
     {
         yield 'encrypted' => ['none'];
         yield 'encrypted and zstd compressed' => ['zstd'];
+        yield 'encrypted and gzip compressed' => ['gzip'];
     }
 
     /**
@@ -1891,6 +1899,72 @@ final class VideosCustomServerTest extends Scope
         $this->assertEventually(function () use ($videoId) {
             $this->assertSame([], $this->videoTmpJobs($videoId), 'Scratch kept a decrypted source');
         });
+    }
+
+    /**
+     * An encrypted upload is stored as ciphertext. Download decrypts it, and
+     * an uncompressed file can be read across a 64 KiB segment boundary.
+     * Compressed files are decrypted whole, then decompressed, and still come
+     * back as the bytes that were uploaded.
+     */
+    #[DataProvider('encodedSources')]
+    public function testAnEncryptedSourceDownloadsAsUploaded(string $compression): void
+    {
+        $source = __DIR__ . '/../../../resources/disk-a/small-video.mp4';
+        $plain = (string) \file_get_contents($source);
+        $bucket = $this->client->call(Client::METHOD_POST, '/storage/buckets', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'bucketId' => Id::unique(),
+            'name' => 'Encrypted downloads (' . $compression . ')',
+            'fileSecurity' => false,
+            'encryption' => true,
+            'compression' => $compression,
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+            ],
+        ]);
+        $this->assertEquals(201, $bucket['headers']['status-code']);
+        $bucketId = $bucket['body']['$id'];
+
+        $uploaded = $this->uploadVideoTo($bucketId);
+        $file = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $bucketId . '/files/' . $uploaded['$id'], [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]);
+        $this->assertEquals(200, $file['headers']['status-code']);
+        $this->assertTrue($file['body']['encryption'], 'the source was stored unencrypted');
+        $this->assertSame($compression, $file['body']['compression']);
+        $this->assertSame(\strlen($plain), (int) $file['body']['sizeOriginal']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $path = '/storage/buckets/' . $bucketId . '/files/' . $uploaded['$id'] . '/download';
+        $download = $this->client->call(Client::METHOD_GET, $path, $this->headers());
+        $this->assertEquals(200, $download['headers']['status-code']);
+        $this->assertSame(\md5($plain), \md5((string) $download['body']));
+        $this->assertSame($plain, (string) $download['body']);
+
+        if ($compression === 'none') {
+            $this->assertGreaterThan(65536, \strlen($plain));
+            $boundary = 65536 - 10;
+            $range = $this->client->call(Client::METHOD_GET, $path, [...$this->headers(), 'Range' => 'bytes=' . $boundary . '-' . ($boundary + 19)]);
+            $this->assertEquals(206, $range['headers']['status-code']);
+            $this->assertSame(\substr($plain, $boundary, 20), (string) $range['body']);
+        }
+
+        /**
+         * Test for FAILURE
+         */
+        $missing = $this->client->call(Client::METHOD_GET, $path, [
+            'content-type' => 'application/json',
+        ]);
+        $this->assertEquals(404, $missing['headers']['status-code']);
     }
 
     /**
@@ -2463,7 +2537,7 @@ final class VideosCustomServerTest extends Scope
         $bucketId = $bucket['body']['$id'];
         $fileId = $file['body']['$id'];
 
-        for ($i = 0; $i < Base::VIDEO_LIMIT; $i++) {
+        for ($i = 0; $i < self::VIDEO_LIMIT; $i++) {
             $response = $this->client->call(Client::METHOD_POST, '/videos', $headers, [
                 'videoId' => Id::unique(),
                 'bucketId' => $bucketId,
@@ -2471,7 +2545,7 @@ final class VideosCustomServerTest extends Scope
                 'name' => 'Rate limit video ' . $i,
             ]);
             $this->assertEquals(201, $response['headers']['status-code'], 'Video create ' . ($i + 1) . ' should be accepted');
-            $this->assertSame(Base::VIDEO_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
+            $this->assertSame(self::VIDEO_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
         }
 
         $limited = $this->client->call(Client::METHOD_POST, '/videos', $headers, [
@@ -2499,7 +2573,7 @@ final class VideosCustomServerTest extends Scope
         $bucketId = $this->getVideoBucket()['$id'];
         $fileId = $this->getCaptionFile()['$id'];
 
-        for ($i = 0; $i < Base::CAPTION_LIMIT; $i++) {
+        for ($i = 0; $i < self::CAPTION_LIMIT; $i++) {
             $response = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/captions', $this->headers(), [
                 'bucketId' => $bucketId,
                 'fileId' => $fileId,
@@ -2507,7 +2581,7 @@ final class VideosCustomServerTest extends Scope
                 'language' => 'eng',
             ]);
             $this->assertEquals(201, $response['headers']['status-code'], 'Caption create ' . ($i + 1) . ' should be accepted');
-            $this->assertSame(Base::CAPTION_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
+            $this->assertSame(self::CAPTION_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
         }
 
         $limited = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/captions', $this->headers(), [
@@ -2550,16 +2624,16 @@ final class VideosCustomServerTest extends Scope
                 $pairs[] = ['profileId' => $profile['$id'], 'output' => $output];
             }
         }
-        $this->assertGreaterThan(Base::RENDITION_LIMIT, \count($pairs), 'Need more profile/output pairs than RENDITION_LIMIT');
+        $this->assertGreaterThan(self::RENDITION_LIMIT, \count($pairs), 'Need more profile/output pairs than RENDITION_LIMIT');
 
         $firstPair = $pairs[0];
-        for ($i = 0; $i < Base::RENDITION_LIMIT; $i++) {
+        for ($i = 0; $i < self::RENDITION_LIMIT; $i++) {
             $response = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), $pairs[$i]);
             $this->assertEquals(202, $response['headers']['status-code'], 'Encode create ' . ($i + 1) . ' should be accepted');
-            $this->assertSame(Base::RENDITION_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
+            $this->assertSame(self::RENDITION_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
         }
 
-        $limited = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), $pairs[Base::RENDITION_LIMIT]);
+        $limited = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), $pairs[self::RENDITION_LIMIT]);
         $this->assertEquals(429, $limited['headers']['status-code']);
         $this->assertEquals('general_rate_limit_exceeded', $limited['body']['type']);
 

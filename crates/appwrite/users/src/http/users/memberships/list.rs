@@ -41,7 +41,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     queries.search(&params.search);
     queries.push(Membership::for_user(&user));
     queries.resolve_cursor::<Membership>(&db, "memberships", "Membership", |_| true).await?;
-    let (memberships, total) = queries.find_page::<Membership>(&db, "memberships", params.total).await?;
+    let (memberships, total) = context.search_page::<Membership>(&db, "memberships", queries, params.total).await?;
 
     let team_ids: Vec<&str> = memberships.iter().map(|m| m.team_id.as_str()).collect();
     let team_names = team_names(&db, &team_ids).await?;

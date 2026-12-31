@@ -15,10 +15,25 @@ export const NOW = '2026-12-16T12:00:00.000+00:00'
  * are part of the input: 40% of it.
  */
 const USAGE_TOTALS: Record<string, number> = {
+  // In billionths of a dollar: $1.284.
+  'ai.cost': 1_284_000_000,
   'ai.requests': 57,
   'ai.tokens.input': 18_400,
   'ai.tokens.input.cached': 7_360,
   'ai.tokens.output': 4_600,
+}
+
+/** What each model adds up to. A project's own provider has no cost. */
+const USAGE_BY_MODEL: Record<string, Record<string, number>> = {
+  'ai.requests': {
+    'openai/gpt-6.1-terra': 24,
+    'appwrite/gpt-5.2': 21,
+    'appwrite/gpt-image-2': 12,
+  },
+  'ai.cost': {
+    'appwrite/gpt-image-2': 1_020_000_000,
+    'appwrite/gpt-5.2': 264_000_000,
+  },
 }
 
 /** The signed-in account every state starts from. A state holds its own copy. */
@@ -244,6 +259,8 @@ const base = (
   error: '',
   async: false,
   duration: 1.42,
+  // Known for the models Appwrite offers only.
+  cost: modelName.startsWith('appwrite/') ? 0.000412 : null,
   apiKeyId: 'key-backend',
   guardrailIds: [],
   ...extra,
@@ -281,6 +298,7 @@ export function sampleGenerations(): MockGeneration[] {
       status: 'processing',
       async: true,
       duration: 0,
+      cost: null,
       bucketId: 'generated',
       fileId: '',
       seconds: 8,
@@ -314,6 +332,7 @@ export function sampleGenerations(): MockGeneration[] {
     }),
     base('gen-image', 25, 'image', 'appwrite/gpt-image-2', {
       duration: 9.6,
+      cost: 0.0381,
       bucketId: 'generated',
       fileId: 'file-paper-plane',
       size: '1024x1024',
@@ -354,6 +373,7 @@ export function sampleGenerations(): MockGeneration[] {
     base('gen-video', 130, 'video', 'appwrite/sora-2', {
       async: true,
       duration: 74,
+      cost: 1.2,
       bucketId: 'generated',
       fileId: 'file-launch-clip',
       seconds: 8,
@@ -839,17 +859,30 @@ export async function mockAIApi(
       const metrics = [...url.searchParams]
         .filter(([key]) => key === 'metrics' || key.startsWith('metrics['))
         .map(([, value]) => value)
+      const byModel = [...url.searchParams].some(
+        ([key, value]) =>
+          key.startsWith('dimensions') && value === 'resourceId',
+      )
       return json(200, {
         interval: '1h',
         metrics: metrics.map((metric) => ({
           metric,
-          // An hour ago, so a chart of the last 24 hours has it.
-          points: [
-            {
-              time: new Date(Date.now() - 3_600_000).toISOString(),
-              value: USAGE_TOTALS[metric] ?? 18_400,
-            },
-          ],
+          points:
+            byModel && USAGE_BY_MODEL[metric]
+              ? Object.entries(USAGE_BY_MODEL[metric]).map(
+                  ([resourceId, value]) => ({
+                    resourceId,
+                    resourceType: 'aiModels',
+                    value,
+                  }),
+                )
+              : [
+                  {
+                    // An hour ago, so a chart of the last 24 hours has it.
+                    time: new Date(Date.now() - 3_600_000).toISOString(),
+                    value: USAGE_TOTALS[metric] ?? 18_400,
+                  },
+                ],
         })),
       })
     }

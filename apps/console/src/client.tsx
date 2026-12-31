@@ -5,7 +5,10 @@ import './components/pages/home/factory/early'
 import './lib/page-translation'
 import { StrictMode, startTransition } from 'react'
 import { hydrateRoot } from 'react-dom/client'
-import { StartClient } from '@tanstack/react-start/client'
+import { RouterProvider } from '@tanstack/react-router'
+import type { AnyRouter } from '@tanstack/react-router'
+import { hydrateStart } from '@tanstack/react-start/client'
+import { reportRouterCaughtError } from './lib/sentry/report-error'
 
 async function preloadInitialRouteVisuals(): Promise<void> {
   const pathname = window.location.pathname
@@ -36,15 +39,48 @@ async function preloadInitialRouteVisuals(): Promise<void> {
   ])
 }
 
-void preloadInitialRouteVisuals()
-  .catch(() => {})
-  .finally(() => {
-    startTransition(() => {
-      hydrateRoot(
-        document,
-        <StrictMode>
-          <StartClient />
-        </StrictMode>,
-      )
-    })
+/**
+ * False when a script the server-rendered page needs failed to load. A lazy
+ * route component drops its `preload` once its script has loaded. Pages the
+ * client renders have no server page to keep, so they go on to show the error.
+ */
+function canHydrate(router: AnyRouter, visualsLoaded: boolean): boolean {
+  const { matches } = router.state
+  if (matches.some((match) => match.ssr === false)) return true
+  return (
+    visualsLoaded &&
+    matches.every(
+      (match) =>
+        match.status !== 'success' ||
+        !router.routesById[match.routeId].options.component?.preload,
+    )
+  )
+}
+
+/**
+ * React renders the whole document, so an error while it hydrates removes the
+ * page the server sent. Search engines skip scripts and index what is left:
+ * Google listed our pages as "Something went wrong!" and "Update available".
+ * When a script fails, the server's page stays: readable, with working links.
+ */
+async function hydrate(): Promise<void> {
+  const visualsLoaded = await preloadInitialRouteVisuals().then(
+    () => true,
+    () => false,
+  )
+  const router = await hydrateStart()
+  if (!canHydrate(router, visualsLoaded)) return
+
+  startTransition(() => {
+    hydrateRoot(
+      document,
+      <StrictMode>
+        <RouterProvider router={router} />
+      </StrictMode>,
+    )
   })
+}
+
+hydrate().catch((error: unknown) => {
+  reportRouterCaughtError(error, undefined, { source: 'client-entry' })
+})

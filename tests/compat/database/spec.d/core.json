@@ -1183,7 +1183,7 @@
       ]
     },
     "database.add_filter": {
-      "doc": "Database::addFilter(name, ...) with a global filter fixture (`fixture`, default `name`): encrypt, encrypt_operator, subQueryProbe, operator_double_decode, joinedSeal; each call logged to db.log as {\"filter\", \"call\"}",
+      "doc": "Database::addFilter(name, ...) with a global filter fixture (`fixture`, default `name`): encrypt, encrypt_operator, subQueryProbe, operator_double_decode, joinedSeal, jsonOrFalse; each call logged to db.log as {\"filter\", \"call\"}",
       "covers": [
         "Utopia\\Database\\Database::addFilter"
       ]
@@ -1905,6 +1905,7 @@
   ],
   "tests_waived": {
     "vendor/utopia-php/database/tests/e2e/Adapter/Scopes/PreimageTests.php": "Hook\\Preimages: not yet ported (https://github.com/appwrite/appwrite/issues/16630). Only Cloud's PHP write-shadow Capture registers it, and Rust is the replay target, not a recorder",
+    "vendor/utopia-php/database/tests/e2e/Adapter/Scopes/EncryptedReadTests.php": "The refusals of aggregates, groupBy and distinct on encrypted attributes: not yet ported (https://github.com/appwrite/appwrite/pull/17511)",
     "vendor/utopia-php/database/tests/e2e/Adapter/MySQLTest.php": "Declares no test of its own: it runs the scope traits on MySQL, ported as cases/MySQL-Scope-*.json",
     "vendor/utopia-php/database/tests/e2e/Adapter/SharedTables/MariaDBTest.php": "Declares no test of its own: it runs the scope traits on MariaDB with shared tables, ported as cases/MariaDB-Scope-SharedTables-*.json",
     "vendor/utopia-php/database/tests/e2e/Adapter/SharedTables/MySQLTest.php": "Declares no test of its own: it runs the scope traits on MySQL with shared tables, ported as cases/MySQL-Scope-SharedTables-*.json"

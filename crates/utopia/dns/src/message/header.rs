@@ -4,7 +4,7 @@ use crate::Error;
 
 /// A message header: the id, flags and section counts.
 ///
-/// The reserved Z bits are ignored when decoding, as many clients and
+/// The reserved Z bit and `CD` are ignored when decoding, as many clients and
 /// proxies set them.
 ///
 /// PHP: `Utopia\DNS\Message\Header`.
@@ -34,6 +34,9 @@ pub struct Header {
     pub authority_count: u16,
     /// `ARCOUNT`.
     pub additional_count: u16,
+    /// `AD`: a validating resolver found the answer's signatures correct
+    /// (RFC 4035 §3.2.3).
+    pub authenticated: bool,
 }
 
 impl Header {
@@ -80,6 +83,7 @@ impl Header {
             answer_count: word(6),
             authority_count: word(8),
             additional_count: word(10),
+            authenticated: flags >> 5 & 1 == 1,
         })
     }
 
@@ -93,6 +97,7 @@ impl Header {
             | u16::from(self.truncated) << 9
             | u16::from(self.recursion_desired) << 8
             | u16::from(self.recursion_available) << 7
+            | u16::from(self.authenticated) << 5
             | u16::from(self.response_code & 0xF);
         let mut out = [0u8; Self::LENGTH];
         for (i, word) in

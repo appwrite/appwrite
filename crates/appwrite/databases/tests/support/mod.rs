@@ -6,11 +6,12 @@
 
 #![allow(dead_code)]
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
@@ -477,6 +478,7 @@ pub async fn state_configured(
         queue: Some(redis),
         pools: pools.clone(),
     };
+    let _turn = platform_turn();
     State::with_backends(config, hooks, shadow, backends).await.unwrap()
 }
 
@@ -745,6 +747,10 @@ pub async fn collection_of(
         if let Some(options) = &column.options {
             attribute.put("options", options.clone());
         }
+        let filters: Vec<&str> = column.attribute.filters.iter().map(String::as_str).collect();
+        if !filters.is_empty() {
+            attribute.put("filters", strings(&filters));
+        }
         db.create_document("attributes", attribute).await.unwrap();
         if column.kind != "relationship" {
             attributes.push(column.attribute.clone());
@@ -832,6 +838,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     platform.create(None).await.unwrap();
     let projects = vec![
         Attribute::string("name", 128),
+        Attribute::integer("encryptionKeyVersion"),
         Attribute::string("database", 256),
         Attribute::string("region", 128),
         Attribute::string("teamInternalId", 64),
@@ -843,6 +850,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         filtered("keys", "subQueryKeys"),
     ];
     platform.create_collection(collection("projects", projects)).await.unwrap();
+    project_keys(&platform).await;
     let keys = vec![Attribute::string("resourceType", 64), Attribute::string("resourceInternalId", 64)];
     platform.create_collection(collection("keys", keys)).await.unwrap();
     let rules = vec![
@@ -857,9 +865,12 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         ("region", Value::from("default")),
         ("auths", Value::from("{}")),
         ("services", Value::from(r#"{"tablesdb":false}"#)),
+        ("encryptionKeyVersion", Value::Int(1)),
     ];
     let project = platform.create_document("projects", document("p1", &["any"], &fields)).await.unwrap();
     let project_sequence = project.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    // Its key, made with it.
+    appwrite_core::database::project_keys::create(&platform, &project_sequence, "p1", 1).await.unwrap();
     user_collections(&platform).await;
 
     let mut p1 = appwrite_core::database::Project::empty();
@@ -1230,10 +1241,32 @@ pub async fn grant(seeded: &Seeded, id: &str, permissions: &[&str]) {
     seeded.db.update_collection(&format!("{catalog}_collection_{sequence}"), update).await.unwrap();
 }
 
+/// Project keys are read from one platform database per process, the last one named.
+static PLATFORM: Mutex<()> = Mutex::new(());
+
+thread_local! {
+    static HELD: RefCell<Option<MutexGuard<'static, ()>>> = const { RefCell::new(None) };
+}
+
+/// Lets no other test name its platform database until this test's thread ends: one that
+/// encrypts reads its keys throughout.
+#[allow(dead_code)]
+fn hold_platform() {
+    HELD.with_borrow_mut(|held| {
+        held.get_or_insert_with(|| PLATFORM.lock().unwrap_or_else(|e| e.into_inner()));
+    });
+}
+
+/// Waits to name a platform database, unless this test holds it.
+fn platform_turn() -> Option<MutexGuard<'static, ()>> {
+    HELD.with_borrow(Option::is_none).then(|| PLATFORM.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// Sets `_APP_OPENSSL_KEY_V1`, which the `encrypt` filter encrypts and decrypts with, before
-/// anything reads it.
+/// anything reads it, and holds the platform database its keys are read from.
 #[allow(dead_code)]
 pub fn set_encryption_key() {
+    hold_platform();
     static ONCE: std::sync::Once = std::sync::Once::new();
     // SAFETY: set once, before this test starts anything that reads the environment.
     ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", OPENSSL_KEY) });
@@ -1277,4 +1310,35 @@ fn php_endpoint(sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>, answer: &'s
         }
     });
     endpoint
+}
+
+/// What the `encrypt` filter writes with: the `projectKeys` collection, the master key its rows
+/// are wrapped with, and the platform database they are read from until the state starts and
+/// names its own.
+async fn project_keys(platform: &Database) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: set once, before anything reads the environment. 32 bytes in base64, as `Wrapper\Env` needs.
+    ONCE.call_once(|| unsafe {
+        std::env::set_var("_APP_OPENSSL_KEY_V3", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+    });
+    let mut attributes: Vec<Attribute> = [
+        "projectInternalId",
+        "projectId",
+        "wrappedKey",
+        "wrapper",
+        "wrapperVersion",
+        "algorithm",
+        "status",
+        "retiredAt",
+    ]
+    .into_iter()
+    .map(|key| Attribute::string(key, 1024))
+    .collect();
+    attributes.push(Attribute::integer("version"));
+    platform.create_collection(collection("projectKeys", attributes)).await.unwrap();
+    // The console's key, made on install.
+    appwrite_core::database::project_keys::create(platform, "console", "console", 1).await.unwrap();
+    let reader = platform.clone();
+    let _turn = platform_turn();
+    appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(reader.clone())));
 }

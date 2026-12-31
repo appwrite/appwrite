@@ -3,7 +3,8 @@
 //! Comparison is exact: integers and floats differ (`1` vs `1.0`), object key
 //! order matters, strings compare byte for byte. The only rewrites are the
 //! per-run namespace (`${ns}`), handle ids, and masks a spec or case declares
-//! with a reason.
+//! with a reason. The line number that ends a PHP error raised in `vendor/` does
+//! not count (`same_but_line`).
 
 use std::collections::HashMap;
 
@@ -257,9 +258,21 @@ fn diff_at(a: &Value, b: &Value, path: &mut String) -> Option<(String, String)> 
             }
             None
         }
+        (Value::String(x), Value::String(y)) if same_but_line(x, y) => None,
         _ if a == b => None,
         _ => here(path, format!("{} vs {}", short(a), short(b))),
     }
+}
+
+/// Whether `a` and `b` are one PHP error raised in a file of `vendor/`, whatever the line it
+/// names: every release of a library moves its lines.
+fn same_but_line(a: &str, b: &str) -> bool {
+    fn unlined(message: &str) -> Option<&str> {
+        let (rest, line) = message.rsplit_once(".php on line ")?;
+        let numbered = !line.is_empty() && line.bytes().all(|b| b.is_ascii_digit());
+        (numbered && rest.contains("/vendor/")).then_some(rest)
+    }
+    unlined(a).is_some_and(|rest| unlined(b) == Some(rest))
 }
 
 /// A one-line rendering of a value, truncated.
@@ -356,6 +369,16 @@ mod tests {
     fn reports_the_path() {
         let d = diff(&json!({"x": [1, {"y": "a"}]}), &json!({"x": [1, {"y": "b"}]})).unwrap();
         assert!(d.starts_with("/x/1/y:"), "{d}");
+    }
+
+    #[test]
+    fn ignores_only_the_line_of_a_vendored_file() {
+        let error = |file: &str, line: &str| json!({"message": format!("null given, called in {file} on line {line}")});
+        let vendored = error("/usr/src/code/vendor/utopia-php/database/SQL.php", "4303");
+        assert!(diff(&vendored, &error("/usr/src/code/vendor/utopia-php/database/SQL.php", "4330")).is_none());
+        assert!(diff(&vendored, &error("/usr/src/code/vendor/utopia-php/database/Mongo.php", "4303")).is_some());
+        assert!(diff(&vendored, &error("/usr/src/code/vendor/utopia-php/database/SQL.php", "")).is_some());
+        assert!(diff(&error("/app/src/Values.php", "230"), &error("/app/src/Values.php", "231")).is_some());
     }
 
     #[test]

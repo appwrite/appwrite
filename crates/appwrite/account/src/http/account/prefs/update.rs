@@ -34,11 +34,13 @@ pub const ROUTE: Route = route!(
 
 /// `PATCH /v1/account/prefs`.
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    context.request_timestamp()?;
     // The request model's value: the `json` filter encodes it as PHP does.
     let prefs = Value::from_json(&params.prefs);
     let user = match prefs {
         Value::Array(prefs) if context.project().is_console() => {
             let id = context.user().map(|user| user.id.clone()).ok_or_else(|| Error::new(ErrorType::UserNotFound))?;
+            context.commit();
             let stored = receipts::replace_prefs(&context.db()?, &id, &prefs).await??;
             if stored.is_empty() {
                 return Err(Error::new(ErrorType::UserNotFound));

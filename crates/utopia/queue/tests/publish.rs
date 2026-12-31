@@ -244,3 +244,51 @@ async fn pushes_onto_the_list_broker_redis_reads() {
     }
     assert_eq!(received, vec![(pid, 1), (pids[0].clone(), 2)]);
 }
+
+/// Seconds the oldest message waits in the tests of `age`.
+const WAITED: u64 = 90;
+
+/// An envelope written `ago` seconds before now.
+fn written(queue: &str, ago: u64) -> Vec<u8> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    encode(queue, &json!({}), (now - ago) as i64, "written").unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server: NATS_URL"]
+async fn the_age_on_nats_is_the_wait_of_the_oldest_message_no_worker_has_taken() {
+    let js = js().await;
+    let queue = fresh(&js, "age").await;
+    let publisher = Publisher::nats(js.clone(), Provision::default());
+    assert_eq!(publisher.age(&queue).await.unwrap(), 0, "a queue nothing has created");
+
+    let worker = Worker::join(js.clone(), &queue, &Provision::default()).await.unwrap();
+    assert_eq!(publisher.age(&queue).await.unwrap(), 0, "a queue with nothing on it");
+
+    js.publish(format!("q.{queue}.normal"), written(&queue, WAITED).into()).await.unwrap().await.unwrap();
+    publisher.publish(&queue, &json!({})).await.unwrap();
+    let age = publisher.age(&queue).await.unwrap();
+    assert!((WAITED..WAITED + 30).contains(&age), "{age}");
+
+    // Taken but not settled: what waits now is the message published just now.
+    let taken = worker.receive(1, Duration::from_secs(2)).await.unwrap();
+    assert_eq!(taken.len(), 1);
+    assert!(publisher.age(&queue).await.unwrap() < 30);
+}
+
+#[tokio::test]
+#[ignore = "needs a Redis server: REDIS_URL"]
+async fn the_age_on_redis_is_the_wait_of_the_oldest_message() {
+    let url = std::env::var("REDIS_URL").expect("REDIS_URL");
+    let queue = format!("publish-age-{}", std::process::id());
+    let publisher = Publisher::connect(&url).await.unwrap();
+    assert_eq!(publisher.age(&queue).await.unwrap(), 0, "an empty queue");
+
+    let mut redis = redis::Client::open(url).unwrap().get_multiplexed_async_connection().await.unwrap();
+    let key = format!("utopia-queue.queue.{queue}");
+    redis::cmd("LPUSH").arg(&key).arg(written(&queue, WAITED)).exec_async(&mut redis).await.unwrap();
+    publisher.publish(&queue, &json!({})).await.unwrap();
+    let age = publisher.age(&queue).await.unwrap();
+    redis::cmd("DEL").arg(&key).exec_async(&mut redis).await.unwrap();
+    assert!((WAITED..WAITED + 30).contains(&age), "{age}");
+}

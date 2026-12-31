@@ -9,7 +9,7 @@ use php_std::datetime::{DateTime, TzInfo};
 use utopia_query::schema::ColumnType;
 
 use super::{Mongo, date};
-use crate::adapter::{Adapter, Casting};
+use crate::adapter::{Adapter, Casting, Conversion};
 use crate::capability::Capability;
 use crate::collection::Collection;
 use crate::database;
@@ -259,7 +259,7 @@ impl Mongo {
     /// 64-bit range, ([`Kind::Database`]) for an array attribute stored as
     /// a string that is not JSON, and as PHP's `DateTime` for a date it
     /// cannot read.
-    pub(crate) fn cast_before_impl(&self, collection: &Collection, mut document: Document) -> Result<Document> {
+    fn cast_write(defined: bool, collection: &Collection, mut document: Document) -> Result<Document> {
         if document.is_empty() {
             return Ok(document);
         }
@@ -326,7 +326,7 @@ impl Mongo {
             let value = if attribute.array { Value::Array(cast) } else { first(cast) };
             document.set(key, value)?;
         }
-        if !self.supports(Capability::DefinedAttributes) {
+        if !defined {
             let copy = document.as_array().clone();
             for (k, value) in copy.iter() {
                 let name = super::filters::key_text(k);
@@ -351,18 +351,38 @@ impl Mongo {
 
 impl Casting for Mongo {
     fn cast_before(&self, collection: &Collection, document: Document) -> Result<Document> {
-        self.cast_before_impl(collection, document)
+        MongoConversion.cast_before(self.supports(Capability::DefinedAttributes), collection, document)
     }
 
     /// `castAfter($collection, $documents)`: each document's stored values
     /// read back by their attribute's type.
     fn cast_after(&self, collection: &Collection, documents: Vec<Document>) -> Result<Vec<Document>> {
-        let casts = Self::read_casts(collection)?;
-        let defined = self.supports(Capability::DefinedAttributes);
-        documents.into_iter().map(|d| Self::cast_read(&casts, defined, d)).collect()
+        MongoConversion.cast_after(self.supports(Capability::DefinedAttributes), collection, documents)
     }
 
     /// `castDatetime($value)`: a `UTCDateTime` of the date.
+    fn cast_datetime(&self, value: &str) -> Result<Value> {
+        MongoConversion.cast_datetime(value)
+    }
+
+    fn conversion(&self) -> Option<&'static dyn Conversion> {
+        Some(&MongoConversion)
+    }
+}
+
+/// The casts of [`Mongo`], which hang on the schema mode alone.
+struct MongoConversion;
+
+impl Conversion for MongoConversion {
+    fn cast_before(&self, defined: bool, collection: &Collection, document: Document) -> Result<Document> {
+        Mongo::cast_write(defined, collection, document)
+    }
+
+    fn cast_after(&self, defined: bool, collection: &Collection, documents: Vec<Document>) -> Result<Vec<Document>> {
+        let casts = Mongo::read_casts(collection)?;
+        documents.into_iter().map(|d| Mongo::cast_read(&casts, defined, d)).collect()
+    }
+
     fn cast_datetime(&self, value: &str) -> Result<Value> {
         utc_datetime(value.as_bytes())
     }

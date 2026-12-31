@@ -8,6 +8,13 @@ use time::format_description::well_known::Rfc3339;
 // NameCom.php AVAILABILITY_CACHE_TTL, in seconds.
 const AVAILABILITY_TTL: i64 = 60;
 
+// NameCom.php REGISTRANT_COUNTRIES. Name.com takes an order for any other registrant, then never
+// submits the transfer to the registry.
+const EU_COUNTRIES: &[&str] = &[
+    "AT", "AX", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GF", "GP", "GR", "HR", "HU", "IE", "IT",
+    "LT", "LU", "LV", "MQ", "MT", "NL", "NO", "PL", "PT", "RE", "RO", "SE", "SI", "SK",
+];
+
 /// Name.com registrar using the Core v1 endpoints.
 pub struct NameCom {
     http: Http,
@@ -87,7 +94,7 @@ fn refusal(op: Operation, path: &str, code: u16, message: &str) -> Error {
         (Kind::InvalidAuthCode, "Invalid auth code")
     } else if matches!(op, Transfer) && code == 404 && m.contains("the requested domain does not exist.") {
         (Kind::DomainNotTransferable, "The requested domain does not exist.")
-    } else if matches!(op, Operation::Purchase)
+    } else if matches!(op, Operation::Purchase | Transfer)
         && m.contains("invalid value for")
         && !m.contains("invalid value for years")
     {
@@ -213,6 +220,11 @@ impl NameCom {
             .ok_or_else(|| op.unclear(code, "Missing refusal message"))?;
         Err(refusal(op, path, code, &format!("{}({})", message, v["details"].as_str().unwrap_or_default())))
     }
+    async fn remove_signer(&self, op: Operation, domain: &str, signer: &DelegationSigner) -> Result<()> {
+        let path = format!("domains/{domain}/dnssec/{}", rawurlencode(signer.digest.as_bytes()));
+        self.request(op, "DELETE", &path, Bytes::new()).await?;
+        Ok(())
+    }
     async fn order(&self, op: Operation, path: &str, mut data: Value, price: Option<f64>) -> Result<(String, Value)> {
         if let Some(price) = price {
             if !price.is_finite() {
@@ -302,8 +314,28 @@ impl Registrar for NameCom {
             "autorenewEnabled":p.auto_renew,"privacyEnabled":true},"years":p.years});
         Ok(self.order(Operation::Purchase, "domains", data, p.price).await?.0)
     }
-    async fn transfer(&self, domain: &str, auth_code: &str, price: Option<f64>) -> Result<String> {
-        let data = json!({"domainName":domain,"authCode":auth_code,"privacyEnabled":true});
+    fn validate_registrant(&self, domain: &str, registrant: Option<&Contact>) -> Result<()> {
+        let eu = domain.rsplit_once('.').is_some_and(|(_, tld)| tld.eq_ignore_ascii_case("eu"));
+        let country = registrant.map_or("", |registrant| registrant.country.as_str());
+        if eu && !EU_COUNTRIES.iter().any(|eligible| eligible.eq_ignore_ascii_case(country)) {
+            return Err(Kind::InvalidContact.error(400, "A .eu domain needs a registrant in an eligible country"));
+        }
+        Ok(())
+    }
+    async fn transfer(
+        &self,
+        domain: &str,
+        auth_code: &str,
+        price: Option<f64>,
+        registrant: Option<&Contact>,
+    ) -> Result<String> {
+        self.validate_registrant(domain, registrant)?;
+        let mut data = json!({"domainName":domain,"authCode":auth_code,"privacyEnabled":true});
+        if let Some(registrant) = registrant {
+            let registrant = contact(registrant);
+            data["contacts"] =
+                json!({"registrant":registrant,"admin":registrant,"tech":registrant,"billing":registrant});
+        }
         Ok(self.order(Transfer, "transfers", data, price).await?.0)
     }
     async fn renew(&self, domain: &str, years: u32) -> Result<Renewal> {
@@ -352,13 +384,35 @@ impl Registrar for NameCom {
         }
         Ok(super::Nameservers { successful: true, nameservers, ..Default::default() })
     }
+    async fn get_delegation_signers(&self, domain: &str) -> Result<Vec<DelegationSigner>> {
+        let v = self.send(Read, &format!("domains/{domain}/dnssec"), None).await?;
+        let signer = |record: &Value| {
+            Some(DelegationSigner::new(
+                record["keyTag"].as_u64()?.try_into().ok()?,
+                record["algorithm"].as_u64()?.try_into().ok()?,
+                record["digestType"].as_u64()?.try_into().ok()?,
+                record["digest"].as_str()?,
+            ))
+        };
+        v["dnssec"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|record| signer(record).ok_or_else(|| Kind::Domain.error(0, "Invalid DS record")))
+            .collect()
+    }
+    async fn add_delegation_signer(&self, domain: &str, signer: &DelegationSigner) -> Result<()> {
+        let data = json!({"keyTag":signer.key_tag,"algorithm":signer.algorithm,"digestType":signer.digest_type,
+            "digest":signer.digest});
+        self.send(Operation::AddSigner, &format!("domains/{domain}/dnssec"), Some(data)).await?;
+        Ok(())
+    }
+    async fn remove_delegation_signer(&self, domain: &str, signer: &DelegationSigner) -> Result<()> {
+        self.remove_signer(Operation::RemoveSigner, domain, signer).await
+    }
     async fn remove_dnssec(&self, domain: &str) -> Result<()> {
-        let path = format!("domains/{domain}/dnssec");
-        let v = self.send(Read, &path, None).await?;
-        for record in v["dnssec"].as_array().into_iter().flatten() {
-            let digest = record["digest"].as_str().ok_or_else(|| Kind::Domain.error(0, "Invalid DS record"))?;
-            let path = format!("{path}/{}", rawurlencode(digest.as_bytes()));
-            self.request(Operation::Dnssec, "DELETE", &path, Bytes::new()).await?;
+        for signer in self.get_delegation_signers(domain).await? {
+            self.remove_signer(Operation::Dnssec, domain, &signer).await?;
         }
         Ok(())
     }

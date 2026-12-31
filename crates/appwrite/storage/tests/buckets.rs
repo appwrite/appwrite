@@ -11,7 +11,7 @@ use utopia_cache::Memory;
 
 use support::{
     ADA, Arguments, Commands, get, key, messages, platform_cloud, pools, query, recording_redis, remove_databases,
-    seed, send, send_json, send_multipart, serving, settle,
+    seed_with_key, send, send_json, send_multipart, serving, settle,
 };
 
 /// `Model\Bucket`'s rules, in order.
@@ -172,7 +172,7 @@ async fn create_bucket_creates_collection_and_accepts_files() {
     }
     let name = "bucket-create";
     let pools = pools(name).await;
-    let (_, db) = seed(&pools).await;
+    let (_, db) = seed_with_key(&pools).await;
 
     let commands = Commands::default();
     let args = Arguments::default();
@@ -276,7 +276,7 @@ async fn create_bucket_creates_collection_and_accepts_files() {
 async fn update_bucket_is_sparse_and_updates_collection() {
     let name = "bucket-update";
     let pools = pools(name).await;
-    let (_, db) = seed(&pools).await;
+    let (_, db) = seed_with_key(&pools).await;
 
     let commands = Commands::default();
     let args = Arguments::default();
@@ -347,7 +347,7 @@ async fn update_bucket_is_sparse_and_updates_collection() {
 async fn delete_bucket_removes_doc_and_enqueues_delete_and_stats_resources() {
     let name = "bucket-delete";
     let pools = pools(name).await;
-    let _ = seed(&pools).await;
+    let _ = seed_with_key(&pools).await;
 
     let commands = Commands::default();
     let args = Arguments::default();

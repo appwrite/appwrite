@@ -1241,7 +1241,7 @@ final class StorageCustomServerTest extends Scope
      *
      * Requires ClamAV (compose profile `antivirus`) and
      * `_APP_STORAGE_ANTIVIRUS=enabled`. File must be >5MB (chunked) and
-     * ≤20MB (`APP_LIMIT_ANTIVIRUS`) so the last chunk triggers a scan.
+     * ≤20MB (Storage's scan limit) so the last chunk triggers a scan.
      */
     #[Group('antivirus')]
     public function testCreateBucketFileChunkedUploadWithAntivirus(): void
@@ -1276,7 +1276,7 @@ final class StorageCustomServerTest extends Scope
         $source = __DIR__ . '/../../../resources/functions/large/blue.mp4';
         $totalSize = \filesize($source);
         $this->assertGreaterThan(5 * 1024 * 1024, $totalSize, 'Fixture must be large enough to chunk.');
-        $this->assertLessThanOrEqual(20_000_000, $totalSize, 'Fixture must stay under APP_LIMIT_ANTIVIRUS.');
+        $this->assertLessThanOrEqual(20_000_000, $totalSize, 'Fixture must stay under the antivirus scan limit.');
 
         $chunkSize = 5 * 1024 * 1024;
         $handle = \fopen($source, 'rb');
@@ -1773,6 +1773,67 @@ final class StorageCustomServerTest extends Scope
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()));
         $this->assertEquals('renamed.png', $file['body']['name']);
+    }
+
+    public function testUpdateFileKeepsMetadataWrittenSinceTheFileWasRead(): void
+    {
+        $bucket = $this->client->call(Client::METHOD_POST, '/storage/buckets', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'bucketId' => Id::unique(),
+            'name' => 'Metadata Bucket',
+        ]);
+        $this->assertEquals(201, $bucket['headers']['status-code']);
+        $bucketId = $bucket['body']['$id'];
+
+        $file = $this->client->call(Client::METHOD_POST, '/storage/buckets/' . $bucketId . '/files', array_merge([
+            'content-type' => 'multipart/form-data',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'fileId' => Id::unique(),
+            'file' => new CURLFile(realpath(__DIR__ . '/../../../resources/logo.png'), 'image/png', 'logo.png'),
+        ]);
+        $this->assertEquals(201, $file['headers']['status-code']);
+        $fileId = $file['body']['$id'];
+
+        // The API reads the file through the document cache. Another writer (the move of file keys onto the
+        // project key, or a region whose cache purge has not arrived) changes the row underneath that copy.
+        $this->withFactory(function ($factory) use ($bucketId, $fileId): void {
+            $dbForProject = $factory->project($factory->platform()->getDocument('projects', $this->getProject()['$id']));
+            $collection = 'bucket_' . $dbForProject->getDocument('buckets', $bucketId)->getSequence();
+
+            // Warm the document cache the API reads through
+            $dbForProject->getDocument($collection, $fileId);
+
+            $raw = $dbForProject->skipFilters(fn () => $dbForProject->getDocument($collection, $fileId, forUpdate: true));
+            $metadata = \json_decode((string) $raw->getAttribute('metadata'), true);
+            $metadata['rewritten'] = 'elsewhere';
+            $dbForProject->getAdapter()->updateDocument($dbForProject->getCollection($collection), $fileId, $raw->setAttribute('metadata', \json_encode($metadata)), true);
+        });
+
+        /**
+         * Test for SUCCESS
+         */
+        $file = $this->client->call(Client::METHOD_PUT, '/storage/buckets/' . $bucketId . '/files/' . $fileId, array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'name' => 'renamed.png',
+        ]);
+        $this->assertEquals(200, $file['headers']['status-code']);
+        $this->assertEquals('renamed.png', $file['body']['name']);
+
+        // Assert outside the coroutine: a failure inside it crashes the test worker
+        $stored = null;
+        $this->withFactory(function ($factory) use ($bucketId, $fileId, &$stored): void {
+            $dbForProject = $factory->project($factory->platform()->getDocument('projects', $this->getProject()['$id']));
+            $collection = 'bucket_' . $dbForProject->getDocument('buckets', $bucketId)->getSequence();
+            $stored = $dbForProject->getDocument($collection, $fileId, forUpdate: true);
+        });
+
+        $this->assertSame('renamed.png', $stored->getAttribute('name'));
+        $this->assertSame('elsewhere', $stored->getAttribute('metadata')['rewritten'] ?? null, 'The update wrote back the metadata it had read');
     }
 
     public function testCreateFileRejectsDisallowedContent(): void
@@ -2295,6 +2356,49 @@ final class StorageCustomServerTest extends Scope
         $s3Bucket = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $bucketId, $headers);
         $this->assertSame(200, $s3Bucket['headers']['status-code']);
         $this->assertSame($restBucket['body']['maximumFileSize'], $s3Bucket['body']['maximumFileSize']);
+    }
+
+    #[Group('s3')]
+    public function testXmlFile(): void
+    {
+        $bucketId = $this->setupS3Bucket();
+        $content = \file_get_contents(\realpath(__DIR__ . '/../../../resources/feed.xml'));
+        $uploaded = '/' . $bucketId . '/' . Id::unique() . '.xml';
+        $copied = '/' . $bucketId . '/' . Id::unique() . '.xml';
+
+        /**
+         * Test for SUCCESS
+         */
+        $this->uploadS3File($bucketId, 'feed.xml', 'text/xml', \basename($uploaded));
+
+        $copy = $this->call(Client::METHOD_PUT, $copied, headers: ['x-amz-copy-source' => \ltrim($uploaded, '/')]);
+        $this->assertSame(200, $copy['headers']['status-code'], $copy['body']);
+
+        $files = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $bucketId . '/files', \array_merge([
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+        $this->assertSame(200, $files['headers']['status-code']);
+        $this->assertCount(2, $files['body']['files']);
+
+        foreach ($files['body']['files'] as $file) {
+            $this->assertSame(\strlen($content), $file['sizeOriginal'], $file['name']);
+
+            foreach (['view', 'download'] as $action) {
+                $read = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $bucketId . '/files/' . $file['$id'] . '/' . $action, \array_merge([
+                    'x-appwrite-project' => $this->getProject()['$id'],
+                ], $this->getHeaders()), decode: false);
+                $this->assertSame(200, $read['headers']['status-code'], $file['name'] . ' ' . $action);
+                $this->assertSame($content, $read['body'], $file['name'] . ' ' . $action);
+            }
+        }
+
+        foreach ([$uploaded, $copied] as $path) {
+            $delete = $this->call(Client::METHOD_DELETE, $path);
+            $this->assertSame(204, $delete['headers']['status-code'], $delete['body']);
+
+            $missing = $this->call(Client::METHOD_HEAD, $path);
+            $this->assertSame(404, $missing['headers']['status-code'], $path);
+        }
     }
 
     #[Group('s3')]

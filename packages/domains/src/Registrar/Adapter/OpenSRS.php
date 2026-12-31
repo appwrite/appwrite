@@ -117,8 +117,9 @@ class OpenSRS extends Adapter
             'action' => 'ADVANCED_UPDATE_NAMESERVERS',
             'domain' => $domain,
             'attributes' => [
-                'add_ns' => $nameservers,
-                'op_type' => 'add_remove',
+                // Assign replaces the whole set; add_remove would keep the previous registrar's nameservers.
+                'assign_ns' => $nameservers,
+                'op_type' => 'assign',
             ],
         ];
 
@@ -239,12 +240,17 @@ class OpenSRS extends Adapter
         }
     }
 
-    public function transfer(string $domain, string $authCode, ?float $purchasePrice = null): string
+    /**
+     * @param array<Contact>|Contact $contacts Registrant details; the registrar's account defaults apply when empty
+     */
+    public function transfer(string $domain, string $authCode, ?float $purchasePrice = null, array|Contact $contacts = []): string
     {
         $regType = Registrar::REG_TYPE_TRANSFER;
 
         try {
-            $result = $this->register($domain, $regType, $this->user, [], [], 1, $authCode, $purchasePrice);
+            $contacts = $contacts === [] ? [] : $this->sanitizeContacts(\is_array($contacts) ? $contacts : [$contacts]);
+
+            $result = $this->register($domain, $regType, $this->user, $contacts, [], 1, $authCode, $purchasePrice);
             $result = $this->response($result);
             return $result['id'];
 
@@ -257,6 +263,9 @@ class OpenSRS extends Adapter
             }
             if ($code === self::RESPONSE_CODE_DOMAIN_TAKEN) {
                 throw new DomainTakenException('Domain is already in this account', $code, $e);
+            }
+            if ($code === self::RESPONSE_CODE_INVALID_CONTACT && str_contains($e->getMessage(), 'Invalid data')) {
+                throw new InvalidContactException('Failed to transfer domain: ' . $e->getMessage(), $code, $e);
             }
             throw new DomainsException('Failed to transfer domain: ' . $e->getMessage(), $e->getCode(), $e);
         }
@@ -1076,10 +1085,10 @@ class OpenSRS extends Adapter
         return implode(PHP_EOL, $result);
     }
 
-    private function createNamespaceAssign(array $nameservers): string
+    private function createNamespaceAssign(array $nameservers, string $key): string
     {
         $result = [
-            '<item key="add_ns">',
+            "<item key=\"{$key}\">",
             '<dt_array>',
         ];
         $counter = \count($nameservers);
@@ -1122,7 +1131,7 @@ class OpenSRS extends Adapter
             $result[] = match ($key) {
                 'contact_set' => $this->createContactSet($value),
                 'nameserver_list' => $this->createNameserverList($value),
-                'assign_ns', 'add_ns', 'remove_ns' => $this->createNamespaceAssign($value),
+                'assign_ns', 'add_ns', 'remove_ns' => $this->createNamespaceAssign($value, $key),
                 'service_override' => $this->createServiceOverride($value),
                 default => \is_array($value)
                 ? $this->createArray($key, $value)

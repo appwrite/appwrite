@@ -1,3 +1,4 @@
+import type { Models } from '@appwrite.io/console'
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Check, ChevronDown, ExternalLink } from 'lucide-react'
@@ -12,7 +13,23 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import {
+  BillingIntervalToggle,
+  BillingNote,
+} from '@/components/global/shared/BillingIntervalToggle'
+import {
+  DEFAULT_BILLING_INTERVAL,
+  getAnnualSavings,
+  getIntervalCounterpart,
+  getMonthlyPrice,
+  getPlanInterval,
+  hasIntervalChoice,
+  isAnnualPlanId,
+  pickPlansForInterval,
+  type BillingInterval,
+} from '@/lib/billing/annual-plans'
 import { pricingPlans } from '@/lib/pricing/plans'
+import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
 import {
   getProPlanBadgeLabelForPlans,
   startPricingPlan,
@@ -23,7 +40,6 @@ import {
   analyticsAttrs,
   getUpgradePlanSelectAnalyticsAction,
 } from '@/lib/analytics-actions'
-import { BillingPlanTier } from '@/lib/constants/billing-plan'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
   canSnoozeEducationPlanReminder,
@@ -38,7 +54,15 @@ import {
   writeEducationPlanDismissedUntil,
 } from '@/lib/education/plan-expiry'
 import { useT } from '@/lib/i18n/translate'
-import { useOrganizationById, useOrganizations } from '@/lib/react-query/hooks'
+import {
+  useBillingCurrency,
+  useOrganizationById,
+  useOrganizations,
+} from '@/lib/react-query/hooks'
+import {
+  DEFAULT_BILLING_CURRENCY,
+  getPlanPriceIn,
+} from '@/lib/billing/currency'
 import {
   getPlanCanonicalFromRecord,
   resolveOrganizationPlanDisplayLabel,
@@ -94,7 +118,7 @@ export function EducationPlanCurtain({ orgId }: EducationPlanCurtainProps) {
   return (
     <EducationPlanCurtainBody
       orgId={orgId}
-      organizationName={organization.name}
+      organization={organization}
       endsAt={endsAt}
     />
   )
@@ -102,11 +126,11 @@ export function EducationPlanCurtain({ orgId }: EducationPlanCurtainProps) {
 
 function EducationPlanCurtainBody({
   orgId,
-  organizationName,
+  organization,
   endsAt,
 }: {
   orgId: string
-  organizationName: string
+  organization: Models.Organization
   endsAt: number
 }) {
   const navigate = useNavigate()
@@ -130,6 +154,10 @@ function EducationPlanCurtainBody({
   const reminderDue = isEducationPlanReminderDue(endsAt, now)
   const snoozed = isEducationPlanReminderSnoozed(endsAt, dismissedUntil, now)
   const visible = ended || (reminderDue && storageReady && !snoozed)
+  // Asks Cloud about the organization only while the curtain shows.
+  const { currency, isLoading: currencyLoading } = useBillingCurrency(
+    visible ? organization : null,
+  )
 
   if (!visible) return null
 
@@ -147,7 +175,9 @@ function EducationPlanCurtainBody({
     <EducationPlanCurtainView
       ended={ended}
       daysLeft={daysUntilEducationPlanEnds(endsAt, now)}
-      organizationName={organizationName}
+      organizationName={organization.name}
+      currency={currency}
+      currencyLoading={currencyLoading}
       otherOrganizations={organizations
         .filter((org) => org.$id !== orgId)
         .map((org) => ({ id: org.$id, name: org.name }))}
@@ -163,6 +193,10 @@ type EducationPlanCurtainViewProps = {
   ended: boolean
   daysLeft: number
   organizationName: string
+  /** The currency to price plans in; a plan without a price in it shows USD. */
+  currency?: string
+  /** Plans wait for it, so their prices do not switch under the reader. */
+  currencyLoading?: boolean
   otherOrganizations: Array<{ id: string; name: string }>
   /** Omit to hide "Remind me later". */
   onDismiss?: () => void
@@ -174,26 +208,53 @@ export function EducationPlanCurtainView({
   ended,
   daysLeft,
   organizationName,
+  currency: offeredCurrency = DEFAULT_BILLING_CURRENCY,
+  currencyLoading = false,
   otherOrganizations,
   onDismiss,
   onContinue,
 }: EducationPlanCurtainViewProps) {
   const t = useT()
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null)
+  const [interval, setInterval] = useState<BillingInterval>(
+    DEFAULT_BILLING_INTERVAL,
+  )
   const {
     billingPlans,
     selectablePlans,
     isLoading: plansLoading,
   } = useSelectableBillingPlans()
 
-  const transitionPlans = useMemo(
-    () => listEducationTransitionPlans(selectablePlans),
+  const allPlans = useMemo(
+    () =>
+      listEducationTransitionPlans(selectablePlans).map(([id, plan]) => ({
+        id,
+        plan,
+      })),
     [selectablePlans],
   )
-  const plansReady = !plansLoading
-  const proBadgeLabel = getProPlanBadgeLabelForPlans(transitionPlans)
+  const transitionPlans = useMemo(
+    () => pickPlansForInterval(allPlans, interval),
+    [allPlans, interval],
+  )
+  const plansReady = !plansLoading && !currencyLoading
+  const proBadgeLabel = getProPlanBadgeLabelForPlans(
+    transitionPlans.map(({ id, plan }) => [id, plan] as const),
+  )
   const threeUp = plansReady && transitionPlans.length >= 3
   const featureLimit = threeUp ? 3 : PLAN_FEATURE_LIMIT
+
+  function changeInterval(next: BillingInterval) {
+    setInterval(next)
+    // Keep the picked plan picked, at its other price.
+    setSelectedPlan((picked) => {
+      if (!picked || getPlanInterval(picked) === next) return picked
+      const counterpart = getIntervalCounterpart(picked)
+      return allPlans.some(({ id }) => id === counterpart)
+        ? counterpart
+        : picked
+    })
+  }
 
   function continueWithPlan() {
     if (!selectedPlan) return
@@ -289,6 +350,20 @@ export function EducationPlanCurtainView({
                 </a>
               </Button>
             </div>
+            {plansReady && hasIntervalChoice(allPlans) ? (
+              <BillingIntervalToggle
+                value={interval}
+                onValueChange={changeInterval}
+                savings={getAnnualSavings(
+                  allPlans.map(({ id, plan }) => ({
+                    id,
+                    ...getPlanPriceIn(plan, offeredCurrency),
+                  })),
+                )}
+                surface="education"
+                className="mt-4"
+              />
+            ) : null}
             {plansReady && transitionPlans.length === 0 ? (
               <p className="mt-3 text-[13px] text-muted-foreground">
                 {t('Plans could not be loaded. Refresh and try again.')}
@@ -303,7 +378,7 @@ export function EducationPlanCurtainView({
                   threeUp ? 'md:grid-cols-3' : 'sm:grid-cols-2',
                 )}
               >
-                {transitionPlans.map(([planId, plan]) => {
+                {transitionPlans.map(({ id: planId, plan }) => {
                   const planName = resolveOrganizationPlanDisplayLabel({
                     billingPlan: planId,
                     planName: plan.name ?? null,
@@ -314,7 +389,10 @@ export function EducationPlanCurtainView({
                     billingPlans,
                   )
                   const marketing = marketingPlanForCanonical(canonical)
-                  const price = plan.price ?? 0
+                  const { price, currency } = getPlanPriceIn(
+                    plan,
+                    offeredCurrency,
+                  )
                   const highlights =
                     canonical === 'pro'
                       ? [
@@ -325,9 +403,7 @@ export function EducationPlanCurtainView({
                         ]
                       : marketing?.features.slice(0, featureLimit)
                   const isSelected = selectedPlan === planId
-                  const isRecommended =
-                    (plan.$id ?? planId) === BillingPlanTier.Tier1 ||
-                    planId === BillingPlanTier.Tier1
+                  const isRecommended = canonical === 'pro'
                   const planSelectAnalytics =
                     getUpgradePlanSelectAnalyticsAction(planId) ??
                     getUpgradePlanSelectAnalyticsAction(planName)
@@ -374,11 +450,11 @@ export function EducationPlanCurtainView({
                               </span>
                             ) : null}
                             <span className="text-[32px] font-normal leading-none tracking-tight text-foreground">
-                              {marketing
-                                ? marketing.price
-                                : price > 0
-                                  ? `$${Number.isInteger(price) ? price : price.toFixed(2)}`
-                                  : '$0'}
+                              {formatCurrency(
+                                getMonthlyPrice(planId, price),
+                                currency,
+                                { trimWholeAmounts: true },
+                              )}
                             </span>
                             {marketing?.priceSuffix ? (
                               <span className="text-[14px] text-muted-foreground">
@@ -390,6 +466,17 @@ export function EducationPlanCurtainView({
                               </span>
                             ) : null}
                           </p>
+                          <BillingNote
+                            annualTotal={
+                              isAnnualPlanId(planId)
+                                ? formatCurrency(price, currency, {
+                                    trimWholeAmounts: true,
+                                  })
+                                : undefined
+                            }
+                            paid={price > 0}
+                            className="mt-1"
+                          />
                           <p
                             className={cn(
                               'mt-3 text-[13px] leading-5 text-muted-foreground',

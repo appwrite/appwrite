@@ -3,6 +3,7 @@
 use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
+use appwrite_core::database::documents::User;
 use appwrite_core::params;
 use appwrite_core::platform::params::{RequiredText, Uid};
 use appwrite_core::platform::{ActionContext, Labels, Limit, Part, Route};
@@ -27,7 +28,7 @@ pub const ROUTE: Route = route!(
     scopes: SESSIONS_WRITE,
     event: "users.[userId].recovery.[tokenId].update",
     audit: audit("recovery.update", "user/{response.userId}"),
-    labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, log_refusals: true, ..Labels::NONE },
     dry_run: true,
     summary: "Update password recovery (confirmation)",
     description: "/docs/references/account/update-recovery.md",
@@ -49,6 +50,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     if profile.is_empty() {
         return Err(Error::new(ErrorType::UserInvalidToken));
     }
+    context.attempted(&User::from(&profile));
     let Some(verified) = crate::base::token_verify_of(&profile, Some(proofs::TOKEN_TYPE_RECOVERY), &secret) else {
         return Err(Error::new(ErrorType::UserInvalidToken));
     };

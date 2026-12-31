@@ -23,7 +23,7 @@ async fn changing_calls_never_retry() {
     for e in [
         a.purchase(name, p).await.unwrap_err(),
         a.renew(name, 1).await.unwrap_err(),
-        a.transfer(name, "test", None).await.unwrap_err(),
+        a.transfer(name, "test", None, None).await.unwrap_err(),
         a.update_domain(name, d).await.unwrap_err(),
         a.update_nameservers(name, &[]).await.unwrap_err(),
         a.resend_verification("12").await.unwrap_err(),
@@ -47,7 +47,7 @@ async fn changing_calls_never_retry() {
     }
     s.reply(200, "{}");
     assert!(
-        matches!(a.transfer(name,"test",None).await,Err(Error::Unconfirmed{order_id:Some(id),..}) if id.is_empty())
+        matches!(a.transfer(name,"test",None,None).await,Err(Error::Unconfirmed{order_id:Some(id),..}) if id.is_empty())
     );
     s.reply(400, r#"{"message":"Invalid value for email","details":"personal@example.org"}"#);
     let contact = Contact::default();
@@ -69,7 +69,17 @@ async fn orders_and_privacy() {
     s.reply(200, r#"{"domainName":"example.org","privacyEnabled":false}"#);
     let domain = "example.org";
     assert_eq!(a.purchase(domain, Purchase::new(&contact)).await.unwrap(), "42");
-    assert_eq!(a.transfer(domain, "test", Some(12.5)).await.unwrap(), "43");
+    assert_eq!(a.transfer(domain, "test", Some(12.5), Some(&contact)).await.unwrap(), "43");
+    // Refused before a request, so no reply is queued.
+    let american = Contact { country: "US".into(), ..Default::default() };
+    for registrant in [None, Some(&american)] {
+        assert!(matches!(
+            a.transfer("example.EU", "test", None, registrant).await,
+            Err(Error::Failed { kind: Kind::InvalidContact, .. })
+        ));
+    }
+    let austrian = Contact { country: "at".into(), ..Default::default() };
+    a.validate_registrant("example.eu", Some(&austrian)).unwrap();
     assert_eq!(a.renew(domain, 2).await.unwrap().expires_at.unwrap().year(), 2030);
     assert!(a.update_domain(domain, UpdateDetails { privacy: Some(false), auto_renew: None }).await.unwrap());
     let r = s.take();
@@ -81,15 +91,30 @@ async fn orders_and_privacy() {
     assert_eq!(body["domain"]["contacts"]["tech"]["firstName"], "A/B");
     assert_eq!(body["domain"]["nameservers"], json!(["ns.example.org"]));
     assert_eq!(body["domain"]["privacyEnabled"], true);
-    assert_eq!(
-        r[1].body().as_ref(),
-        br#"{"domainName":"example.org","authCode":"test","privacyEnabled":true,"purchasePrice":12.5}"#
-    );
+    let body: Value = serde_json::from_slice(r[1].body()).unwrap();
+    assert_eq!(body["authCode"], "test");
+    assert_eq!(body["purchasePrice"], 12.5);
+    for role in ["registrant", "admin", "tech", "billing"] {
+        assert_eq!(body["contacts"][role]["firstName"], "A/B");
+    }
     assert_eq!(r[2].uri().path(), "/core/v1/domains/example.org:renew");
     assert_eq!(r[3].method(), "PATCH");
     assert_eq!(r[3].body().as_ref(), br#"{"privacyEnabled":false}"#);
 
-    s.reply(200, r#"{"dnssec":[{"digest":"AB12"},{"digest":"CD34"}]}"#);
+    let records = r#"{"dnssec":[{"domainName":"example.org","keyTag":1,"algorithm":13,"digestType":2,"digest":"ab12"},{"domainName":"example.org","keyTag":2,"algorithm":8,"digestType":2,"digest":"CD34"}]}"#;
+    let signer = DelegationSigner::new(1, 13, 2, "ab12");
+    s.reply(200, records);
+    assert_eq!(
+        a.get_delegation_signers(domain).await.unwrap(),
+        [signer.clone(), DelegationSigner::new(2, 8, 2, "CD34")]
+    );
+    s.reply(200, "{}");
+    a.add_delegation_signer(domain, &signer).await.unwrap();
+    let r = s.take();
+    assert_eq!(format!("{} {}", r[1].method(), r[1].uri().path()), "POST /core/v1/domains/example.org/dnssec");
+    assert_eq!(r[1].body().as_ref(), br#"{"keyTag":1,"algorithm":13,"digestType":2,"digest":"AB12"}"#);
+
+    s.reply(200, records);
     s.reply(204, "");
     s.reply(204, "");
     a.remove_dnssec(domain).await.unwrap();
@@ -102,7 +127,12 @@ async fn orders_and_privacy() {
             "DELETE /core/v1/domains/example.org/dnssec/CD34",
         ]
     );
-    s.reply(200, r#"{"dnssec":[{"digest":"AB12"}]}"#);
+    s.timeout();
+    assert!(matches!(
+        a.remove_delegation_signer(domain, &signer).await,
+        Err(Error::Unconfirmed { operation: "removeDelegationSigner", .. })
+    ));
+    s.reply(200, records);
     s.timeout();
     assert!(matches!(a.remove_dnssec(domain).await, Err(Error::Unconfirmed { operation: "removeDnssec", .. })));
 }

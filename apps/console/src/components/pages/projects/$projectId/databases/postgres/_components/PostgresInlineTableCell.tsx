@@ -22,6 +22,7 @@ import { usePostgresRowsEditSession } from './PostgresRowsEditSession'
 import { POSTGRES_BODY_CELL_BORDER_CLASS } from './postgres-spreadsheet-chrome'
 import { DateTimePicker } from '@/components/global/shared/DateTimePicker'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
 import {
   useCallback,
@@ -52,6 +53,9 @@ const CELL_SURFACE_CLASS =
 const INLINE_INPUT_CLASS =
   'h-7 w-full border-amber-500/40 bg-background px-2 text-[12px] shadow-none'
 
+const INLINE_TEXTAREA_CLASS =
+  'relative z-20 h-auto max-h-32 min-h-7 resize-none py-1 leading-[18px] dark:bg-background'
+
 export function PostgresInlineTableCell({
   tableId,
   rowKey,
@@ -67,7 +71,8 @@ export function PostgresInlineTableCell({
   const [isEditing, setIsEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [validationError, setValidationError] = useState<string | null>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
+  const initialDraftRef = useRef('')
   const editContainerRef = useRef<HTMLDivElement>(null)
   const commitLocalEditRef = useRef<() => boolean>(() => false)
 
@@ -77,14 +82,17 @@ export function PostgresInlineTableCell({
     (editSession?.canWrite ?? true) &&
     isPostgresColumnInlineEditable(column)
   const fieldType = getPostgresInlineFieldType(meta, originalValue)
+  const isMultiline = fieldType === 'string'
   const isRequired = isPostgresColumnRequired(column)
   const displayValue =
-    editSession?.getCellDisplayValue(
-      tableId,
-      rowKey,
-      column.column_name,
-      originalValue,
-    ) ?? originalValue
+    editSession
+      ? editSession.getCellDisplayValue(
+          tableId,
+          rowKey,
+          column.column_name,
+          originalValue,
+        )
+      : originalValue
   const isEdited =
     editSession?.isCellEdited(tableId, rowKey, column.column_name) ?? false
 
@@ -118,6 +126,7 @@ export function PostgresInlineTableCell({
           commit: () => commitLocalEditRef.current(),
         }) ?? true
       if (!started) return
+      initialDraftRef.current = value
       setDraft(value)
       setIsEditing(true)
     },
@@ -134,8 +143,11 @@ export function PostgresInlineTableCell({
   )
 
   const commitLocalEdit = useCallback((): boolean => {
-    if (!editSession) {
+    // Parsing can rewrite a value, so an untouched draft is not an edit.
+    if (!editSession || draft === initialDraftRef.current) {
+      setValidationError(null)
       setIsEditing(false)
+      editSession?.endInlineEdit(tableId, rowKey, column.column_name)
       return true
     }
 
@@ -189,7 +201,7 @@ export function PostgresInlineTableCell({
   }, [isEditing])
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && !(isMultiline && event.shiftKey)) {
       event.preventDefault()
       commitLocalEdit()
     }
@@ -203,7 +215,7 @@ export function PostgresInlineTableCell({
   const renderEditingSurface = () => (
     <div
       ref={editContainerRef}
-      className={CELL_SURFACE_CLASS}
+      className={cn(CELL_SURFACE_CLASS, isMultiline && 'items-start')}
       onClick={(event) => event.stopPropagation()}
       onMouseDown={(event) => event.stopPropagation()}
     >
@@ -219,6 +231,16 @@ export function PostgresInlineTableCell({
           value={draft || null}
           onChange={(value) => setDraft(value ?? '')}
           className="h-7 w-full text-[12px]"
+        />
+      ) : isMultiline ? (
+        <Textarea
+          ref={inputRef}
+          rows={1}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={handleKeyDown}
+          className={cn(INLINE_INPUT_CLASS, INLINE_TEXTAREA_CLASS)}
+          aria-invalid={validationError ? true : undefined}
         />
       ) : (
         <Input

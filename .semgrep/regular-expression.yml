@@ -1,0 +1,56 @@
+rules:
+  - id: php.appwrite.regular-expression
+    message: >
+      Regular expressions are hard to review and easy to get subtly wrong.
+      Use string functions (str_starts_with, str_ends_with, str_contains,
+      explode, ctype_*) or an existing validator. If nothing else works,
+      add the site to .semgrep/baseline.json and explain why in the PR.
+    languages: [php]
+    severity: ERROR
+    metadata:
+      category: maintainability
+      technology: [php]
+    paths:
+      include:
+        - "**/src/Appwrite/**"
+        - "**/app/controllers/**"
+        - "**/app/init/**"
+    pattern-either:
+      - pattern: preg_match(...)
+      - pattern: \preg_match(...)
+      - pattern: preg_match_all(...)
+      - pattern: \preg_match_all(...)
+      - pattern: preg_replace(...)
+      - pattern: \preg_replace(...)
+      - pattern: preg_replace_callback(...)
+      - pattern: \preg_replace_callback(...)
+      - pattern: preg_replace_callback_array(...)
+      - pattern: \preg_replace_callback_array(...)
+      - pattern: preg_split(...)
+      - pattern: \preg_split(...)
+      - pattern: preg_grep(...)
+      - pattern: \preg_grep(...)
+      - pattern: preg_filter(...)
+      - pattern: \preg_filter(...)
+      - pattern: mb_ereg(...)
+      - pattern: \mb_ereg(...)
+      - pattern: mb_eregi(...)
+      - pattern: \mb_eregi(...)
+      - pattern: mb_ereg_match(...)
+      - pattern: \mb_ereg_match(...)
+      - pattern: mb_ereg_replace(...)
+      - pattern: \mb_ereg_replace(...)
+      - pattern: mb_split(...)
+      - pattern: \mb_split(...)
+      - pattern: mb_eregi_replace(...)
+      - pattern: \mb_eregi_replace(...)
+      - pattern: mb_ereg_replace_callback(...)
+      - pattern: \mb_ereg_replace_callback(...)
+      - pattern: mb_ereg_search(...)
+      - pattern: \mb_ereg_search(...)
+      - pattern: mb_ereg_search_init(...)
+      - pattern: \mb_ereg_search_init(...)
+      - pattern: mb_ereg_search_pos(...)
+      - pattern: \mb_ereg_search_pos(...)
+      - pattern: mb_ereg_search_regs(...)
+      - pattern: \mb_ereg_search_regs(...)

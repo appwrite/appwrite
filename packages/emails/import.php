@@ -39,11 +39,6 @@ const DISPOSABLE_SOURCES = [
         'url' => 'https://raw.githubusercontent.com/7c/fakefilter/main/txt/data.txt',
         'configFile' => CONFIG_DIR.'/disposable-domains-fakefilter.php',
     ],
-    'adamloving' => [
-        'name' => 'Adam Loving Temporary Email Domains',
-        'url' => 'https://gist.githubusercontent.com/adamloving/4401361/raw/e81212c3caecb54b87ced6392e0a0de2b6466287/temporary-email-address-domains',
-        'configFile' => CONFIG_DIR.'/disposable-domains-adamloving.php',
-    ],
 ];
 
 /**
@@ -93,7 +88,8 @@ function updateDisposableDomains(bool $commit, bool $force, string $source): voi
 
         if (! $force && isConfigUpToDate($currentDomains, $allDomains)) {
             Console::success('Disposable email domains are already up to date');
-            Console::exit(0);
+
+            return;
         }
 
         Console::info('Changes detected:');
@@ -145,7 +141,8 @@ function updateFreeDomains(bool $commit, bool $force, string $source): void
 
         if (! $force && isConfigUpToDate($currentDomains, $allDomains)) {
             Console::success('Free email domains are already up to date');
-            Console::exit(0);
+
+            return;
         }
 
         Console::info('Changes detected:');
@@ -238,20 +235,27 @@ function fetchAllSources(array $sources, string $type): array
         $processedSources++;
         Console::info("[{$processedSources}/{$totalSources}] Processing {$sourceConfig['name']}...");
 
+        // A remote source that fails or comes back empty aborts the run: saving
+        // the rest would drop every domain that source contributes. Manual
+        // lists may be empty.
         try {
             $domains = fetchSource($sourceKey, $sourceConfig, $type);
-            $totalFetched += count($domains);
-
-            // Add domains to the collection, avoiding duplicates
-            foreach ($domains as $domain) {
-                $allDomains[$domain] = true; // Use associative array to avoid duplicates
-            }
-
-            Console::info('✓ Fetched '.count($domains)." domains from {$sourceConfig['name']}");
         } catch (\Exception $e) {
-            Console::warning("⚠ Failed to fetch from {$sourceConfig['name']}: ".$e->getMessage());
-            // Continue with other sources even if one fails
+            throw new \Exception("Failed to fetch from {$sourceConfig['name']}: ".$e->getMessage(), previous: $e);
         }
+
+        if ($sourceConfig['url'] !== null && empty($domains)) {
+            throw new \Exception("No domains fetched from {$sourceConfig['name']}");
+        }
+
+        $totalFetched += count($domains);
+
+        // Add domains to the collection, avoiding duplicates
+        foreach ($domains as $domain) {
+            $allDomains[$domain] = true; // Use associative array to avoid duplicates
+        }
+
+        Console::info('✓ Fetched '.count($domains)." domains from {$sourceConfig['name']}");
     }
 
     // Convert back to indexed array and sort
@@ -283,8 +287,6 @@ function fetchSource(string $sourceKey, array $sourceConfig, string $type): arra
                 return fetchWesbosDomains($sourceConfig);
             case 'fakefilter':
                 return fetchFakeFilterDomains($sourceConfig);
-            case 'adamloving':
-                return fetchAdamLovingDomains($sourceConfig);
             default:
                 throw new \Exception("Unknown disposable source: {$sourceKey}");
         }
@@ -484,53 +486,6 @@ function fetchFakeFilterDomains(array $sourceConfig): array
     }
 
     Console::info("  Processed {$processed} lines, found {$valid} valid domains");
-
-    return $domains;
-}
-
-/**
- * Fetch domains from Adam Loving gist
- */
-function fetchAdamLovingDomains(array $sourceConfig): array
-{
-    try {
-        $client = new \Utopia\Fetch\Client();
-
-        $response = $client->fetch(
-            url: $sourceConfig['url'],
-            method: \Utopia\Fetch\Client::METHOD_GET
-        );
-
-        if ($response->getStatusCode() !== 200) {
-            throw new \Exception('HTTP '.$response->getStatusCode());
-        }
-
-        $content = $response->getBody();
-    } catch (\Exception $e) {
-        throw new \Exception('Network error: '.$e->getMessage());
-    }
-
-    $domains = [];
-    $processed = 0;
-    $valid = 0;
-
-    $domainList = preg_split('/\s+/', trim($content));
-
-    foreach ($domainList as $domain) {
-        $domain = trim($domain);
-        $processed++;
-
-        if (empty($domain)) {
-            continue;
-        }
-
-        if (isValidDomain($domain)) {
-            $domains[] = strtolower($domain);
-            $valid++;
-        }
-    }
-
-    Console::info("  Processed {$processed} domains, found {$valid} valid domains");
 
     return $domains;
 }

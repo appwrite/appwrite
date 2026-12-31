@@ -17,6 +17,8 @@ use Utopia\Console\Console;
  */
 abstract class Migration
 {
+    private const string DIGITS = '0123456789';
+
     /**
      * Release that introduced each set of changes, mapped to the class carrying them.
      *
@@ -79,11 +81,16 @@ abstract class Migration
      */
     private static function normalize(string $version): string
     {
-        if (!\preg_match('/^\d+(\.\d+)*/', $version, $matches)) {
+        $length = \strspn($version, self::DIGITS);
+        if ($length === 0) {
             return \PHP_INT_MAX . '.0.0';
         }
 
-        return $matches[0];
+        while (($version[$length] ?? '') === '.' && ($digits = \strspn($version, self::DIGITS, $length + 1)) > 0) {
+            $length += 1 + $digits;
+        }
+
+        return \substr($version, 0, $length);
     }
 
     /**

@@ -1,13 +1,13 @@
-use crate::LABELS;
-use appwrite_core::platform::Group;
-use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::params::SdkOptions;
-use appwrite_core::platform::{Audit, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::params::{ProjectUid, SdkOptions};
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
+use crate::http::schema;
+use crate::{Api, LABELS};
+
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -29,5 +29,11 @@ pub const ROUTE: Route = appwrite_core::route!(
     responses: &[(204, "none")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.delete" },
     sdk_aliases: &[],
-    serve: Php,
+    serve: Rust(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id } = params;
+
+    schema::databases::delete(context, Api::Collections, &database_id).await
+}

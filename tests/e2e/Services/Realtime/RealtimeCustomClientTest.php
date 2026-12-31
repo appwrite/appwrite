@@ -5051,7 +5051,7 @@ final class RealtimeCustomClientTest extends Scope
         $client->close();
 
         // The original user can create but has no collection read permission.
-        // Subscribe as the separate reader before committing a document with no grants.
+        // Subscribe as the separate reader before committing a document that grants the writer only its deletion.
         $client = $this->getWebsocket(['documents'], [
             'origin' => 'http://localhost',
             'cookie' => 'a_session_' . $projectId . '=' . $reader['cookie'],
@@ -5071,7 +5071,7 @@ final class RealtimeCustomClientTest extends Scope
             'transactionId' => $transactionId,
             'documentId' => $documentId,
             'data' => ['name' => 'Write only'],
-            'permissions' => [],
+            'permissions' => [Permission::delete(Role::user($user['$id']))],
         ]);
         $this->assertSame(201, $staged['headers']['status-code']);
         $committed = $this->client->call(Client::METHOD_PATCH, "/tablesdb/transactions/{$transactionId}", $writerHeaders, ['commit' => true]);
@@ -5083,6 +5083,26 @@ final class RealtimeCustomClientTest extends Scope
         $event = json_decode($client->receive(), true);
         $this->assertSame('event', $event['type']);
         $this->assertContains("databases.{$databaseId}.tables.{$collectionId}.rows.{$documentId}.create", $event['data']['events']);
+        $this->assertSame($documentId, $event['data']['payload']['$id']);
+        $this->assertSame('Write only', $event['data']['payload']['name']);
+
+        $transaction = $this->client->call(Client::METHOD_POST, '/tablesdb/transactions', $writerHeaders);
+        $this->assertSame(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+        // Only a reader finds the document to stage its deletion, so a server does it for the writer.
+        $staged = $this->client->call(Client::METHOD_DELETE, "{$documents}/{$documentId}", [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], ['transactionId' => $transactionId]);
+        $this->assertSame(204, $staged['headers']['status-code']);
+        $committed = $this->client->call(Client::METHOD_PATCH, "/tablesdb/transactions/{$transactionId}", $writerHeaders, ['commit' => true]);
+        $this->assertSame(200, $committed['headers']['status-code']);
+        $this->assertSame('committed', $committed['body']['status']);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertSame('event', $event['type']);
+        $this->assertContains("databases.{$databaseId}.tables.{$collectionId}.rows.{$documentId}.delete", $event['data']['events']);
         $this->assertSame($documentId, $event['data']['payload']['$id']);
         $this->assertSame('Write only', $event['data']['payload']['name']);
 

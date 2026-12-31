@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Functions\Http\Templates;
 
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -65,6 +66,10 @@ class Get extends Base
         if (empty($template)) {
             throw new Exception(Exception::FUNCTION_TEMPLATE_NOT_FOUND);
         }
+
+        // Deprecated versions can't be picked for a new function.
+        $selectable = RuntimeStages::current()->selectable(\array_column($template['runtimes'], 'name'), new \DateTimeImmutable());
+        $template['runtimes'] = \array_values(\array_filter($template['runtimes'], fn (array $runtime): bool => \in_array($runtime['name'], $selectable, true)));
 
         $response->dynamic(new Document($template), Response::MODEL_TEMPLATE_FUNCTION);
     }

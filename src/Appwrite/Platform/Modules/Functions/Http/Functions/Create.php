@@ -17,6 +17,7 @@ use Appwrite\Event\Realtime;
 use Appwrite\Event\Validator\FunctionEvent;
 use Appwrite\Event\Webhook;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Platform\Modules\Compute\Validator\Specification;
 use Appwrite\SDK\AuthType;
@@ -252,11 +253,13 @@ class Create extends Base
 
         $functionId = ($functionId == 'unique()') ? Id::unique() : $functionId;
 
-        $allowList = \array_filter(\explode(',', System::getEnv('_APP_FUNCTIONS_RUNTIMES', '')));
+        $allowList = Config::getParam('runtimes-enabled')['functions'];
 
         if (!empty($allowList) && !\in_array($runtime, $allowList)) {
             throw new Exception(Exception::FUNCTION_RUNTIME_UNSUPPORTED, 'Runtime "' . $runtime . '" is not supported');
         }
+
+        RuntimeStages::current()->assertSelectable($runtime, new \DateTimeImmutable(), 'functions');
 
         if ($framework !== '') {
             $configFramework = Config::getParam('functionFrameworks')[$framework];

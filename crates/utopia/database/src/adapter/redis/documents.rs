@@ -45,8 +45,6 @@ pub(super) fn action_letter(action: PermissionType) -> &'static str {
 }
 
 impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
-    // ----- Reads -----
-
     /// `getDocument()`: the stored document the tenant may see (the
     /// tenantless definition for the metadata collection), missing
     /// relationship attributes as `null`, projected on the selections.
@@ -87,8 +85,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         let keys = relationship_keys(&self.read_attributes(&self.meta_key(&filter(collection))).await?);
         Ok(surface_using(&keys, document))
     }
-
-    // ----- Creates -----
 
     /// `insertDocument()`: the stored document, or (under
     /// `ignoreDuplicates()`) `Err` of the document skipped, carrying the
@@ -166,8 +162,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         }
         Ok(sequence)
     }
-
-    // ----- Updates -----
 
     /// `updateDocument()`: the stored document merged with the update (its
     /// operators applied), under the update's `$id`; permissions rewritten
@@ -358,6 +352,7 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
             };
             let mut writes = Vec::with_capacity(changes.len());
             for (i, change) in changes.into_iter().enumerate() {
+                let creating = change.old.is_empty();
                 let document = change.new;
                 let id = document.id().to_owned();
                 let tenant = document.tenant();
@@ -366,6 +361,9 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
                     writes.push(Write { id, key, payload: None, document, tenant });
                     continue;
                 };
+                if creating {
+                    return Err(Error::duplicate("Document already exists"));
+                }
                 let existing = surface_using(&keys, Self::decode(&payload)?);
                 let existing_copy = existing.array_copy();
                 let resolved = self.apply_operators(document.array_copy(), &existing_copy)?;
@@ -410,7 +408,11 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
                     };
                     document.set(name, value)?;
                 }
-                let _: redis::Value = self.run(redis::cmd("SET").arg(&key).arg(Self::encode(&document)?)).await?;
+                let stored: redis::Value =
+                    self.run(redis::cmd("SET").arg(&key).arg(Self::encode(&document)?).arg("NX")).await?;
+                if stored != redis::Value::Okay {
+                    return Err(Error::duplicate("Document already exists"));
+                }
                 let _: i64 = self.run(redis::cmd("SADD").arg(&idx_key).arg(lower(&id))).await?;
                 self.write_permissions(&col, &id, &document).await?;
                 self.journal(
@@ -467,8 +469,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         }
         Ok(documents)
     }
-
-    // ----- Deletes -----
 
     /// `deleteDocument()`: `false` when there is nothing stored.
     pub(super) async fn remove_document(&self, collection: &Collection, id: &str) -> Result<bool> {
@@ -571,8 +571,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         .await
     }
 
-    // ----- Increments -----
-
     /// `increaseDocumentAttribute()`: exact for integers (and integer
     /// strings) at any size; nothing changes, and false is returned (8.3.6),
     /// when the stored value is below `min` or above `max`.
@@ -649,8 +647,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         })
         .await
     }
-
-    // ----- Permissions -----
 
     /// `writePermissions()`: each role's letters in the document's
     /// permission hash, the id in each role set, the keys registered in the

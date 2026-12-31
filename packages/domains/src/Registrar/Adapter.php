@@ -10,6 +10,7 @@ use Utopia\Client\Client;
 use Utopia\Domains\Adapter as DomainsAdapter;
 use Utopia\Domains\Cache;
 use Utopia\Domains\Registrar;
+use Utopia\Domains\Registrar\Exception\InvalidContactException;
 
 abstract class Adapter extends DomainsAdapter
 {
@@ -142,6 +143,40 @@ abstract class Adapter extends DomainsAdapter
     }
 
     /**
+     * The DS records of a domain at the registry.
+     *
+     * @return list<DelegationSigner>
+     *
+     * @throws \Exception
+     */
+    public function getDelegationSigners(string $domain): array
+    {
+        throw new \Exception('Method not implemented');
+    }
+
+    /**
+     * Add a DS record to a domain at the registry, next to those it has.
+     * Resolvers then reject answers from nameservers that do not sign with its key.
+     *
+     * @throws \Exception
+     */
+    public function addDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        throw new \Exception('Method not implemented');
+    }
+
+    /**
+     * Remove one DS record of a domain from the registry.
+     * Resolvers can keep the removed record until its TTL expires.
+     *
+     * @throws \Exception
+     */
+    public function removeDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        throw new \Exception('Method not implemented');
+    }
+
+    /**
      * Turn off DNSSEC by removing every DS record of a domain from the registry.
      * Resolvers can keep the removed records until their TTL expires.
      *
@@ -184,12 +219,23 @@ abstract class Adapter extends DomainsAdapter
     abstract public function renew(string $domain, int $periodYears): Renewal;
 
     /**
+     * Check that the registrar accepts this registrant for the domain, without calling its API
+     *
+     * @param Contact|null $registrant Null when the registrar's account defaults would apply
+     * @throws InvalidContactException
+     */
+    public function validateRegistrant(string $domain, ?Contact $registrant): void
+    {
+    }
+
+    /**
      * Transfer a domain
      *
      * @param  float|null  $purchasePrice Required if domain is premium
+     * @param array<Contact>|Contact $contacts Registrant details; the registrar's account defaults apply when empty
      * @return string Order ID
      */
-    abstract public function transfer(string $domain, string $authCode, ?float $purchasePrice = null): string;
+    abstract public function transfer(string $domain, string $authCode, ?float $purchasePrice = null, array|Contact $contacts = []): string;
 
     /**
      * Get the authorization code for an EPP domain

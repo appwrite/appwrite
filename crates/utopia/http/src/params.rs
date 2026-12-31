@@ -144,8 +144,15 @@ fn c_str(s: &[u8]) -> &[u8] {
 /// scalar, an empty object, invalid JSON) gives no params.
 ///
 /// PHP: `Request::decodePayload($raw)`: objects decode to associative arrays
-/// except empty ones, which stay objects.
+/// except empty ones, which stay objects. A number beyond the range of a float is
+/// `null`; [`crate::Request::has_infinite_number`] tells.
 pub fn decode_payload(raw: &[u8]) -> Params {
+    decode_json(raw).0
+}
+
+/// [`decode_payload`], and whether a number in the params is beyond the range of
+/// a float: PHP decodes it to `INF`, which the params hold as `null`.
+pub(crate) fn decode_json(raw: &[u8]) -> (Params, bool) {
     // PHP decodes into objects only when the body can hold an empty object
     // (`/\{\s*\}/`); the two modes differ for property names PHP objects reject.
     let assoc = !has_empty_object(raw);
@@ -154,19 +161,30 @@ pub fn decode_payload(raw: &[u8]) -> Params {
         // Only a number PHP decodes to INF needs the PHP value model.
         use php_std::json::{DEFAULT_DEPTH, Error, Flags, decode_value};
         match decode_value(raw, DEFAULT_DEPTH, Flags::NONE) {
-            Ok(Value::Object(members)) => return members,
+            Ok(Value::Object(members)) => return (members, false),
             Ok(Value::Array(list)) => {
-                return list.into_iter().enumerate().map(|(i, v)| (i.to_string(), v)).collect();
+                return (list.into_iter().enumerate().map(|(i, v)| (i.to_string(), v)).collect(), false);
             }
-            Ok(_) => return Map::new(),
+            Ok(_) => return (Map::new(), false),
             Err(Error::Unrepresentable) => {}
-            Err(_) => return Map::new(),
+            Err(_) => return (Map::new(), false),
         }
     }
     match php_std::json::decode(raw, Some(assoc), php_std::json::DEFAULT_DEPTH, php_std::json::Flags::NONE) {
-        Ok(php_std::Value::Array(a)) => array_to_params(&a),
-        Ok(php_std::Value::Object(o)) if !o.is_empty() => array_to_params(&object_to_array(&o)),
-        _ => Map::new(),
+        Ok(php_std::Value::Array(a)) => (array_to_params(&a), a.values().any(has_infinite)),
+        Ok(php_std::Value::Object(o)) if !o.is_empty() => {
+            (array_to_params(&object_to_array(&o)), o.values().any(has_infinite))
+        }
+        _ => (Map::new(), false),
+    }
+}
+
+/// Whether a decoded value is, or holds at any depth, a number beyond the range of a float.
+fn has_infinite(value: &php_std::Value) -> bool {
+    match value {
+        php_std::Value::Float(f) => f.is_infinite(),
+        php_std::Value::Array(a) | php_std::Value::Object(a) => a.values().any(has_infinite),
+        _ => false,
     }
 }
 
@@ -283,6 +301,17 @@ mod tests {
         assert_eq!(Value::Object(p), json!({"data": {"a": {}, "b": {"c": 1}, "l": [], "n": ["x"]}}));
         for body in [&b"{}"[..], b"{ }", b"[]", b"", b"not json", b"\"a string\"", b"5"] {
             assert!(decode_payload(body).is_empty());
+        }
+        for (body, infinite) in [
+            (&br#"{"a":1e999}"#[..], true),
+            (br#"{"a":{"b":[1,-1e999]}}"#, true),
+            (br#"{"a":1e999,"b":{}}"#, true),
+            (b"[1e999]", true),
+            (br#"{"a":1.7976931348623157e308,"b":{},"c":"1e999"}"#, false),
+            (br#"{"a":1e999,"a":1}"#, false),
+            (br#"{"a":1e999"#, false),
+        ] {
+            assert_eq!(decode_json(body).1, infinite, "{}", String::from_utf8_lossy(body));
         }
     }
 }

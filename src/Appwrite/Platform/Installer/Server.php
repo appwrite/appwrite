@@ -265,11 +265,13 @@ class Server
             return null;
         }
 
-        if (preg_match('/^\s*appwrite-worker:\s*$/m', $composeData) === 1) {
+        $lines = array_map(trim(...), explode("\n", $composeData));
+
+        if (in_array('appwrite-worker:', $lines, true)) {
             return 'combined';
         }
 
-        if (preg_match('/^\s*appwrite-worker-functions:\s*$/m', $composeData) === 1) {
+        if (in_array('appwrite-worker-functions:', $lines, true)) {
             return 'separate';
         }
 
@@ -282,16 +284,20 @@ class Server
 
         $composeData = @file_get_contents($composePath);
         if ($composeData !== false) {
-            if (preg_match_all('/^\s*(?:container_name:\s*appwrite-(\w+)|(\w+):)\s*$/m', $composeData, $matches)) {
-                $serviceNames = array_filter(array_merge($matches[1], $matches[2]));
-                foreach ($dbServices as $db) {
-                    if (in_array($db, $serviceNames, true)) {
-                        return $db;
+            $serviceNames = [];
+            foreach (explode("\n", $composeData) as $line) {
+                $line = trim($line);
+                if (str_starts_with($line, 'container_name:')) {
+                    $container = ltrim(substr($line, strlen('container_name:')));
+                    if (str_starts_with($container, 'appwrite-')) {
+                        $serviceNames[] = substr($container, strlen('appwrite-'));
                     }
+                } elseif (str_ends_with($line, ':')) {
+                    $serviceNames[] = substr($line, 0, -1);
                 }
             }
             foreach ($dbServices as $db) {
-                if (preg_match('/^\s*' . preg_quote($db, '/') . ':\s*$/m', $composeData)) {
+                if (in_array($db, $serviceNames, true)) {
                     return $db;
                 }
             }
@@ -299,16 +305,16 @@ class Server
 
         $envData = @file_get_contents($envPath);
         if ($envData !== false) {
-            if (preg_match('/^_APP_DB_ADAPTER=(.+)$/m', $envData, $m)) {
-                $adapter = trim($m[1], " \t\n\r\"'");
-                if (in_array($adapter, $dbServices, true)) {
-                    return $adapter;
-                }
-            }
-            if (preg_match('/^_APP_DB_HOST=(.+)$/m', $envData, $m)) {
-                $host = trim($m[1], " \t\n\r\"'");
-                if (in_array($host, $dbServices, true)) {
-                    return $host;
+            foreach (['_APP_DB_ADAPTER=', '_APP_DB_HOST='] as $prefix) {
+                foreach (explode("\n", $envData) as $line) {
+                    if (!str_starts_with($line, $prefix) || $line === $prefix) {
+                        continue;
+                    }
+                    $value = trim(substr($line, strlen($prefix)), " \t\n\r\"'");
+                    if (in_array($value, $dbServices, true)) {
+                        return $value;
+                    }
+                    break;
                 }
             }
         }

@@ -14,6 +14,7 @@ pub mod passkeys;
 pub mod password;
 pub mod phone;
 pub mod prefs;
+pub mod receipts;
 pub mod recovery;
 pub mod sessions;
 pub mod status;
@@ -37,6 +38,7 @@ pub(crate) async fn update(context: &mut ActionContext<'_>, updates: Document) -
     let Some(id) = context.user().map(|user| user.id.clone()) else {
         return Err(Error::new(ErrorType::UserNotFound));
     };
+    context.commit();
     let updated = context.db()?.update_document("users", &id, updates).await?;
     if updated.is_empty() {
         return Err(Error::new(ErrorType::UserNotFound));

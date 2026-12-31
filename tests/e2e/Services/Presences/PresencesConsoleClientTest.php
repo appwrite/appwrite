@@ -52,7 +52,7 @@ final class PresencesConsoleClientTest extends Scope
 
         try {
             $upsertMetadata = ['testRunId' => Id::unique(), 'case' => 'console-upsert'];
-            $upsert = $this->client->call(
+            $upsert = $this->callPresences(
                 Client::METHOD_PUT,
                 '/presences/' . $presenceId,
                 \array_merge([
@@ -82,7 +82,7 @@ final class PresencesConsoleClientTest extends Scope
             $this->assertArrayNotHasKey('hostname', $upsertEvent['data']['payload']);
 
             $updateMetadata = ['testRunId' => $upsertMetadata['testRunId'], 'case' => 'console-update'];
-            $update = $this->client->call(
+            $update = $this->callPresences(
                 Client::METHOD_PATCH,
                 '/presences/' . $presenceId,
                 \array_merge([
@@ -105,7 +105,7 @@ final class PresencesConsoleClientTest extends Scope
 
             if ($needsCleanup) {
                 // Drop the row so reruns / parallel users don't accumulate orphaned presences.
-                $this->client->call(
+                $this->callPresences(
                     Client::METHOD_DELETE,
                     '/presences/' . $presenceId,
                     \array_merge([
@@ -122,7 +122,7 @@ final class PresencesConsoleClientTest extends Scope
         $headers = $this->getIsolatedConsoleUserHeaders();
         $presenceId = Id::unique();
 
-        $upsert = $this->client->call(
+        $upsert = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . $presenceId,
             $headers,
@@ -141,7 +141,7 @@ final class PresencesConsoleClientTest extends Scope
         // Compute expiry immediately before PATCH. The API requires a future
         // datetime; stamping it before upsert can already be in the past under load.
         $expiresAt = DateTime::format((new \DateTime())->modify('+2 seconds'));
-        $expire = $this->client->call(
+        $expire = $this->callPresences(
             Client::METHOD_PATCH,
             '/presences/' . $presenceId,
             $headers,
@@ -158,7 +158,7 @@ final class PresencesConsoleClientTest extends Scope
         // The API hides expired presences (404) before maintenance runs, so poll for the
         // expiry to elapse instead of sleeping on a fixed timer.
         $this->assertEventually(function () use ($presenceId, $headers) {
-            $get = $this->client->call(
+            $get = $this->callPresences(
                 Client::METHOD_GET,
                 '/presences/' . $presenceId,
                 $headers

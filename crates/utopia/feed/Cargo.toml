@@ -1,10 +1,10 @@
 [package]
 name = "utopia-feed"
 description = "CloudEvents v1.0 pull-based event feeds (http-feeds.org) over Redis Streams, memory, and HTTP."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository.workspace = true
 publish.workspace = true
 

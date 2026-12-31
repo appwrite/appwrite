@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test'
 import type { Models } from '@appwrite.io/console'
 import { RUNTIME_CONFIG_WINDOW_KEY } from '../src/lib/runtime-config-shared'
 import {
-  UPGRADE_ENTRY_TEST,
+  UPGRADE_COLUMN_TEST,
   getAbTestReportedId,
   getAbTestVariant,
 } from '../src/lib/ab-tests'
@@ -196,9 +196,10 @@ async function mockAppwriteApi(page: Page, initialPlan = FREE_PLAN.$id) {
     if (path === `/organizations/${ORG_ID}/plan`) {
       return json(200, plan === PRO_PLAN.$id ? PRO_PLAN : FREE_PLAN)
     }
-    if (path === '/console/plans') {
-      return json(200, { total: 2, plans: [FREE_PLAN, PRO_PLAN] })
-    }
+    const offeredPlan = [FREE_PLAN, PRO_PLAN].find(
+      (item) => path === `/console/plans/${item.$id}`,
+    )
+    if (offeredPlan) return json(200, offeredPlan)
     if (path === '/organization/projects') {
       return json(200, { total: 0, projects: [] })
     }
@@ -249,8 +250,8 @@ test.describe('upgrade page analytics', () => {
       mode: 'change',
       from_plan: 'free',
       // The A/B test the page reports, as it stands today.
-      experiment: getAbTestReportedId(UPGRADE_ENTRY_TEST),
-      variant: getAbTestVariant(UPGRADE_ENTRY_TEST, 'user-owner', null),
+      experiment: getAbTestReportedId(UPGRADE_COLUMN_TEST),
+      variant: getAbTestVariant(UPGRADE_COLUMN_TEST, 'user-owner', null),
       route: '/upgrade',
     }
     expect(propsOf(events, 'Upgrade Page Viewed')).toEqual([

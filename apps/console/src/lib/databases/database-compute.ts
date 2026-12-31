@@ -12,6 +12,7 @@ import {
   type SpecOption,
   SERVERLESS_DATABASE_SPEC_ID,
 } from '@/lib/database-specs'
+import { getSpecificationCurrency } from '@/lib/database-create-pricing'
 import type { Models } from '@appwrite.io/console'
 
 export type DatabaseComputeHints = {
@@ -190,7 +191,8 @@ export function findSpecOptionByResources(
           storage: '-',
           connections: String(match.maxConnections),
           price: '',
-          priceUsd: match.price,
+          monthlyPrice: match.price,
+          currency: getSpecificationCurrency(match),
           comingSoon: !match.enabled,
         }
       )

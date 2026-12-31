@@ -7,6 +7,7 @@ use Utopia\Domains\Exception as DomainsException;
 use Utopia\Domains\Registrar;
 use Utopia\Domains\Registrar\Adapter;
 use Utopia\Domains\Registrar\Contact;
+use Utopia\Domains\Registrar\DelegationSigner;
 use Utopia\Domains\Registrar\Domain;
 use Utopia\Domains\Registrar\Exception\DomainTakenException;
 use Utopia\Domains\Registrar\Exception\InvalidContactException;
@@ -60,6 +61,13 @@ class Mock extends Adapter
      * @var array<string, bool>
      */
     protected array $privacy = [];
+
+    /**
+     * DS records of the domains that have any
+     *
+     * @var array<string, list<DelegationSigner>>
+     */
+    protected array $delegationSigners = [];
 
     /**
      * Supported TLDs
@@ -340,10 +348,11 @@ class Mock extends Adapter
      * Transfer a domain
      *
      * @param float|null $purchasePrice Required if domain is premium
+     * @param array<Contact>|Contact $contacts Registrant details; the registrar's account defaults apply when empty
      * @return string Order ID
      * @throws DomainTakenException
      */
-    public function transfer(string $domain, string $authCode, ?float $purchasePrice = null): string
+    public function transfer(string $domain, string $authCode, ?float $purchasePrice = null, array|Contact $contacts = []): string
     {
         if (\in_array($domain, $this->purchasedDomains)) {
             throw new DomainTakenException("Domain {$domain} is already in this account", self::RESPONSE_CODE_DOMAIN_TAKEN);
@@ -380,6 +389,7 @@ class Mock extends Adapter
         $this->transferredDomains = [];
         $this->unverifiedContacts = [];
         $this->privacy = [];
+        $this->delegationSigners = [];
     }
 
     /**
@@ -472,10 +482,29 @@ class Mock extends Adapter
     }
 
     /**
-     * Turn off DNSSEC. Mock domains never have DS records.
+     * @return list<DelegationSigner>
      */
+    public function getDelegationSigners(string $domain): array
+    {
+        return $this->delegationSigners[$domain] ?? [];
+    }
+
+    public function addDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        $this->delegationSigners[$domain] = [...$this->getDelegationSigners($domain), $signer];
+    }
+
+    public function removeDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        $this->delegationSigners[$domain] = array_values(array_filter(
+            $this->getDelegationSigners($domain),
+            fn (DelegationSigner $existing): bool => $existing->digest !== $signer->digest,
+        ));
+    }
+
     public function removeDnssec(string $domain): void
     {
+        $this->delegationSigners[$domain] = [];
     }
 
     /**

@@ -26,7 +26,10 @@ use crate::validator::authorization::Input;
 use crate::validator::queries::documents::Documents as DocumentsValidator;
 use crate::validator::queries::narrow::Narrow;
 use crate::validator::query::join::Join as JoinValidator;
-use crate::value::{Array, ArrayKey, Str, Value};
+use crate::value::{Array, ArrayKey, Ext, Str, Value};
+
+/// The filter that stores a value encrypted.
+const ENCRYPT: &str = "encrypt";
 
 /// Collections by the id (or alias) a join names them with, in order.
 pub(crate) type Joined = Vec<(String, Collection)>;
@@ -386,19 +389,26 @@ impl Database {
             return Ok(collection);
         }
         let mut attributes: Vec<(String, Vec<String>)> = Vec::new();
+        let mut definitions = Array::new();
         for join in joins {
             let id = join.attribute();
             if attributes.iter().any(|(k, _)| k == id) {
                 continue;
             }
             let mut keys = Vec::new();
+            let mut declared = Array::new();
             if let Some(joined) = joined(joined_collections, id) {
                 for attribute in joined.attributes()? {
                     if attribute.relationship.is_none() {
                         keys.push(attribute.key.clone());
+                        declared.set(
+                            ArrayKey::normalize(Str::from(attribute.key.as_str())),
+                            Value::Ext(Ext::Document(Box::new(attribute.to_document()?))),
+                        );
                     }
                 }
             }
+            definitions.set(ArrayKey::normalize(Str::from(id)), Value::Array(declared));
             attributes.push((id.to_owned(), keys));
         }
         let value: Array = attributes
@@ -412,6 +422,7 @@ impl Database {
             .collect();
         let mut collection = collection;
         collection.set(super::super::JOIN_ATTRIBUTES, Value::Array(value))?;
+        collection.set(super::super::JOIN_DEFINITIONS, Value::Array(definitions))?;
         Ok(collection)
     }
 
@@ -584,6 +595,42 @@ pub(crate) fn joined_by_alias(joins: &[Query], joined_collections: &Joined) -> J
         }
     }
     out
+}
+
+/// Refuses the selects of a distinct read that name an encrypted attribute,
+/// of the collection read or, as `alias.attribute`, of a join: it compares
+/// stored values, and equal values are stored apart. `*` and `alias.*` also
+/// select the `$id`, which tells every row apart, so they are accepted
+/// (`assertNoEncryptedSelection()`).
+///
+/// Fails ([`crate::Kind::Query`]) with the first such attribute.
+pub(crate) fn assert_no_encrypted_selection(
+    collection: &Collection,
+    selects: &[Query],
+    joined_by_alias: &Joined,
+) -> Result<()> {
+    let mut encrypted: Vec<String> = Vec::new();
+    let joins = joined_by_alias.iter().map(|(alias, definition)| (alias.as_str(), definition));
+    for (alias, definition) in std::iter::once(("", collection)).chain(joins) {
+        for attribute in definition.attributes()? {
+            if attribute.filters.iter().any(|f| f == ENCRYPT) {
+                encrypted.push(match alias {
+                    "" => attribute.key.clone(),
+                    alias => format!("{alias}.{}", attribute.key),
+                });
+            }
+        }
+    }
+
+    for select in selects {
+        for value in select.values().values() {
+            let QValue::Str(s) = value else { continue };
+            if let Some(attribute) = encrypted.iter().find(|key| key.as_bytes() == s.as_bytes()) {
+                return Err(Error::query(format!("Cannot select distinct encrypted attribute: {attribute}")));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The `alias.$id` of each outer join a select names attributes of without

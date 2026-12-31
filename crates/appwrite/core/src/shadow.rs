@@ -126,9 +126,11 @@
 //!   ([`lane`]);
 //! * `shadow.dry_run.results` {`result` ([`WriteResult`]), `http.route`}: how the dry runs that
 //!   ran ended, each also logged (`rust_shadow_dry_run_result`) with its status and error type;
-//! * `rust.writes.results` {`result` ([`WriteResult`]), `http.route`}: how the writes a live process
-//!   served ended, so a route PHP no longer serves can be compared with its PHP baseline. The
-//!   OAuth2 redirect counts too, by its error when it redirects to the failure URL;
+//! * `rust.writes.results` {`result` ([`WriteResult`]), `http.route`, `console`}: how the writes a
+//!   live process served ended, so a route PHP no longer serves can be compared with its PHP
+//!   baseline, and whether the project was the console's (`false` too for a request refused before
+//!   its project is known). The OAuth2 redirect counts too, by its error when it redirects to the
+//!   failure URL, and names its `provider`;
 //! * `shadow.dry_runs` {`outcome` ([`Outcome`]), `http.route`}: the dry runs sent, by what
 //!   became of them;
 //! * `unported.requests` {`reason`, `http.route`, `mode`}: requests refused as not ported yet

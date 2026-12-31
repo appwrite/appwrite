@@ -165,8 +165,10 @@ async function mockAppwriteApi(page: Page): Promise<Mock> {
       return json(200, { total: 0, sessions: [] })
     if (apiPath === '/health/version') return json(200, { version: '2.0.0' })
     if (apiPath === '/console/variables') return json(200, {})
-    if (apiPath === '/console/plans')
-      return json(200, { total: 2, plans: [FREE, PRO] })
+    const offeredPlan = [FREE, PRO].find(
+      (item) => apiPath === `/console/plans/${item.$id}`,
+    )
+    if (offeredPlan) return json(200, offeredPlan)
     if (apiPath === '/organizations' || apiPath === '/teams')
       return json(200, {
         total: ORGANIZATIONS.length,

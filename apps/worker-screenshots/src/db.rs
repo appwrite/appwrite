@@ -617,6 +617,9 @@ async fn find_zero_transfer_secret_on(
     Ok((!secret.is_empty()).then_some(secret))
 }
 
+/// Size of the `buildLogs` attribute, `APP_LOG_LENGTH_LIMIT` in PHP.
+const BUILD_LOGS_LIMIT: usize = 1_000_000;
+
 async fn append_deployment_logs_on(
     db: &Database,
     deployment_id: &str,
@@ -631,6 +634,9 @@ async fn append_deployment_logs_on(
     }
     let mut build_logs = doc_str(&existing, "buildLogs");
     build_logs.push_str(log_line);
+    // Keep the end, as the build workers do
+    let excess = build_logs.ceil_char_boundary(build_logs.len().saturating_sub(BUILD_LOGS_LIMIT));
+    build_logs.drain(..excess);
 
     let patch = Document::from_pairs([("buildLogs", DbValue::Str(DbStr::from(build_logs)))])
         .map_err(|e| format!("build deployment log patch: {e}"))?;
@@ -992,6 +998,12 @@ mod tests {
         let logged = append_deployment_logs_on(&db, "dep1", "captured\n").await.unwrap().unwrap();
         assert_eq!(logged.build_logs, "built\ncaptured\n");
         assert_eq!(logged.payload["buildLogs"], "built\ncaptured\n");
+
+        let line = "é".repeat(BUILD_LOGS_LIMIT / 2);
+        append_deployment_logs_on(&db, "dep1", &line).await.unwrap().unwrap();
+        let logged = append_deployment_logs_on(&db, "dep1", "end").await.unwrap().unwrap();
+        assert_eq!(logged.build_logs.len(), BUILD_LOGS_LIMIT - 1);
+        assert!(logged.build_logs.starts_with('é') && logged.build_logs.ends_with("éend"));
 
         let file = NewFileRow {
             id: "file1".to_owned(),

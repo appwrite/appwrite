@@ -18,6 +18,8 @@ import {
   Tag,
   Code,
   ArrowLeft,
+  Globe,
+  TriangleAlert,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -48,6 +50,11 @@ import { Label } from '@/components/ui/label'
 import { PhotoAvatar } from '@/components/global/shared/Avatar'
 import { Badge } from '@/components/ui/badge'
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+import {
   useProjectUsers,
   useProjectTeams,
   useUserMemberships,
@@ -57,6 +64,11 @@ import { cn } from '@/lib/utils'
 import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { useT } from '@/lib/i18n/translate'
+import {
+  getPermissionNotice,
+  type PermissionActions,
+  type PermissionNotice,
+} from '@/lib/permission-notice'
 
 export type PermissionsEditorHandle = {
   getPermissions: () => string[]
@@ -75,15 +87,6 @@ export interface PermissionsEditorProps {
   projectId?: string
   /** Tighter table padding and column mins (e.g. storage file inspector pane). */
   compact?: boolean
-}
-
-interface PermissionActions {
-  create: boolean
-  read: boolean
-  update: boolean
-  delete: boolean
-  write: boolean
-  execute: boolean
 }
 
 type PermissionAction =
@@ -231,34 +234,16 @@ function permissionsEqual(a: string[], b: string[]): boolean {
  */
 interface RoleDisplayProps {
   role: string
+  actions: PermissionActions
   projectId?: string
 }
 
-function RoleDisplay({ role, projectId }: RoleDisplayProps) {
-  const t = useT()
+function RoleDisplay({ role, actions, projectId }: RoleDisplayProps) {
+  const notice = getPermissionNotice(role, actions)
+
   // Special roles
-  if (role === 'any') {
-    return (
-      <span className="text-[13px] font-medium text-foreground">
-        {t('Any')}
-      </span>
-    )
-  }
-
-  if (role === 'guests') {
-    return (
-      <span className="text-[13px] font-medium text-foreground">
-        {t('All guests')}
-      </span>
-    )
-  }
-
-  if (role === 'users') {
-    return (
-      <span className="text-[13px] font-medium text-foreground">
-        {t('All users')}
-      </span>
-    )
+  if (role === 'any' || role === 'guests' || role === 'users') {
+    return <SpecialRoleDisplay role={role} notice={notice} />
   }
 
   // User role: user:userId or user:userId/roleName
@@ -302,7 +287,83 @@ function RoleDisplay({ role, projectId }: RoleDisplayProps) {
   }
 
   // Custom role (fallback)
-  return <CustomRoleDisplay role={role} />
+  return <CustomRoleDisplay role={role} notice={notice} />
+}
+
+/**
+ * SpecialRoleDisplay - displays a built-in role
+ */
+interface SpecialRoleDisplayProps {
+  role: keyof typeof SPECIAL_ROLE_LABELS
+  notice: PermissionNotice | null
+}
+
+const SPECIAL_ROLE_LABELS = {
+  any: 'Any',
+  guests: 'All guests',
+  users: 'All users',
+} as const
+
+function SpecialRoleDisplay({ role, notice }: SpecialRoleDisplayProps) {
+  const t = useT()
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <span className="shrink-0 text-[13px] font-medium text-foreground">
+        {t(SPECIAL_ROLE_LABELS[role])}
+      </span>
+      {notice && <RoleNotice notice={notice} />}
+    </div>
+  )
+}
+
+/**
+ * RoleNotice - says what wide access lets people do, beside the role's name.
+ * Amber when they can change data, muted when the resource is only public.
+ *
+ * Always one line tall. When the text does not fit beside the icon it wraps to a
+ * second line that is clipped, which leaves the icon. The tooltip has it all.
+ */
+function RoleNotice({ notice }: { notice: PermissionNotice }) {
+  const t = useT()
+  const isCaution = notice.level === 'caution'
+  const Icon = isCaution ? TriangleAlert : Globe
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <p
+          tabIndex={0}
+          data-testid="permission-notice"
+          data-level={notice.level}
+          // A tap focuses this and opens the tooltip; the click that follows
+          // would close it again, and touch has no hover to reopen it.
+          onClick={(event) => event.preventDefault()}
+          className={cn(
+            'flex h-4 min-w-3 flex-1 cursor-help flex-wrap gap-x-1 overflow-hidden rounded-sm text-[12px] leading-4 whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            // With a mouse, only the icon and text react, not the empty space
+            // after them. Touch keeps the whole area, as the icon is small.
+            'pointer-fine:pointer-events-none pointer-fine:*:pointer-events-auto',
+            isCaution
+              ? 'text-amber-700 dark:text-amber-400'
+              : 'text-muted-foreground',
+          )}
+        >
+          <Icon className="h-4 w-3 shrink-0" aria-hidden="true" />
+          <span>{t(notice.message)}</span>
+        </p>
+      </TooltipTrigger>
+      <TooltipContent
+        side="bottom"
+        align="start"
+        sideOffset={4}
+        arrow={false}
+        className="z-[140] max-w-xs"
+      >
+        <p className="text-[13px] font-medium">{t(notice.message)}</p>
+        <p className="mt-0.5 text-[13px]">{t(notice.guidance)}</p>
+      </TooltipContent>
+    </Tooltip>
+  )
 }
 
 /**
@@ -449,9 +510,10 @@ function MemberRoleDisplay({ membershipId }: MemberRoleDisplayProps) {
  */
 interface CustomRoleDisplayProps {
   role: string
+  notice: PermissionNotice | null
 }
 
-function CustomRoleDisplay({ role }: CustomRoleDisplayProps) {
+function CustomRoleDisplay({ role, notice }: CustomRoleDisplayProps) {
   const t = useT()
   return (
     <div className="flex items-center gap-2 min-w-0">
@@ -466,6 +528,7 @@ function CustomRoleDisplay({ role }: CustomRoleDisplayProps) {
           <Badge variant="info" className="text-[10px] shrink-0">
             {t('Custom')}
           </Badge>
+          {notice && <RoleNotice notice={notice} />}
         </div>
       </div>
     </div>
@@ -1716,7 +1779,11 @@ export const PermissionsEditor = forwardRef<
                 compact ? 'ps-2 py-1.5' : 'ps-3 py-2',
               )}
             >
-              <RoleDisplay role={role} projectId={projectId} />
+              <RoleDisplay
+                role={role}
+                actions={permissionsMap.get(role)!}
+                projectId={projectId}
+              />
               <Button
                 variant="ghost"
                 size="icon"
@@ -1826,8 +1893,19 @@ export const PermissionsEditor = forwardRef<
               const actions = permissionsMap.get(role)!
               return (
                 <TableRow key={role}>
-                  <TableCell className={cn(d.pad, d.roleMin)}>
-                    <RoleDisplay role={role} projectId={projectId} />
+                  {/* A notice fills the column but must not widen it. */}
+                  <TableCell
+                    className={cn(
+                      d.pad,
+                      d.roleMin,
+                      'w-full [&_[data-testid=permission-notice]]:contain-inline-size',
+                    )}
+                  >
+                    <RoleDisplay
+                      role={role}
+                      actions={actions}
+                      projectId={projectId}
+                    />
                   </TableCell>
                   {withCreate && (
                     <TableCell className={cn(d.pad, d.actMin, 'text-center')}>

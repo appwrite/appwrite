@@ -50,7 +50,9 @@ fn receipt(v: &Value, op: Operation) -> Result<String> {
 fn refused(op: Operation, code: u16, text: &str) -> Error {
     let (kind, reason) = match (op, code) {
         (Operation::Purchase | Operation::Transfer, 485) => (Kind::DomainTaken, "Domain is already in this account"),
-        (Operation::Purchase, 465) if text.contains("Invalid data") => (Kind::InvalidContact, "Invalid data"),
+        (Operation::Purchase | Operation::Transfer, 465) if text.contains("Invalid data") => {
+            (Kind::InvalidContact, "Invalid data")
+        }
         (Operation::Purchase, 465) if text.contains("password") => (Kind::Auth, "Invalid password"),
         (Operation::Transfer, 487) => (Kind::DomainNotTransferable, "Domain is not transferable"),
         _ => (Kind::Domain, "OpenSRS refused the request"),
@@ -155,6 +157,7 @@ impl OpenSrs {
         p: Option<Purchase<'_>>,
         auth: Option<&str>,
         price: Option<f64>,
+        registrant: Option<&Contact>,
     ) -> Result<String> {
         let mut contacts = json!({});
         let mut hosts: &[String] = &[];
@@ -168,6 +171,10 @@ impl OpenSrs {
             renew = p.auto_renew;
             (Operation::Purchase, "new")
         } else {
+            if let Some(registrant) = registrant {
+                let registrant = contact(registrant);
+                contacts = json!({"owner":registrant,"admin":registrant,"tech":registrant,"billing":registrant});
+            }
             (Operation::Transfer, "transfer")
         };
         let mut attrs = json!({"domain":domain,"periodYears":years,"contact_set":contacts,"custom_tech_contact":0,
@@ -208,10 +215,16 @@ impl Registrar for OpenSrs {
     }
     async fn purchase(&self, domain: &str, p: Purchase<'_>) -> Result<String> {
         let price = p.price;
-        self.register(domain, Some(p), None, price).await
+        self.register(domain, Some(p), None, price, None).await
     }
-    async fn transfer(&self, domain: &str, auth: &str, price: Option<f64>) -> Result<String> {
-        self.register(domain, None, Some(auth), price).await
+    async fn transfer(
+        &self,
+        domain: &str,
+        auth: &str,
+        price: Option<f64>,
+        registrant: Option<&Contact>,
+    ) -> Result<String> {
+        self.register(domain, None, Some(auth), price, registrant).await
     }
     async fn cancel_purchase(&self) -> Result<bool> {
         let attrs = json!({"to_date":OffsetDateTime::now_utc().unix_timestamp(),"status":["declined","pending"]});
@@ -227,7 +240,7 @@ impl Registrar for OpenSrs {
                 Operation::Nameservers,
                 "ADVANCED_UPDATE_NAMESERVERS",
                 Some(domain),
-                json!({"add_ns":hosts,"op_type":"add_remove"}),
+                json!({"assign_ns":hosts,"op_type":"assign"}),
             )
             .await?;
         Ok(Nameservers {

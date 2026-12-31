@@ -957,7 +957,7 @@ trait OrganizationBase
             'x-appwrite-key' => $delegate['body']['secret'],
         ];
 
-        $key = $this->createKey(Id::unique(), 'Delegated Key', ['users.read']);
+        $key = $this->createKey(Id::unique(), 'Delegated Key', ['users.read'], DateTime::addSeconds(new \DateTime(), 300));
         $this->assertSame(201, $key['headers']['status-code']);
         $keyId = $key['body']['$id'];
 

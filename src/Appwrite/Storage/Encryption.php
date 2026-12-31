@@ -15,9 +15,9 @@ use Utopia\Storage\Exception\StorageException;
 /**
  * How a stored file is encrypted. Files written before segmented encryption
  * keep one AES-128-GCM envelope over the whole file. Segmented files have
- * their own random key, kept wrapped in the file's internal metadata: by
- * `_APP_OPENSSL_KEY_V*` (`{key, version}`), or by the project's key
- * (`{key, projectKey}`).
+ * their own random key, kept wrapped in the file's internal metadata: by the
+ * project's key (`{key, projectKey}`), or, for files written before
+ * project keys and for the console, by `_APP_OPENSSL_KEY_V*` (`{key, version}`).
  */
 final readonly class Encryption
 {
@@ -38,46 +38,75 @@ final readonly class Encryption
     private const int TAG_LENGTH = 16;
 
     /**
-     * @param Document $bucket the bucket the file was read from
-     * @param Document $project the project the bucket belongs to
+     * @param Document $project the project the file belongs to
      */
     public function __construct(
         private Document $file,
-        private Document $bucket,
         private Document $project,
         private Keys $projectKeys,
     ) {
     }
 
     /**
-     * A new file key, wrapped with the current key, as stored in file metadata.
+     * A new key for the file, as stored in file metadata: wrapped with the project's current key, never with
+     * the server key when it has none. Only the console's files keep `_APP_OPENSSL_KEY_V*`.
      *
-     * @return array{key: string, version: string}
+     * @return array{key: string, projectKey: string}|array{key: string, version: string}
      */
-    public static function create(): array
+    public static function create(Keys $projectKeys, Document $project): array
     {
-        $master = EncryptionKey::current();
-        if ($master === '') {
-            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Encryption key is not configured. Please configure _APP_OPENSSL_KEY_V' . EncryptionKey::version() . ' in .env file.');
+        if ($project->getId() === 'console') {
+            $master = EncryptionKey::current();
+            if ($master === '') {
+                throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Encryption key is not configured. Please configure _APP_OPENSSL_KEY_V' . EncryptionKey::version() . ' in .env file.');
+            }
+
+            return [
+                'key' => \base64_encode(Cipher::generate()->wrap($master)),
+                'version' => EncryptionKey::version(),
+            ];
+        }
+
+        return self::wrap(\random_bytes(self::KEY_LENGTH), $projectKeys, $project);
+    }
+
+    /**
+     * @return array{key: string, projectKey: string}
+     */
+    private static function wrap(#[\SensitiveParameter] string $key, Keys $projectKeys, Document $project): array
+    {
+        try {
+            // The project's key for new data, at the version the project was read with, as for every other encrypted value
+            $version = $projectKeys->current($project->getSequence(), null, 'projects', $project);
+            $projectKey = $projectKeys->get($project, $version);
+        } catch (\RuntimeException $error) {
+            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Unable to load the project key: ' . $error->getMessage());
+        }
+
+        $iv = \random_bytes(self::IV_LENGTH);
+        $tag = '';
+        $wrapped = \openssl_encrypt($key, self::METHOD, $projectKey, OPENSSL_RAW_DATA, $iv, $tag, '', self::TAG_LENGTH);
+        if ($wrapped === false) {
+            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to wrap the file key.');
         }
 
         return [
-            'key' => \base64_encode(Cipher::generate()->wrap($master)),
-            'version' => EncryptionKey::version(),
+            'key' => \base64_encode($iv . $wrapped . $tag),
+            'projectKey' => $project->getSequence() . ':' . $version,
         ];
     }
 
     /**
-     * The file's key, unwrapped from its envelope. A key wrapped by a project key only opens for the
-     * project, bucket and file it was created for.
+     * The file's key, unwrapped from its envelope. A key wrapped by a project key opens only with a
+     * key of the project the file belongs to.
      *
      * @param array{key: string, version?: string, projectKey?: mixed} $envelope
      */
-    public static function cipher(array $envelope, Keys $projectKeys, Document $project, Document $bucket, string $fileId): Cipher
+    public static function cipher(array $envelope, Keys $projectKeys, Document $project, string $fileId): Cipher
     {
         // Present at all, as Rust reads it: a null projectKey must not fall back to the master key
         if (\array_key_exists('projectKey', $envelope)) {
-            return self::unwrap($envelope, $projectKeys, $project, $bucket, $fileId);
+            return self::unwrap($envelope, $projectKeys, $project, $fileId);
         }
 
         $wrapped = \base64_decode($envelope['key'], true);
@@ -152,7 +181,6 @@ final readonly class Encryption
             $this->file->getAttribute('metadata', [])['encryption'] ?? throw new Exception(Exception::GENERAL_SERVER_ERROR, 'File ' . $this->file->getId() . ' has no encryption key'),
             $this->projectKeys,
             $this->project,
-            $this->bucket,
             $this->file->getId(),
         );
     }
@@ -160,7 +188,7 @@ final readonly class Encryption
     /**
      * @param array{key: string, projectKey: mixed} $envelope
      */
-    private static function unwrap(array $envelope, Keys $projectKeys, Document $project, Document $bucket, string $fileId): Cipher
+    private static function unwrap(array $envelope, Keys $projectKeys, Document $project, string $fileId): Cipher
     {
         $unexpected = \array_diff(\array_keys($envelope), self::FIELDS);
         if ($unexpected !== []) {
@@ -187,7 +215,6 @@ final readonly class Encryption
             OPENSSL_RAW_DATA,
             \substr($bytes, 0, self::IV_LENGTH),
             \substr($bytes, -self::TAG_LENGTH),
-            self::context($project, $bucket, $fileId),
         );
 
         if ($key === false) {
@@ -195,15 +222,6 @@ final readonly class Encryption
         }
 
         return new Cipher($key);
-    }
-
-    /**
-     * Binds a wrapped file key to the project, bucket and file it was created for, all ids that never
-     * change, taken from where the file is read rather than from its row.
-     */
-    private static function context(Document $project, Document $bucket, string $fileId): string
-    {
-        return 'appwrite/file-key/1|' . $project->getSequence() . '|' . $bucket->getSequence() . '|' . $fileId;
     }
 
     private function path(): string

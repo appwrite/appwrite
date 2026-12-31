@@ -1,0 +1,187 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "attributeObject": {
+            "title": "AttributeObject",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "databases.json#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "type": {
+                    "const": "object"
+                }
+            }
+        },
+        "attributeVector": {
+            "title": "AttributeVector",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "databases.json#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "size": {
+                    "description": "Vector dimensions.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1536]
+                },
+                "type": {
+                    "const": "vector"
+                }
+            },
+            "required": ["size"]
+        },
+        "vectorsdbCollection": {
+            "title": "VectorsDB Collection",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Collection ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Collection creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Collection update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$permissions": {
+                    "description": "Collection permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": "",
+                    "examples": [
+                        ["read(\"any\")"]
+                    ]
+                },
+                "databaseId": {
+                    "description": "Database ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "name": {
+                    "description": "Collection name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["My Collection"]
+                },
+                "description": {
+                    "description": "Optional description for the collection.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Movies available in the catalog."]
+                },
+                "enabled": {
+                    "description": "Collection enabled. Can be 'enabled' or 'disabled'. When disabled, the collection is inaccessible to users, but remains accessible to Server SDKs using API keys.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [false]
+                },
+                "documentSecurity": {
+                    "description": "Whether document-level permissions are enabled. [Learn more about permissions](https://appwrite.io/docs/permissions).",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "attributes": {
+                    "description": "Collection attributes.",
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/attributeObject"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeVector"
+                            }
+                        ]
+                    },
+                    "default": [],
+                    "examples": [{}]
+                },
+                "indexes": {
+                    "description": "Collection indexes.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "databases.json#/$defs/index"
+                    },
+                    "default": [],
+                    "examples": [{}]
+                },
+                "bytesMax": {
+                    "description": "Maximum document size in bytes. Returns 0 when no limit applies.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [65535]
+                },
+                "bytesUsed": {
+                    "description": "Currently used document size in bytes based on defined attributes.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1500]
+                },
+                "dimension": {
+                    "description": "Embedding dimension.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1536]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "$permissions",
+                "databaseId",
+                "name",
+                "description",
+                "enabled",
+                "documentSecurity",
+                "attributes",
+                "indexes",
+                "bytesMax",
+                "bytesUsed",
+                "dimension"
+            ]
+        },
+        "vectorsdbCollectionList": {
+            "title": "VectorsDB Collections List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of collections that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "collections": {
+                    "description": "List of collections.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/vectorsdbCollection"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "collections"]
+        }
+    }
+}

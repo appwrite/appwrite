@@ -1,14 +1,15 @@
 //! Events and queue messages consumed by the PHP workers (`Appwrite\Event`).
 //!
-//! Payloads are kept as pre-encoded JSON (`RawValue`) so the response body
+//! Payloads are kept as pre-encoded JSON ([`Text`]) so the response body
 //! is reused verbatim instead of being re-serialised for every queue.
 
 use php_std::json::Flags;
-use serde::Serialize;
-use serde_json::value::RawValue;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use utopia_database::datetime::Timestamp;
+pub use utopia_queue::json::Text;
 
+use crate::database::Project;
 use crate::platform::Group;
 
 /// `Event::generateEvents($pattern, $params)`: no database in context.
@@ -302,8 +303,18 @@ pub const CONSOLE_ALLOWLIST: [Group; 4] = [Group::Presences, Group::Teams, Group
 const ACTIONS: [&str; 4] = ["create", "update", "upsert", "delete"];
 
 /// `Realtime::RESOURCE_LEAF_NAMES`: channels that get an action-suffixed sibling.
-const RESOURCE_LEAF_NAMES: [&str; 9] =
-    ["documents", "rows", "files", "executions", "functions", "account", "teams", "memberships", "presences"];
+const RESOURCE_LEAF_NAMES: [&str; 10] = [
+    "documents",
+    "rows",
+    "files",
+    "executions",
+    "functions",
+    "account",
+    "teams",
+    "memberships",
+    "presences",
+    "qrTokens",
+];
 
 /// The whole id that the `[key]` at `index` of an event's pattern stands for. An id may contain
 /// dots, or the name of another param, so it is never read back from the event's name.
@@ -360,6 +371,12 @@ pub fn realtime_target(pattern: &str, params: &[(String, String)], member: Optio
             let id = known(&parts, 1, params)?;
             (vec!["presences".to_owned(), format!("presences.{id}")], Vec::new(), false)
         }
+        // The device waiting on a QR token is signed out, so anyone holding the token's ID may
+        // listen. There is no bare `qrTokens` channel.
+        Some("qrTokens") if parts.len() > 1 => {
+            let id = known(&parts, 1, params)?;
+            (vec![format!("qrTokens.{id}")], vec!["any".to_owned()], false)
+        }
         _ => return None,
     };
     let n = parts.len();
@@ -383,7 +400,7 @@ pub fn realtime_target(pattern: &str, params: &[(String, String)], member: Optio
             let leaf = RESOURCE_LEAF_NAMES.contains(&segments[count - 1]);
             let parent = count >= 2 && RESOURCE_LEAF_NAMES.contains(&segments[count - 2]);
             // An id with dots pushes the resource out of the last two segments.
-            let keyed = ["account", "teams", "memberships", "presences"].contains(&segments[0]);
+            let keyed = ["account", "teams", "memberships", "presences", "qrTokens"].contains(&segments[0]);
             if leaf || parent || keyed {
                 augmented.push(format!("{channel}.{action}"));
             }
@@ -503,6 +520,14 @@ pub fn bucket_realtime_target(
     Some(RealtimeTarget { channels: suffixed(channels, suffix_action(&parts)), roles, permissions_changed: false })
 }
 
+/// Who hears of a presence: those its payload's read permissions name.
+pub fn presence_realtime_target(pattern: &str, params: &[(String, String)], payload: &Value) -> Option<RealtimeTarget> {
+    let mut document = utopia_database::Document::empty();
+    document.put("$permissions", utopia_database::Value::from_json(payload.get("$permissions")?));
+    let roles = document.permissions_by_type("read").ok()?;
+    Some(RealtimeTarget { roles, ..realtime_target(pattern, params, None)? })
+}
+
 /// Messaging/Adapter/Realtime.php, functions.executions. Guests and project keys
 /// have no read permissions on a waiting execution and get no broadcast.
 pub fn execution_realtime_target(event: &str, project: &str, payload: &Value) -> Option<RealtimeTarget> {
@@ -526,6 +551,128 @@ pub fn execution_realtime_target(event: &str, project: &str, payload: &Value) ->
         format!("functions.{function}"),
     ];
     Some(RealtimeTarget { channels: suffixed(channels, suffix_action(&parts)), roles, permissions_changed: false })
+}
+
+/// A target that only the Console may receive (`fromPayload()`'s `projectId` of `console`).
+///
+/// Its roles are the read roles of the project the event is about. They name accounts and teams
+/// of the Console. Inside the project the same text could name one of the project's own teams,
+/// which has nothing to do with the project's readers. So the target is kept private and the
+/// only message it makes is the Console's ([`ConsoleTarget::message`]): it cannot be passed to
+/// [`realtime_message`] with a project's ID.
+pub struct ConsoleTarget(RealtimeTarget);
+
+impl ConsoleTarget {
+    /// The message for the Console, or `None` when no connection could receive it
+    /// ([`realtime_message`]).
+    pub fn message<'a>(
+        &self,
+        user_id: Option<&str>,
+        events: &[String],
+        payload: impl Into<Text<'a>>,
+    ) -> Option<Vec<u8>> {
+        realtime_message(Project::CONSOLE, &self.0, user_id, events, payload)
+    }
+}
+
+/// Whether events of `pattern` are project data that only the Console receives
+/// (`fromPayload()`'s cases that set `projectId` to `console`): rules, migrations, monitors,
+/// the project itself, the deployments of functions and sites, and the columns, attributes and
+/// indexes of a database.
+pub fn is_console_only(pattern: &str) -> bool {
+    let parts: Vec<&str> = pattern.split('.').collect();
+    match parts[0] {
+        "rules" | "migrations" | "monitors" | "projects" => true,
+        "databases" | "tablesdb" | "documentsdb" | "vectorsdb" => {
+            matches!(parts.get(4).copied(), Some("columns" | "attributes" | "indexes"))
+        }
+        "functions" | "sites" => parts.get(2) == Some(&"deployments"),
+        _ => false,
+    }
+}
+
+/// `Realtime::fromPayload()` for an event of `pattern` that only the Console receives
+/// ([`is_console_only`]): `None` for any other event, and when `params` lack an id the pattern
+/// names.
+///
+/// The channels are `console` and `projects.<projectId>`. The project is the one the event
+/// happened in (`project_id`), except for a `projects.[projectId].…` event, which names its
+/// project in `params`. The roles are `read`, the read roles of the project the event happened
+/// in (`$project->getPermissionsByType(PermissionType::Read)`).
+///
+/// `permissionsChanged` is set for `projects.[projectId].sessions.delete`, after which every
+/// connection of the project checks its session again, and for
+/// `projects.[projectId].update.team`, which changes who may read the project.
+pub fn console_realtime_target(
+    pattern: &str,
+    params: &[(String, String)],
+    project_id: &str,
+    read: &[String],
+) -> Option<ConsoleTarget> {
+    if !is_console_only(pattern) {
+        return None;
+    }
+    let parts: Vec<&str> = pattern.split('.').collect();
+    for (index, part) in parts.iter().enumerate() {
+        if part.starts_with('[') {
+            known(&parts, index, params)?;
+        }
+    }
+    let (project, permissions_changed) = if parts[0] == "projects" {
+        let changed = matches!(
+            (parts.get(2).copied(), parts.get(3).copied()),
+            (Some("sessions"), Some("delete")) | (Some("update"), Some("team"))
+        );
+        (known(&parts, 1, params)?, changed)
+    } else {
+        (project_id, false)
+    };
+    if project.is_empty() {
+        return None;
+    }
+    let channels = vec![Project::CONSOLE.to_owned(), format!("projects.{project}")];
+    Some(ConsoleTarget(RealtimeTarget {
+        channels: suffixed(channels, suffix_action(&parts)),
+        roles: read.to_vec(),
+        permissions_changed,
+    }))
+}
+
+/// `Realtime::fromPayload()` for a report (`reports.[reportId].<action>`) or one of its insights
+/// (`reports.[reportId].insights.[insightId].<action>`): `None` for any other event, and when
+/// `params` lack an id the pattern names.
+///
+/// The channels are `reports` and `reports.<reportId>`, and for an insight also
+/// `reports.<reportId>.insights` and `reports.<reportId>.insights.<insightId>`. The message
+/// stays in the project, for the team that owns it (`team_id`, the project's `teamId`); a
+/// project without a team tells nobody.
+pub fn report_realtime_target(
+    pattern: &str,
+    params: &[(String, String)],
+    team_id: Option<&str>,
+) -> Option<RealtimeTarget> {
+    let parts: Vec<&str> = pattern.split('.').collect();
+    if parts[0] != "reports" {
+        return None;
+    }
+    let team = team_id.filter(|team| !team.is_empty())?;
+    let mut channels = vec!["reports".to_owned()];
+    if parts.len() > 1 {
+        let report = known(&parts, 1, params)?;
+        channels.push(format!("reports.{report}"));
+        if parts.get(2) == Some(&"insights") {
+            channels.push(format!("reports.{report}.insights"));
+            if parts.len() > 3 {
+                let insight = known(&parts, 3, params)?;
+                channels.push(format!("reports.{report}.insights.{insight}"));
+            }
+        }
+    }
+    Some(RealtimeTarget {
+        channels: suffixed(channels, suffix_action(&parts)),
+        roles: vec![format!("team:{team}")],
+        permissions_changed: false,
+    })
 }
 
 /// `fromPayload()`'s action: the event's last segment, or the one before it, when it is one of
@@ -587,7 +734,7 @@ pub struct FunctionMessage<'a> {
     #[serde(rename = "type")]
     pub kind: &'a str,
     pub jwt: &'a str,
-    pub payload: &'a RawValue,
+    pub payload: Text<'a>,
     pub events: &'a [String],
     pub body: String,
     pub path: &'a str,
@@ -602,11 +749,13 @@ impl<'a> FunctionMessage<'a> {
     pub fn new(
         project: &'a Value,
         user: &'a Value,
-        payload: &'a RawValue,
+        payload: impl Into<Text<'a>>,
         events: &'a [String],
         platform: &'a Value,
     ) -> Self {
+        let payload = payload.into();
         Self {
+            body: preserved_body(&payload),
             project,
             user,
             user_id: None,
@@ -618,7 +767,6 @@ impl<'a> FunctionMessage<'a> {
             jwt: "",
             payload,
             events,
-            body: preserved_body(payload),
             path: "",
             headers: [],
             method: "",
@@ -631,8 +779,8 @@ impl<'a> FunctionMessage<'a> {
 /// `Func::fromEvent`'s and `Webhook::preparePayload()`'s `body`: queue decoders turn nested JSON objects into
 /// associative arrays, so the payload's JSON (`json_encode($payload)`) is
 /// kept only when that conversion changes its shape, else `''`.
-fn preserved_body(payload: &RawValue) -> String {
-    let Ok(value) = serde_json::from_str::<Value>(payload.get()) else {
+fn preserved_body(payload: &Text) -> String {
+    let Some(value) = crate::answer::read(payload.get().as_bytes()) else {
         return String::new();
     };
     if !changes_shape(&value) {
@@ -675,7 +823,7 @@ pub struct WebhookMessage<'a> {
     pub user: &'a Value,
     #[serde(rename = "userId")]
     pub user_id: Option<&'a str>,
-    pub payload: &'a RawValue,
+    pub payload: Text<'a>,
     pub context: [(); 0],
     pub events: &'a [String],
     #[serde(rename = "eventId")]
@@ -687,8 +835,10 @@ pub struct WebhookMessage<'a> {
 }
 
 impl<'a> WebhookMessage<'a> {
-    pub fn new(project: &'a Value, user: &'a Value, payload: &'a RawValue, events: &'a [String]) -> Self {
+    pub fn new(project: &'a Value, user: &'a Value, payload: impl Into<Text<'a>>, events: &'a [String]) -> Self {
+        let payload = payload.into();
         Self {
+            body: preserved_body(&payload),
             project,
             user,
             user_id: None,
@@ -696,19 +846,18 @@ impl<'a> WebhookMessage<'a> {
             context: [],
             events,
             event_id: crate::database::unique_id(),
-            body: preserved_body(payload),
         }
     }
 }
 
 /// Realtime publish message, or `None` when there is none to send (`Realtime::send()`): a
 /// target without channels or roles, which no connection could receive, or no project.
-pub fn realtime_message(
+pub fn realtime_message<'a>(
     project_id: &str,
     target: &RealtimeTarget,
     user_id: Option<&str>,
     events: &[String],
-    payload: &RawValue,
+    payload: impl Into<Text<'a>>,
 ) -> Option<Vec<u8>> {
     if target.channels.is_empty() || target.roles.is_empty() || project_id.is_empty() {
         return None;
@@ -718,7 +867,7 @@ pub fn realtime_message(
         events: &'a [String],
         channels: &'a [String],
         timestamp: String,
-        payload: &'a RawValue,
+        payload: &'a Text<'a>,
     }
     #[derive(Serialize)]
     struct Message<'a> {
@@ -730,15 +879,36 @@ pub fn realtime_message(
         user_id: Option<&'a str>,
         data: Data<'a>,
     }
-    let message = Message {
-        project: project_id,
-        roles: &target.roles,
-        permissions_changed: target.permissions_changed,
-        user_id,
-        data: Data { events, channels: &target.channels, timestamp: Timestamp::now().format_tz(), payload },
+    let timestamp = Timestamp::now().format_tz();
+    let message = |payload: &Text| {
+        let message = Message {
+            project: project_id,
+            roles: &target.roles,
+            permissions_changed: target.permissions_changed,
+            user_id,
+            data: Data { events, channels: &target.channels, timestamp: timestamp.clone(), payload },
+        };
+        php_std::json::to_vec(&message, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec())
     };
-    Some(php_std::json::to_vec(&message, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()))
+    let payload = payload.into();
+    let whole = message(&payload);
+    let deletes_team = events.iter().any(|event| event.starts_with("teams.") && event.ends_with(".delete"));
+    if !(target.permissions_changed || deletes_team) || utopia_queue::json::nesting(&whole) <= REALTIME_DEPTH {
+        return Some(whole);
+    }
+    /// What the server knows the message by, with its events.
+    #[derive(Serialize, Deserialize)]
+    struct Id {
+        #[serde(rename = "$id", skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+    }
+    let id = serde_json::from_str(&payload.get()).unwrap_or(Id { id: None });
+    tracing::warn!("a realtime message is too deep for the server, so it is sent with its id alone");
+    Some(serde_json::value::to_raw_value(&id).map_or(whole, |id| message(&id.into())))
 }
+
+/// The levels of JSON `json_decode()` reads with its default depth.
+const REALTIME_DEPTH: usize = 511;
 
 /// Deletes queue message (`Message\Delete::toArray`).
 pub fn delete_message(project: &Value, kind: &str, document: Value) -> Value {
@@ -766,7 +936,7 @@ pub fn delete_resource_message(project: &Value, kind: &str, resource: &str, reso
 }
 
 /// One usage metric with its request context (23 fields, PHP order).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Metric {
     pub key: String,
     pub value: i64,
@@ -838,6 +1008,50 @@ impl Metric {
         }
         Value::Object(map)
     }
+}
+
+/// The most names [`query_keys`] keeps.
+const QUERY_NAMES_MAX: usize = 20;
+
+/// The longest name [`query_keys`] keeps, in bytes.
+const QUERY_NAME_MAX_BYTES: usize = 64;
+
+/// `Context::setQuery()`: the parameter names of a raw query string, never their values,
+/// comma-separated in the order they were sent, without repeats.
+///
+/// The worker stores a row for each distinct set of tags, so the list is bounded. A name that is
+/// too long, is not UTF-8 or has a comma is left out, not cut: a cut one is a name nobody sent.
+pub fn query_keys(query: &str) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for pair in query.split('&') {
+        let name = pair.split_once('=').map_or(pair, |(name, _)| name);
+        let mut decoded = php_std::encoding::urldecode(name.as_bytes());
+        decoded.make_ascii_lowercase();
+        let Ok(decoded) = String::from_utf8(decoded) else { continue };
+        let name = merge_numbered_brackets(&decoded);
+        if name.is_empty() || name.len() > QUERY_NAME_MAX_BYTES || name.contains(',') || names.contains(&name) {
+            continue;
+        }
+        names.push(name);
+        if names.len() == QUERY_NAMES_MAX {
+            break;
+        }
+    }
+    names.join(",")
+}
+
+/// `name` with each `[<digits>]` written as `[]`: `queries[0]` and `queries[1]` are one name.
+fn merge_numbered_brackets(name: &str) -> String {
+    let mut merged = String::with_capacity(name.len());
+    let mut rest = name;
+    while let Some(bracket) = rest.find('[') {
+        let (before, after) = rest.split_at(bracket + 1);
+        merged.push_str(before);
+        let index = after.trim_start_matches(|c: char| c.is_ascii_digit());
+        rest = if index.starts_with(']') { index } else { after };
+    }
+    merged.push_str(rest);
+    merged
 }
 
 /// Usage queue message.
@@ -955,7 +1169,7 @@ mod tests {
     #[test]
     fn a_message_no_connection_can_receive_is_not_sent() {
         let events = ["databases.db.collections.c.documents.d.update".to_owned()];
-        let payload = RawValue::from_string(r#"{"$id":"d"}"#.to_owned()).unwrap();
+        let payload = Text::new(r#"{"$id":"d"}"#).unwrap();
         let target = |channels: &[&str], roles: &[&str]| RealtimeTarget {
             channels: channels.iter().map(|c| (*c).to_owned()).collect(),
             roles: roles.iter().map(|r| (*r).to_owned()).collect(),
@@ -970,7 +1184,7 @@ mod tests {
     }
 
     fn body(json: &str) -> String {
-        preserved_body(&RawValue::from_string(json.to_owned()).unwrap())
+        preserved_body(&Text::new(json).unwrap())
     }
 
     #[test]
@@ -989,7 +1203,7 @@ mod tests {
     fn a_webhook_carries_its_body_only_when_decoding_changes_the_shape() {
         let (project, user, events) = (json!({}), json!([]), Vec::new());
         let message = |payload: &str| {
-            let payload = RawValue::from_string(payload.to_owned()).unwrap();
+            let payload = Text::new(payload).unwrap();
             serde_json::to_value(WebhookMessage::new(&project, &user, &payload, &events)).unwrap()
         };
         assert_eq!(message(r#"{"$id":"u","prefs":{}}"#)["body"], r#"{"$id":"u","prefs":{}}"#);
@@ -1118,6 +1332,27 @@ mod tests {
             !realtime_target("users.[userId].update.mfa.recovery-codes", &ids(), None).unwrap().permissions_changed
         );
         assert!(!realtime_target("users.[userId].delete.mfa", &ids(), None).unwrap().permissions_changed);
+
+        // A payload too deep for the server leaves its `$id`.
+        let deep = |levels: usize| {
+            let data = format!("{}1{}", r#"{"a":"#.repeat(levels), "}".repeat(levels));
+            format!(r#"{{"$id":"x1","data":{data}}}"#)
+        };
+        let sent = |pattern: &str, event: &str, levels: usize| {
+            let payload = Text::new(&deep(levels)).unwrap();
+            let target = realtime_target(pattern, &ids(), None).unwrap();
+            let sent = realtime_message("p1", &target, Some("u1"), &[event.to_owned()], &payload).unwrap();
+            let sent = crate::answer::read(&sent).unwrap();
+            assert_eq!(sent["data"]["events"], json!([event]));
+            sent["data"]["payload"].to_string()
+        };
+        for (pattern, event) in
+            [("teams.[teamId].create", "teams.t1.create"), ("teams.[teamId].delete", "teams.t1.delete")]
+        {
+            assert_eq!(sent(pattern, event, 508), deep(508));
+            assert_eq!(sent(pattern, event, 509), r#"{"$id":"x1"}"#);
+        }
+        assert_eq!(sent("users.[userId].update.name", "users.u1.update.name", 509), deep(509));
     }
 
     #[test]
@@ -1209,6 +1444,10 @@ mod tests {
         let t = realtime_target("presences.[presenceId].upsert", &params(&[("presenceId", "p.1")]), None).unwrap();
         assert_eq!(t.channels, vec!["presences", "presences.p.1", "presences.upsert", "presences.p.1.upsert"]);
         assert!(t.roles.is_empty());
+        let payload = serde_json::json!({"$permissions": ["read(\"user:u1\")", "update(\"user:u2\")"]});
+        let params = params(&[("presenceId", "p1")]);
+        let t = presence_realtime_target("presences.[presenceId].update", &params, &payload).unwrap();
+        assert_eq!(t.roles, vec!["user:u1"]);
     }
 
     /// These targets take their ids and roles from the payload and context, not from the event's

@@ -20,6 +20,7 @@ utopia-database = { workspace = true, default-features = false, features = ["eng
 utopia-http.workspace = true
 utopia-query.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
+utopia-vcs = { path = "../../utopia/vcs" }
 
 [dev-dependencies]
 http-body-util.workspace = true

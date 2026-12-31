@@ -47,6 +47,7 @@ class Create extends Action
             ->desc('Create device')
             ->groups(['api', 'account'])
             ->label('scope', 'sessions.write')
+            ->label('adminMode', 'allow')
             ->label('audits.event', 'device.create')
             ->label('audits.resource', 'user/{user.$id}')
             ->label('sdk', new Method(

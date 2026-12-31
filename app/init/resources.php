@@ -1,9 +1,8 @@
 <?php
 
-use Appwrite\Autogravity\Client as AutogravityClient;
-use Appwrite\Autogravity\Detector as AutogravityDetector;
 use Appwrite\Certificates\Certificates;
 use Appwrite\Database\Factory as DatabaseFactory;
+use Appwrite\Encryption\CachePurge;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Event;
@@ -17,7 +16,6 @@ use Appwrite\Event\Publisher\Execution as ExecutionPublisher;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Event\Publisher\Jobs as JobsPublisher;
 use Appwrite\Event\Publisher\Mail as MailPublisher;
-use Appwrite\Event\Publisher\Maintenance as MaintenancePublisher;
 use Appwrite\Event\Publisher\Messaging as MessagingPublisher;
 use Appwrite\Event\Publisher\Migration as MigrationPublisher;
 use Appwrite\Event\Publisher\Notification as NotificationPublisher;
@@ -36,7 +34,6 @@ use Appwrite\Messaging\PushService;
 use Appwrite\Network\Validator\DeploymentHostname;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Network\Validator\PublicURL;
-use Appwrite\Platform\Modules\Videos\SegmentCache;
 use Appwrite\PubSub\Adapter\Pool as PubSubPool;
 use Appwrite\Storage\Uploads;
 use Appwrite\Usage\Connection as UsageConnection;
@@ -127,14 +124,6 @@ $container->set('clientForWebhooks', fn () => new Client(new CurlAdapter(options
         \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_ALLOWED_INTERNAL_ADDRESSES', '')))),
     )
 )), []);
-$container->set('clientForAvatars', fn () => (new Client(new CurlAdapter(options: [
-    \CURLOPT_MAXFILESIZE_LARGE => APP_STORAGE_READ_BUFFER,
-]), new PublicInternet(
-    ...\array_map(
-        fn (string $range) => new IPRange($range),
-        \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_ALLOWED_INTERNAL_ADDRESSES', '')))),
-    )
-)))->withConnectTimeout(5)->withTimeout(15), []);
 
 // Checked before connecting, for hosts a request accepts. Resolves through _APP_DNS_EXTERNAL,
 // falling back to _APP_DNS, never the container's own resolver.
@@ -170,17 +159,6 @@ $container->set('jobs', function () {
 
     return new Jobs($client);
 }, []);
-
-$container->set('autogravity', function (Cache $cache) {
-    $host = System::getEnv('_APP_AUTOGRAVITY_HOST', '');
-    $client = $host === ''
-        ? null
-        : (new Client(new SwooleClientAdapter()))
-            ->withBaseUri($host)
-            ->withTimeout(30);
-
-    return new AutogravityDetector($client === null ? null : new AutogravityClient($client), $cache);
-}, ['cache']);
 
 $container->set('telemetry', fn () => new NoTelemetry(), []);
 
@@ -380,11 +358,6 @@ $container->set('publisherForDeletes', fn (Publisher $publisher) => new DeletePu
     new Queue(System::getEnv('_APP_DELETE_QUEUE_NAME', Event::DELETE_QUEUE_NAME))
 ), ['publisher']);
 
-$container->set('publisherForMaintenance', fn (Publisher $publisher) => new MaintenancePublisher(
-    $publisher,
-    new Queue(System::getEnv('_APP_MAINTENANCE_QUEUE_NAME', Event::MAINTENANCE_QUEUE_NAME))
-), ['publisher']);
-
 $container->set('publisherForMails', fn (Publisher $publisher) => new MailPublisher(
     $publisher,
     new Queue(System::getEnv('_APP_MAILS_QUEUE_NAME', Event::MAILS_QUEUE_NAME))
@@ -420,6 +393,22 @@ $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $datab
 // Each project's data keys, wrapped with _APP_OPENSSL_KEY_V3
 $container->set('projectKeys', fn (Database $dbForPlatform) => new Keys($dbForPlatform, new Env()), ['dbForPlatform']);
 
+// phpredis connects on the first command, so nothing connects unless the purge runs
+$container->set('cachePurge', function (): CachePurge {
+    $password = System::getEnv('_APP_REDIS_PASS', '');
+    $timeout = (float) System::getEnv('_APP_REDIS_TIMEOUT', 3);
+    // Some services cache on the server _APP_CONNECTIONS_CACHE names. Given no server, the purge fails instead of missing it
+    $servers = System::getEnv('_APP_CONNECTIONS_CACHE', '') !== '' ? [] : [new \Redis([
+        'host' => System::getEnv('_APP_REDIS_HOST', 'redis'),
+        'port' => (int) System::getEnv('_APP_REDIS_PORT', '6379'),
+        'connectTimeout' => $timeout,
+        'readTimeout' => $timeout,
+        ...($password === '' ? [] : ['auth' => \array_values(\array_filter([System::getEnv('_APP_REDIS_USER', ''), $password]))]),
+    ])];
+
+    return new CachePurge($servers, Config::getParam('collections', []), ['', System::getEnv('_APP_CACHE_NAMESPACE', '')]);
+}, []);
+
 $container->set('cache', function (Registry $register, Telemetry $telemetry) {
     $cache = $register->get('cache', fresh: true);
     $cache->setTelemetry($telemetry);
@@ -427,12 +416,8 @@ $container->set('cache', function (Registry $register, Telemetry $telemetry) {
     return $cache;
 }, ['register', 'telemetry']);
 
-// Cloud replaces this with a Fastly purge of the video Surrogate-Key.
-// Self-hosted has no CDN in front of playback, so the default does nothing.
-$container->set('purgeVideoSegmentCache', fn () => new SegmentCache());
 
-
-$container->set('locks', fn (Group $pools) => Locks::using($pools), ['pools']);
+$container->set('locks', fn (Group $pools) => new Locks($pools), ['pools']);
 
 $container->set('uploads', fn (Group $pools) => new Uploads(fn (callable $callback): mixed => $pools->get('lock')->use($callback)), ['pools']);
 
@@ -451,6 +436,11 @@ function getDevice(string $root, string $connection = '', (ClientInterface&Strea
     $s3Region = System::getEnv('_APP_STORAGE_S3_REGION', '');
     $s3Bucket = System::getEnv('_APP_STORAGE_S3_BUCKET', '');
     $hasS3Configuration = $s3AccessKey !== '' && $s3AccessSecret !== '' && $s3Bucket !== '';
+
+    // Function and site code can have a connection of its own, apart from every other file.
+    if ($connection === '' && \array_any([APP_STORAGE_FUNCTIONS, APP_STORAGE_SITES, APP_STORAGE_BUILDS], fn (string $folder): bool => \str_starts_with($root . '/', $folder . '/'))) {
+        $connection = System::getEnv('_APP_CONNECTIONS_STORAGE_CODE', '');
+    }
 
     // An explicit connection remains authoritative. Otherwise the generic S3
     // configuration takes precedence and the legacy internal DSN is a fallback.
@@ -572,12 +562,6 @@ $container->set('promiseAdapter', fn ($register) => $register->get('promiseAdapt
 $container->set('vcsFactory', fn (Cache $cache) => new VcsFactory($cache, new Client(new CurlAdapter())), ['cache']);
 $container->set('installationTokens', fn () => new InstallationTokens(), []);
 $container->set('repositoryWebhooks', fn (VcsFactory $vcsFactory) => new RepositoryWebhooks($vcsFactory), ['vcsFactory']);
-
-$container->set('vcsProviders', fn (VcsFactory $vcsFactory) => fn () => $vcsFactory->getProviders(), ['vcsFactory']);
-
-$container->set('vcsConfigured', fn (VcsFactory $vcsFactory) => fn (string $provider) => $vcsFactory->isConfigured($provider), ['vcsFactory']);
-
-$container->set('vcsWebhookSecret', fn (VcsFactory $vcsFactory) => fn (string $provider) => $vcsFactory->getWebhookSecret($provider), ['vcsFactory']);
 
 $container->set('plan', fn () => []);
 

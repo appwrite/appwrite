@@ -47,5 +47,5 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
 
     let (repositories, total) = authorization.skip(queries.find_page::<Repository>(&db, "repositories", total)).await?;
 
-    Ok(ctx.ok(&RepositoryList { repositories, total }))
+    Ok(ctx.ok(&RepositoryList { total, repositories }))
 }

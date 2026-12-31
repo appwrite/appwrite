@@ -352,7 +352,8 @@ Output\Cmaf ->master('master.m3u8')->manifest('manifest.mpd')
              ->quality(2);     // image format inferred from the output extension: .jpg / .png / .webp
 
 // Tile — sprite options
-(new Tile())->interval(null)   // null = adaptive by duration: 2s (<120s), 5s (<600s), 10s (<1800s), 20s (<3600s), 30s
+(new Tile())->interval(null)   // null = adaptive by duration: 2s (<120s), 5s (<600s), 10s (<1800s), 20s (<3600s), 30s;
+                               // widened when a source would need more than Tile::LIMIT thumbnails
             ->width(160)       // thumb width px; height derived from aspect ratio
             ->grid(5, 5)->quality(3)->name('sprite')->vtt(true);
 ```

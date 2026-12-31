@@ -34,6 +34,20 @@ describe('getUsageLimitStatus', () => {
 })
 
 describe('getUsageLimits', () => {
+  test('review credits are approaching once one normal review is left', () => {
+    const status = (usage: number, limit: number) =>
+      getUsageLimits([source({ resourceId: 'reviewCredits', usage, limit })])[0]
+        .status
+
+    expect(status(40, 100)).toBe('ok')
+    expect(status(50, 100)).toBe('approaching')
+    expect(status(1500, 2000)).toBe('ok')
+    expect(status(1600, 2000)).toBe('approaching')
+    expect(getUsageLimits([source({ usage: 50, limit: 100 })])[0].status).toBe(
+      'ok',
+    )
+  })
+
   test('orders resources by share of their limit, highest first', () => {
     const limits = getUsageLimits([
       source({ resourceId: 'bandwidth', usage: 10, limit: 100 }),

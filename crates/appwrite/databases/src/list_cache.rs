@@ -13,12 +13,15 @@ pub use appwrite_core::database::list_cache::{
 };
 use appwrite_core::database::list_cache::{json, md5, queries_json};
 
-/// `LIST_CACHE_FIELD_DOCUMENTS`: the documents of a list, as their `getArrayCopy()`.
-pub const DOCUMENTS: &str = "documents";
+use crate::api::Api;
+
+/// `LIST_CACHE_FIELD_DOCUMENTS`: the documents of a list, as their `getArrayCopy()`, with encrypted
+/// values as they are stored. A server from before that reads and writes `documents`.
+pub const DOCUMENTS: &str = "documents:2";
 /// `LIST_CACHE_FIELD_TOTAL`: the total of a list, as a string.
 pub const TOTAL: &str = "total";
 /// `LIST_CACHE_FIELD_OPERATIONS`: the operations each listed document is metered for.
-pub const OPERATIONS: &str = "operations";
+pub const OPERATIONS: &str = "operations:2";
 
 /// `sprintf('%s', $value)` of a tenant or a sequence: `null` is empty.
 fn segment(value: &Value) -> String {
@@ -41,9 +44,9 @@ pub async fn key(db: &Database, database: &Document, collection_id: &str) -> Str
     )
 }
 
-/// `getListCacheField()`: the md5 of the collection's schema, permissions and document
-/// security, of the caller's roles and of the queries, then `kind`.
-pub fn field(collection: &Document, roles: &[Value], queries: &[Query], kind: &str) -> String {
+/// `getListCacheField()`: the type of the API, the md5 of the collection's schema, permissions and
+/// document security, of the caller's roles and of the queries, then `kind`.
+pub fn field(api: Api, collection: &Document, roles: &[Value], queries: &[Query], kind: &str) -> String {
     let empty = Value::Array(Array::new());
     let schema = [
         json(collection.get("attributes").unwrap_or(&empty)),
@@ -53,7 +56,8 @@ pub fn field(collection: &Document, roles: &[Value], queries: &[Query], kind: &s
     ]
     .concat();
     format!(
-        "{}:{}:{}:{kind}",
+        "{}:{}:{}:{}:{kind}",
+        api.database_type(),
         md5(&schema),
         md5(&json(&Value::Array(roles.iter().cloned().collect()))),
         md5(&queries_json(queries)),

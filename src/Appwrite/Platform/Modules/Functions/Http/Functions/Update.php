@@ -8,6 +8,7 @@ use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Event\Validator\FunctionEvent;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Platform\Modules\Compute\Validator\Specification;
 use Appwrite\SDK\AuthType;
@@ -213,8 +214,20 @@ class Update extends Base
         $interval ??= empty($schedule) ? $function->getAttribute('interval', 0) : 0;
         $schedule ??= $interval === 0 ? $function->getAttribute('schedule', '') : '';
 
-        if (empty($runtime)) {
+        // Clients written before a migration resend the version it moved the function from.
+        if (empty($runtime) || RuntimeStages::current()->migrated($runtime, $function->getAttribute('runtime'), new \DateTimeImmutable())) {
             $runtime = $function->getAttribute('runtime');
+        }
+
+        // Clients resend the runtime on every save, so only a switch is checked:
+        // a function stays editable on a runtime that is no longer enabled or is deprecated.
+        if ($runtime !== $function->getAttribute('runtime')) {
+            $allowList = Config::getParam('runtimes-enabled')['functions'];
+            if (!empty($allowList) && !\in_array($runtime, $allowList, true)) {
+                throw new Exception(Exception::FUNCTION_RUNTIME_UNSUPPORTED, 'Runtime "' . $runtime . '" is not supported');
+            }
+
+            RuntimeStages::current()->assertSelectable($runtime, new \DateTimeImmutable(), 'functions');
         }
 
         $execute ??= $function->getAttribute('execute', []);

@@ -10,6 +10,7 @@ use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
 use Utopia\Database\Role;
+use Utopia\Database\Validator\UID;
 use Utopia\Query\Schema\IndexType;
 
 trait VectorsDBBase
@@ -2566,22 +2567,22 @@ trait VectorsDBBase
         $collectionId = $data['collectionId'];
         $documentId = $data['documentId'];
 
-        $res = $this->client->call(Client::METHOD_GET, "/vectorsdb/{$databaseId}/collections/{$collectionId}/documents/{$documentId}", [
+        $documents = "/vectorsdb/{$databaseId}/collections/{$collectionId}/documents";
+        $headers = [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey']
-        ]);
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $response = $this->client->call(Client::METHOD_GET, "$documents/$documentId", $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($documentId, $response['body']['$id']);
 
-        $this->assertEquals(200, $res['headers']['status-code']);
-        $this->assertEquals($documentId, $res['body']['$id']);
+        $invalid = $this->client->call(Client::METHOD_GET, "$documents/$documentId", $headers, ['transactionId' => '!']);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+        $this->assertSame('Invalid `transactionId` param: ' . (new UID())->getDescription(), $invalid['body']['message']);
 
-        // Edge: missing document should return 404
-        $missing = $this->client->call(Client::METHOD_GET, "/vectorsdb/{$databaseId}/collections/{$collectionId}/documents/" . Id::unique(), [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey']
-        ]);
-        $this->assertEquals(404, $missing['headers']['status-code']);
+        $missing = $this->client->call(Client::METHOD_GET, "$documents/" . Id::unique(), $headers);
+        $this->assertSame(404, $missing['headers']['status-code']);
 
         return $data;
     }
@@ -2631,6 +2632,19 @@ trait VectorsDBBase
         ]);
         $this->assertEquals(200, $page2['headers']['status-code']);
         $this->assertSame(1, \count($page2['body']['documents'] ?? []));
+
+        $posted = $this->client->call(Client::METHOD_POST, "/vectorsdb/{$databaseId}/collections/{$collectionId}/documents/query", [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ], [
+            'queries' => [
+                Query::limit(1)->toString(),
+                Query::orderAsc('$id')->toString()
+            ]
+        ]);
+        $this->assertEquals(200, $posted['headers']['status-code']);
+        $this->assertSame($page1['body'], $posted['body']);
 
         return $data;
     }
@@ -3646,6 +3660,9 @@ trait VectorsDBBase
 
         $this->assertEquals(200, $collection['headers']['status-code']);
         $this->assertSame('One vector per product', $collection['body']['description']);
+        $required = array_column($collection['body']['attributes'], 'required', 'key');
+        $this->assertTrue($required['embeddings']);
+        $this->assertFalse($required['metadata']);
 
         $collection = $this->client->call(Client::METHOD_PUT, "/vectorsdb/{$databaseId}/collections/{$collectionId}", $headers, [
             'name' => 'Products',

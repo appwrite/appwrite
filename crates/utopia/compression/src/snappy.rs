@@ -1,4 +1,6 @@
 //! Snappy, a port of Google's C++ snappy 1.2.1.
+//!
+//! Copyright 2011, Google Inc. BSD-3-Clause, see `LICENSE-SNAPPY`.
 
 use crate::sink::spare;
 use crate::{Algorithm, Compression, Error, Sink};

@@ -2,6 +2,7 @@
 //! whose CAS version is the epoch its entries are cached under.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use php_std::{Array, ArrayKey, Str};
 use utopia_cache::Cache;
@@ -11,7 +12,14 @@ use crate::error::{Error, Kind, Result};
 
 /// How many times a change of the record is tried before it is taken as
 /// contended.
-const ATTEMPTS: usize = 16;
+const ATTEMPTS: u32 = 16;
+
+/// How many lost swaps are tried again at once: a few writers meeting on the
+/// record settle without waiting.
+const AT_ONCE: u32 = 4;
+
+/// The longest pause after a later lost swap, in milliseconds.
+const PAUSE_CAP: u64 = 32;
 
 /// A `Utopia\Cache\Exception\Unavailable`.
 fn unavailable(message: String) -> Error {
@@ -74,7 +82,7 @@ impl Mutation {
         let mut unfinished = Unfinished::of(key);
         let record_key = format!("{key}#state");
         let mut optional: Option<Epoch> = None;
-        for _ in 0..ATTEMPTS {
+        for attempt in 0..ATTEMPTS {
             let snapshot = self.cache.load_versioned(&record_key).await?;
             let mut changed = false;
             let state = match snapshot.value {
@@ -135,14 +143,20 @@ impl Mutation {
                 optional = Some(blocked.clone());
                 match self.cache.compare_and_swap(&record_key, &record(&stored), &epoch).await {
                     Ok(Some(version)) => epoch = version,
-                    Ok(None) => continue,
+                    Ok(None) => {
+                        pause(attempt).await;
+                        continue;
+                    }
                     Err(_) => return Ok(blocked),
                 }
             } else if changed {
                 optional = None;
                 match self.cache.compare_and_swap(&record_key, &record(&owners), &epoch).await {
                     Ok(Some(version)) => epoch = version,
-                    Ok(None) => continue,
+                    Ok(None) => {
+                        pause(attempt).await;
+                        continue;
+                    }
                     Err(error) if !releasing => return Err(error.into()),
                     Err(_) => {
                         unfinished.clear();
@@ -161,6 +175,19 @@ impl Mutation {
         }
         Err(unavailable(format!("Cache mutation record kept changing '{record_key}'")))
     }
+}
+
+/// Past [`AT_ONCE`] lost swaps, waits a random time, its ceiling doubling with
+/// each further one up to [`PAUSE_CAP`], so that the writers which met on the
+/// record spread out. Nothing follows the last attempt, so it does not wait.
+async fn pause(attempt: u32) {
+    if attempt < AT_ONCE || attempt + 1 == ATTEMPTS {
+        return;
+    }
+    let mut bytes = [0u8; 4];
+    let _ = getrandom::fill(&mut bytes);
+    let ceiling = (1u64 << (attempt - AT_ONCE)).min(PAUSE_CAP);
+    utopia_async::sleep(Duration::from_millis(1 + u64::from(u32::from_le_bytes(bytes)) % ceiling)).await;
 }
 
 /// `['owners' => [<token> => <time registered>]]`.

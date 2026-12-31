@@ -13,7 +13,7 @@ import { AuthFlowShell } from '@/components/global/auth/AuthFlowShell'
 import { sdk } from '@/lib/appwrite/sdk'
 import { fetchConsoleAccount } from '@/lib/console-account-get'
 import { CONSOLE_ENTRY_PATH } from '@/lib/root-guest-redirect'
-import { AppwriteException, ID } from '@appwrite.io/console'
+import { AppwriteException, ID, OAuthProvider } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import {
   setLastLoginMethod,
@@ -23,8 +23,10 @@ import {
   CONSOLE_OAUTH_PROVIDERS,
   OAUTH_LOGIN_ERROR,
 } from '@/lib/utils/console-oauth'
+import { isBreachedPasswordError } from '@/lib/utils/breached-password'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
+import { useAccountBlockedToast } from '@/hooks/use-account-blocked-toast'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { pageTitle } from '@/lib/utils/page-title'
 import { resolvePostAuthOrganizationId } from '@/lib/ensure-personal-org'
@@ -53,6 +55,8 @@ const searchSchema = z.object({
     .refine((val) => !val || isValidRelativeRedirect(val), {
       message: 'Redirect must be a relative URL',
     }),
+  /** Set by the server when a provider sign-in fails. */
+  error: z.unknown().optional(),
 })
 
 export const Route = createFileRoute('/_auth/sign-up')({
@@ -89,6 +93,7 @@ function SignUpPage() {
   const t = useT()
   const { features } = useConsoleProfile()
   const search = useSearch({ from: '/_auth/sign-up' })
+  useAccountBlockedToast(search.error)
   const navigate = useNavigate()
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -110,7 +115,7 @@ function SignUpPage() {
       markOpenAiAdsRegistrationIntent()
 
       const url = await sdk.forConsole.account.createOAuth2Session({
-        provider: CONSOLE_OAUTH_PROVIDERS[provider],
+        provider: CONSOLE_OAUTH_PROVIDERS[provider] as OAuthProvider,
         success: successUrl,
         failure: failureUrl,
       })
@@ -160,6 +165,8 @@ function SignUpPage() {
         ) {
           throw { ...error, isMfaRequired: true }
         }
+        // Kept as it is: the form shows it on the password field
+        if (isBreachedPasswordError(error)) throw error
         if (error instanceof AppwriteException) {
           throw new Error(error.message || 'Failed to sign up')
         }
@@ -242,6 +249,8 @@ function SignUpPage() {
         return
       }
 
+      if (isBreachedPasswordError(error)) return
+
       toast.error(getErrorMessage(error, t('Failed to sign up')))
       console.error('Sign up error:', error)
     },
@@ -259,6 +268,7 @@ function SignUpPage() {
         }
         onOAuthLogin={features.accountOAuth ? handleOAuthLogin : undefined}
         isLoading={signUpMutation.isPending || isOpeningMfa}
+        error={signUpMutation.error}
         oauthLoading={oauthLoading}
         redirect={search.redirect}
       />

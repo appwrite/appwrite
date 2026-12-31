@@ -1,14 +1,14 @@
 //! The Sites service (`src/Appwrite/Platform/Modules/Sites`).
 //!
-//! Its reads of stored documents: the sites and a site, a site's deployments and a deployment,
-//! its logs and a log, its variables and a variable. Every route keeps the PHP contract: path,
+//! The sites and the catalogs they start from, their variables, their logs and the reads of their
+//! deployments. Every route keeps the PHP contract: path,
 //! parameters and validators (in declaration order), groups, scopes, labels, status codes, errors
 //! and response models, through the client's response format. Logs are executions, read from the
-//! executions store ([`appwrite_core::executions`]) as PHP reads them. The models are the ones
+//! executions store ([`appwrite_compute::executions`]) as PHP reads them. The models are the ones
 //! Functions renders ([`appwrite_compute::model`]).
 //!
-//! The writes, the downloads, the builds, the frameworks, templates and specifications stay on
-//! PHP.
+//! Rust serves site creation and updates. Outside development PHP handles the remaining writes,
+//! deployment downloads and the catalogs marked [`appwrite_core::platform::Serve::Ready`].
 #![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
@@ -26,6 +26,7 @@ const LOG_READ: &[&str] = &["log.read"];
 const LABELS: Labels = Labels { resource_type: Some("sites"), ..Labels::NONE };
 
 mod http;
+pub mod unported;
 
 impl Module for Sites {
     fn name(&self) -> &'static str {
@@ -56,6 +57,7 @@ mod tests {
             ("PUT", "/v1/sites/:siteId", "updateSite", "update"),
             ("DELETE", "/v1/sites/:siteId", "deleteSite", "delete"),
             ("GET", "/v1/sites/frameworks", "listFrameworks", "listFrameworks"),
+            ("GET", "/v1/sites/runtimes", "listRuntimes", "listRuntimes"),
             ("POST", "/v1/sites/:siteId/deployments", "createDeployment", "createDeployment"),
             ("POST", "/v1/sites/:siteId/deployments/template", "createTemplateDeployment", "createTemplateDeployment"),
             ("POST", "/v1/sites/:siteId/deployments/vcs", "createVcsDeployment", "createVcsDeployment"),
@@ -102,7 +104,7 @@ mod tests {
     fn routes_carry_the_php_labels() {
         for route in Sites.routes() {
             let groups: &[Group] = match route.name() {
-                "listFrameworks" | "listTemplates" | "getTemplate" => &[Group::Api],
+                "listFrameworks" | "listRuntimes" | "listTemplates" | "getTemplate" => &[Group::Api],
                 _ => GROUPS,
             };
             assert_eq!(route.groups(), groups, "{}", route.path());
@@ -120,7 +122,8 @@ mod tests {
                     | "createVcsDeployment"
                     | "updateDeploymentStatus"
             ) {
-                assert!(!route.is_rust());
+                let ready = matches!(route.name(), "updateSiteDeployment" | "updateDeploymentStatus");
+                assert_eq!(route.is_ready(), ready, "{}", route.name());
                 let spec = route.spec().expect("deployment SDK contract");
                 let (code, model) = match route.name() {
                     "updateSiteDeployment" => (200, "site"),
@@ -146,14 +149,8 @@ mod tests {
                 assert_eq!(fields.last().unwrap()["optional"], true);
                 continue;
             }
-            if route.method() == Method::GET && !route.is_rust() && route.name() != "getDeploymentDownload" {
-                assert!(route.event().is_none() && route.audit().is_none());
-                let spec = route.spec().expect("catalog SDK contract");
-                assert_eq!(spec["responses"][0]["code"], 200);
-                continue;
-            }
             if route.name() == "getDeploymentDownload" {
-                assert!(!route.is_rust());
+                assert!(route.is_ready());
                 let spec = route.spec().expect("deployment download SDK contract");
                 assert_eq!(spec["type"], "location");
                 assert_eq!(spec["contentType"], "*/*");
@@ -162,7 +159,7 @@ mod tests {
                 continue;
             }
             if matches!(route.name(), "createSite" | "updateSite") {
-                assert!(!route.is_rust());
+                assert!(route.is_rust());
                 let spec = route.spec().expect("configuration SDK contract");
                 let create = route.method() == Method::POST;
                 assert_eq!(spec["responses"][0]["code"], if create { 201 } else { 200 });
@@ -171,7 +168,7 @@ mod tests {
                 continue;
             }
             if matches!(route.name(), "createVariable" | "updateVariable") {
-                assert!(!route.is_rust());
+                assert!(route.is_ready());
                 let spec = route.spec().expect("variable SDK contract");
                 let create = route.method() == Method::POST;
                 assert_eq!(spec["responses"][0]["code"], if create { 201 } else { 200 });
@@ -188,8 +185,8 @@ mod tests {
                 continue;
             }
             if route.method() == Method::DELETE {
-                assert!(!route.is_rust(), "{}", route.path());
-                let spec = route.spec().expect("PHP deletes have SDK contracts");
+                assert!(route.is_ready(), "{}", route.path());
+                let spec = route.spec().expect("deletes have SDK contracts");
                 assert_eq!(spec["responses"][0]["code"], 204);
                 assert_eq!(spec["responses"][0]["model"], "none");
                 assert!(!route.labels().dry_run && !route.labels().cache && route.labels().abuse.is_empty());
@@ -202,7 +199,11 @@ mod tests {
                 "{}",
                 route.path()
             );
-            let scopes: &[&str] = if route.path().contains("/logs") { LOG_READ } else { READ };
+            let scopes: &[&str] = match route.name() {
+                "listRuntimes" | "listFrameworks" | "listTemplates" | "getTemplate" => &["public"],
+                _ if route.path().contains("/logs") => LOG_READ,
+                _ => READ,
+            };
             assert_eq!(route.scopes(), scopes, "{}", route.path());
         }
     }
