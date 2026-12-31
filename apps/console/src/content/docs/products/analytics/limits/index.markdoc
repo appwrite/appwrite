@@ -13,7 +13,7 @@ This page lists how many events Appwrite Analytics accepts on each plan, how lon
 | Events | 50K per month per organization | 50K per month per project | 100K per month per project | Custom |
 | Additional events | Not available | $3 per 100K events | $3 per 100K events | Custom |
 | Properties | 1 per project | Unlimited | Unlimited | Unlimited |
-| Data retention | 30 days | 90 days | 90 days | Custom |
+| Data retention | 30 days | 1 year | 2 years | Custom |
 
 On the Free plan, the events limit covers every property in the organization. On Start and Pro, each project has its own limit, which covers every property in that project. The limit counts every accepted event, including automatic events such as `scroll_depth` and `engagement_time`. Events from a datacenter network or a Firebase Test Lab device don't count, even when they come from a named bot such as GPTBot. Events your server sends with an API key always count. See [Bots and AI traffic](/docs/products/analytics/bots#billing).
 
@@ -29,7 +29,7 @@ For the rest of each plan, see [Pricing](/pricing).
 
 Your plan's retention period sets how far back the dashboard and `listMetrics` can read. When the selected range reaches past it, such as **Last 12 months** on the Free plan, the range starts at the oldest readable date.
 
-Appwrite stores events for 180 days on every plan, then deletes them. No plan's retention period, including a custom Enterprise one, reaches further back than those 180 days.
+Appwrite stores events for 180 days on every plan, then deletes them and keeps only daily totals for each property, for 5 years. Past 180 days, the dashboard and `listMetrics` read those daily totals, so hourly charts and some filters and breakdowns cover the last 180 days only.
 
 # Event limits {% #event-limits %}
 

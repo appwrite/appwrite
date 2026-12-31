@@ -49,6 +49,6 @@ Over REST or from your server, honoring the visitor's choices is up to your code
 
 # Retention and deletion {% #retention %}
 
-Appwrite stores analytics events for 180 days on every plan, then deletes them. Your plan's retention period sets how much of that history the dashboard shows. See [Limits and retention](/docs/products/analytics/limits#retention).
+Appwrite stores analytics events for 180 days on every plan, then deletes them and keeps only daily totals for each property, for 5 years. Your plan's retention period sets how much of that history the dashboard shows. See [Limits and retention](/docs/products/analytics/limits#retention).
 
-Deleting a property permanently deletes every event and visit stored for it. To stop collecting without deleting, turn off **Tracking** in the property's **Settings** tab. Appwrite then rejects new events and keeps the existing data. See [Properties](/docs/products/analytics/properties).
+Deleting a property permanently deletes every event, visit, and daily total stored for it. To stop collecting without deleting, turn off **Tracking** in the property's **Settings** tab. Appwrite then rejects new events and keeps the existing data. See [Properties](/docs/products/analytics/properties).
