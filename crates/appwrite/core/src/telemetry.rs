@@ -10,9 +10,10 @@ use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use utopia_cache::redis;
-use utopia_cache::redis::aio::{ConnectionLike, ConnectionManager};
+use utopia_cache::redis::aio::ConnectionLike;
 use utopia_telemetry::{Counter, Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
 
+use crate::cache_health::{Health, ServingConnection};
 use crate::cache_socket::CacheSocket;
 use crate::config::Config;
 use crate::database::documents::User;
@@ -1042,54 +1043,27 @@ pub struct CountedConnection<C> {
     connection: C,
     failures: Counter,
     socket: Option<Arc<CacheSocket>>,
-    pub(crate) health: Arc<crate::cache_health::Health>,
+    pub(crate) health: Arc<Health>,
 }
 
 impl<C> CountedConnection<C> {
     pub fn new(connection: C, telemetry: &dyn Telemetry) -> Self {
+        Self::with_health(connection, telemetry, Health::new("cache.socket".into(), None))
+    }
+
+    fn with_health(connection: C, telemetry: &dyn Telemetry, health: Arc<Health>) -> Self {
         let failures =
             telemetry.counter("cache.command.failures", Some("{command}"), Some("Cache commands that failed"));
         for reason in [TIMEOUT, CONNECTION, OTHER] {
             failures.add(0, &[("reason", reason.into())]);
         }
-        Self { connection, failures, socket: None, health: crate::cache_health::Health::new("cache.socket".into()) }
+        Self { connection, failures, socket: None, health }
     }
 
     /// Also logs the state of the connection to `host` and `port` when its commands time out.
     pub fn with_socket(mut self, host: &str, port: u16) -> Self {
         self.socket = Some(CacheSocket::start(host, port));
         self
-    }
-
-    /// Each manager gets its own detector and probe. The failure counter and
-    /// socket diagnostics cover the whole pool, as before.
-    pub(crate) fn pool(
-        connections: &[C],
-        host: &str,
-        port: u16,
-        telemetry: Arc<dyn Telemetry>,
-    ) -> (utopia_cache::RoundRobin<Self>, crate::cache_health::Connections)
-    where
-        C: ConnectionLike + Clone + Send + Sync + 'static,
-    {
-        let first = Self::new(connections[0].clone(), &*telemetry).with_socket(host, port);
-        let mut counted = vec![first];
-        for (index, connection) in connections.iter().enumerate().skip(1) {
-            counted.push(Self {
-                connection: connection.clone(),
-                health: crate::cache_health::Health::new(format!("cache.socket.{}", index + 1)),
-                failures: counted[0].failures.clone(),
-                socket: counted[0].socket.clone(),
-            });
-        }
-        let health = counted
-            .iter()
-            .map(|c| {
-                c.health.breaker.set_telemetry(telemetry.clone());
-                c.health.clone()
-            })
-            .collect();
-        (utopia_cache::RoundRobin::new(counted), crate::cache_health::Connections(health))
     }
 
     /// Counts `commands` that failed with `error` after `waited`.
@@ -1109,6 +1083,38 @@ impl<C> CountedConnection<C> {
         if code != Some("NOSCRIPT") {
             self.failures.add(commands, &[("reason", OTHER.into())]);
         }
+    }
+}
+
+impl CountedConnection<ServingConnection> {
+    /// Each manager gets its own detector and probe. The failure counter and
+    /// socket diagnostics cover the whole pool, as before.
+    pub(crate) fn pool(
+        connections: &[ServingConnection],
+        host: &str,
+        port: u16,
+        telemetry: Arc<dyn Telemetry>,
+    ) -> (utopia_cache::RoundRobin<Self>, crate::cache_health::Connections) {
+        let first = connections[0].clone();
+        let first = Self::with_health(first.clone(), &*telemetry, Health::new("cache.socket".into(), Some(first)))
+            .with_socket(host, port);
+        let mut counted = vec![first];
+        for (index, connection) in connections.iter().enumerate().skip(1) {
+            counted.push(Self {
+                connection: connection.clone(),
+                health: Health::new(format!("cache.socket.{}", index + 1), Some(connection.clone())),
+                failures: counted[0].failures.clone(),
+                socket: counted[0].socket.clone(),
+            });
+        }
+        let health = counted
+            .iter()
+            .map(|c| {
+                c.health.breaker.set_telemetry(telemetry.clone());
+                c.health.clone()
+            })
+            .collect();
+        (utopia_cache::RoundRobin::new(counted), crate::cache_health::Connections(health))
     }
 }
 
@@ -1196,14 +1202,18 @@ impl CacheConnections {
     /// Starts timing `serving` against a connection of `client`'s, opened by the first
     /// measurement. A spare that fails is tried again after twice as many intervals each time,
     /// up to [`CACHE_PING_REST`]; `serving` is timed at every one.
-    pub fn start(telemetry: &dyn Telemetry, serving: ConnectionManager, client: redis::Client) -> Self {
+    pub fn start(
+        telemetry: &dyn Telemetry,
+        serving: impl ConnectionLike + Clone + Send + Sync + 'static,
+        client: redis::Client,
+    ) -> Self {
         Self::every(CACHE_PING_INTERVAL, telemetry, serving, client)
     }
 
     pub(crate) fn every(
         interval: Duration,
         telemetry: &dyn Telemetry,
-        serving: ConnectionManager,
+        serving: impl ConnectionLike + Clone + Send + Sync + 'static,
         client: redis::Client,
     ) -> Self {
         let pings = telemetry.histogram(
