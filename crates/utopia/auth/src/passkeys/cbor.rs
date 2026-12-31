@@ -12,6 +12,7 @@
 use std::collections::{HashMap, HashSet};
 
 use php_std::{Array, ArrayKey, Str, Value};
+use sha2::{Digest, Sha256};
 
 use super::tags;
 
@@ -44,13 +45,15 @@ const MAX_DEPTH: usize = 1000;
 pub(crate) struct Entry {
     offset: ArrayKey,
     key: Item,
+    /// The bytes the key takes in the data.
+    length: usize,
     value: Item,
 }
 
 /// A map's entries and cbor-php's `MapKeyRegistryTrait` bookkeeping: the
 /// identity (`<major type>:<offset>`) owning each offset, the opaque offsets
 /// (keys that do not normalize to an integer or a string, stored under NUL
-/// and their encoding) and the ambiguous ones (offsets two major types
+/// and a digest of their encoding) and the ambiguous ones (offsets two major types
 /// resolve to).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Map {
@@ -107,8 +110,10 @@ impl Map {
             },
         };
         let opaque_offset = || {
+            let mut digest = Sha256::new();
+            update_digest(&mut digest, &key, raw, &mut 0);
             let mut o = vec![0u8];
-            o.extend_from_slice(&canonical(raw));
+            o.extend_from_slice(&digest.finalize());
             o
         };
         let (mut offset, mut opaque) = match scalar {
@@ -139,7 +144,7 @@ impl Map {
                 ]
                 .concat());
             }
-            let shown = if opaque { hex::encode(&offset[1..]).into_bytes() } else { offset };
+            let shown = if opaque { hex::encode(canonical(raw)).into_bytes() } else { offset };
             return Err(
                 [b"Invalid key. The key \"".as_slice(), &shown, b"\" is defined more than once in the map."].concat()
             );
@@ -148,14 +153,14 @@ impl Map {
         if opaque {
             self.opaque.insert(slot.clone());
         }
-        self.entries.push(Entry { offset: slot, key, value });
+        self.entries.push(Entry { offset: slot, key, length: raw.len(), value });
         Ok(())
     }
 
     /// `normalizeEntries()`.
     fn normalize(&self) -> Result<Value, Vec<u8>> {
         let mut out = Array::with_capacity(self.entries.len());
-        for Entry { offset, key, value } in &self.entries {
+        for Entry { offset, key, value, .. } in &self.entries {
             if let Some(second) = self.ambiguous.get(offset) {
                 let first = self.identities.get(offset).map(|i| identity_major(i).to_vec()).unwrap_or_default();
                 return Err([
@@ -186,28 +191,30 @@ impl Map {
     }
 }
 
+/// The shortest head of major type `mt` for the argument `n`.
+fn head(mt: u8, n: u64, out: &mut Vec<u8>) {
+    let mt = mt << 5;
+    match n {
+        0..=23 => out.push(mt | n as u8),
+        24..=0xff => out.extend_from_slice(&[mt | 24, n as u8]),
+        0x100..=0xffff => {
+            out.push(mt | 25);
+            out.extend_from_slice(&(n as u16).to_be_bytes());
+        }
+        0x1_0000..=0xffff_ffff => {
+            out.push(mt | 26);
+            out.extend_from_slice(&(n as u32).to_be_bytes());
+        }
+        _ => {
+            out.push(mt | 27);
+            out.extend_from_slice(&n.to_be_bytes());
+        }
+    }
+}
+
 /// An item as cbor-php writes it back (`__toString()`): the bytes as read,
 /// except that definite lists and maps get a minimal head for their count.
 fn canonical(raw: &[u8]) -> Vec<u8> {
-    fn head(mt: u8, n: u64, out: &mut Vec<u8>) {
-        let mt = mt << 5;
-        match n {
-            0..=23 => out.push(mt | n as u8),
-            24..=0xff => out.extend_from_slice(&[mt | 24, n as u8]),
-            0x100..=0xffff => {
-                out.push(mt | 25);
-                out.extend_from_slice(&(n as u16).to_be_bytes());
-            }
-            0x1_0000..=0xffff_ffff => {
-                out.push(mt | 26);
-                out.extend_from_slice(&(n as u32).to_be_bytes());
-            }
-            _ => {
-                out.push(mt | 27);
-                out.extend_from_slice(&n.to_be_bytes());
-            }
-        }
-    }
     fn walk(raw: &[u8], at: &mut usize, out: &mut Vec<u8>) {
         let Some(&ib) = raw.get(*at) else { return };
         *at += 1;
@@ -262,6 +269,102 @@ fn canonical(raw: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(raw.len());
     walk(raw, &mut 0, &mut out);
     out
+}
+
+/// cbor-php's `updateDigest()`: hashes the item starting at `at` as
+/// [`canonical`] writes it, except that an opaque key of a map inside it stands
+/// for itself by the digest it already has, so nothing is hashed twice.
+fn update_digest(digest: &mut Sha256, item: &Item, raw: &[u8], at: &mut usize) {
+    match item {
+        Item::List(items) => {
+            let indefinite = update_head(digest, raw, at);
+            for item in items {
+                update_digest(digest, item, raw, at);
+            }
+            update_break(digest, indefinite, at);
+        }
+        Item::Map(map) | Item::MapIndefinite(map) => {
+            let indefinite = update_head(digest, raw, at);
+            for entry in &map.entries {
+                if map.opaque.contains(&entry.offset) {
+                    digest.update([0x1c]);
+                    digest.update(written(&entry.offset));
+                    *at += entry.length;
+                } else {
+                    update_digest(digest, &entry.key, raw, at);
+                }
+                update_digest(digest, &entry.value, raw, at);
+            }
+            update_break(digest, indefinite, at);
+        }
+        Item::Tag(_, content) => {
+            let start = *at;
+            *at += 1 + argument_length(raw[start]);
+            digest.update(&raw[start..*at]);
+            update_digest(digest, content, raw, at);
+        }
+        _ => {
+            let start = *at;
+            skip(raw, at);
+            digest.update(&raw[start..*at]);
+        }
+    }
+}
+
+/// Hashes the head of a list or map, and returns whether it is indefinite.
+fn update_head(digest: &mut Sha256, raw: &[u8], at: &mut usize) -> bool {
+    let ib = raw[*at];
+    let length = argument_length(ib);
+    let indefinite = ib & 0x1f == 31;
+    if indefinite {
+        digest.update([ib]);
+    } else {
+        let argument = match length {
+            0 => u64::from(ib & 0x1f),
+            _ => raw[*at + 1..*at + 1 + length].iter().fold(0u64, |a, b| (a << 8) | u64::from(*b)),
+        };
+        let mut out = Vec::with_capacity(9);
+        head(ib >> 5, argument, &mut out);
+        digest.update(out);
+    }
+    *at += 1 + length;
+    indefinite
+}
+
+fn update_break(digest: &mut Sha256, indefinite: bool, at: &mut usize) {
+    if indefinite {
+        digest.update([0xff]);
+        *at += 1;
+    }
+}
+
+fn argument_length(ib: u8) -> usize {
+    match ib & 0x1f {
+        24 => 1,
+        25 => 2,
+        26 => 4,
+        27 => 8,
+        _ => 0,
+    }
+}
+
+/// Moves `at` past one integer, string, simple value or float that decoded.
+fn skip(raw: &[u8], at: &mut usize) {
+    let ib = raw[*at];
+    let length = argument_length(ib);
+    let argument = raw[*at + 1..*at + 1 + length].iter().fold(0u64, |a, b| (a << 8) | u64::from(*b));
+    *at += 1 + length;
+    if matches!(ib >> 5, 2 | 3) {
+        if ib & 0x1f == 31 {
+            while raw[*at] != 0xff {
+                skip(raw, at);
+            }
+            *at += 1;
+        } else {
+            let argument = if length == 0 { u64::from(ib & 0x1f) } else { argument };
+            *at += argument as usize;
+        }
+    }
 }
 
 /// cbor-php's `StringStream`.
@@ -572,6 +675,25 @@ mod tests {
             .expect("spawn")
             .join()
             .expect("no stack overflow");
+
+        // Tag 40 over [dimensions, values]: cbor-php's two limits on the shape, and its values' types.
+        let refused =
+            |data: &[u8]| decode(&mut Stream::new(data)).and_then(|item| item.normalize()).expect_err("refused");
+        let mut dimensions = vec![0xd8, 0x28, 0x82, 0x98, 65];
+        dimensions.extend([1; 65]);
+        dimensions.extend([0x81, 0x00]);
+        assert_eq!(
+            refused(&dimensions),
+            b"Invalid dimensions. A multi-dimensional array shall not have more than 64 dimensions."
+        );
+        assert_eq!(
+            refused(b"\xd8\x28\x82\x84\x04\x01\x01\x01\x84\x00\x00\x00\x00"),
+            b"Invalid dimensions. Folding 4 values into this shape would build more than 12 arrays."
+        );
+        assert_eq!(
+            refused(b"\xd8\x28\x82\x81\x01\xd8\x28\x82\x81\x01\x81\x00"),
+            b"Invalid values. Expected a List object, a typed array tag or a homogeneous array tag."
+        );
     }
 
     #[test]
@@ -580,6 +702,10 @@ mod tests {
         assert_eq!(err, b"Invalid key. The key \"1\" is defined more than once in the map.");
         let err = decode(&mut Stream::new(b"\xa2\x81\x01\x01\x98\x01\x01\x02")).expect_err("duplicate");
         assert_eq!(err, b"Invalid key. The key \"8101\" is defined more than once in the map.");
+        // A map used as a key, itself holding a list as a key, written with two head widths.
+        let err =
+            decode(&mut Stream::new(b"\xa2\xa1\x81\x01\x00\x00\xb8\x01\x98\x01\x01\x00\x00")).expect_err("duplicate");
+        assert_eq!(err, b"Invalid key. The key \"a1810100\" is defined more than once in the map.");
     }
 
     #[test]
