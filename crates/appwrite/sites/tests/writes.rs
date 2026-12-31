@@ -508,6 +508,23 @@ async fn a_site_is_updated() {
 }
 
 #[utopia_async::test]
+async fn an_update_keeps_the_runtime_a_migration_moved_the_site_to() {
+    let stack = Stack::configured("site_migrated", |config| {
+        config.runtime_stages = "enabled".to_owned();
+        config.runtime_stages_overrides =
+            r#"{"node-18.0": {"migratedAt": "2020-01-01", "replacement": "node-22"}}"#.to_owned();
+    })
+    .await;
+    let created = Document::from_pairs([("buildRuntime", Value::from("node-22"))]).unwrap();
+    stack.seeded.project.update_document("sites", "st1", created).await.unwrap();
+
+    let stale = json!({"name": "Blog", "framework": "astro", "buildRuntime": "node-18.0"});
+    let answer = stack.send("PUT", "/v1/sites/st1", stale).await;
+    assert_eq!((answer.status, &answer.body["buildRuntime"]), (200, &"node-22".into()), "{}", answer.body);
+    assert_eq!(stack.stored("sites", "st1").await.string_or_empty("buildRuntime"), "node-22");
+}
+
+#[utopia_async::test]
 async fn an_update_that_restarts_the_runtime_is_left_to_php_without_an_executor() {
     let stack = Stack::configured("site_restart", |config| config.executor_secret = "".into()).await;
     let before = stack.rows().await;
