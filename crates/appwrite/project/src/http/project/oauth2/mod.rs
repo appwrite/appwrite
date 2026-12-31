@@ -69,4 +69,7 @@ pub mod yandex;
 pub mod zoho;
 pub mod zoom;
 
+mod inputs;
 mod provider;
+mod update;
+mod verification;

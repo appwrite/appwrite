@@ -219,46 +219,50 @@ class Update extends Base
         // so that the OIDC OAuth2 adapter can extract each endpoint individually.
         // Merge new values with what's already stored so that submitting only a
         // subset of fields leaves the others untouched.
-        $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
-        $existing = [];
-        if (!empty($storedRaw)) {
-            $existing = \json_decode($storedRaw, true) ?: [];
-        }
-
-        $this->requireSecretOnEndpointChange($clientSecret, $existing, [
-            'wellKnownEndpoint' => $wellKnownURL,
-            'authorizationEndpoint' => $authorizationURL,
-            'tokenEndpoint' => $tokenURL,
-            'userInfoEndpoint' => $userInfoURL,
-        ]);
-
-        $merged = [
-            'clientSecret' => $clientSecret ?? ($existing['clientSecret'] ?? ''),
-            'wellKnownEndpoint' => $wellKnownURL ?? ($existing['wellKnownEndpoint'] ?? ''),
-            'authorizationEndpoint' => $authorizationURL ?? ($existing['authorizationEndpoint'] ?? ''),
-            'tokenEndpoint' => $tokenURL ?? ($existing['tokenEndpoint'] ?? ''),
-            'userInfoEndpoint' => $userInfoURL ?? ($existing['userInfoEndpoint'] ?? ''),
-            'prompt' => $prompt ?? ($existing['prompt'] ?? []),
-            'maxAge' => $maxAge ?? ($existing['maxAge'] ?? null),
-        ];
-
-        // When enabling, require either wellKnownEndpoint alone, or all three
-        // discovery URLs (authorization, token, user info). Skip this check
-        // when disabling or when leaving the enabled flag unchanged.
-        if ($enabled === true) {
-            $hasWellKnown = !empty($merged['wellKnownEndpoint']);
-            $hasAllDiscovery = !empty($merged['authorizationEndpoint'])
-                && !empty($merged['tokenEndpoint'])
-                && !empty($merged['userInfoEndpoint']);
-
-            if (!$hasWellKnown && !$hasAllDiscovery) {
-                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Enabling OpenID Connect requires either wellKnownURL, or all of authorizationURL, tokenURL, and userInfoURL.');
+        $encodeSecret = function (Document $project) use ($providerId, $clientSecret, $wellKnownURL, $authorizationURL, $tokenURL, $userInfoURL, $prompt, $maxAge, $enabled): ?string {
+            $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
+            $existing = [];
+            if (!empty($storedRaw)) {
+                $existing = \json_decode($storedRaw, true) ?: [];
             }
-        }
 
-        $encodedSecret = \json_encode($merged);
+            $this->requireSecretOnEndpointChange($clientSecret, $existing, [
+                'wellKnownEndpoint' => $wellKnownURL,
+                'authorizationEndpoint' => $authorizationURL,
+                'tokenEndpoint' => $tokenURL,
+                'userInfoEndpoint' => $userInfoURL,
+            ]);
 
-        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $encodedSecret, $enabled);
+            $merged = [
+                'clientSecret' => $clientSecret ?? ($existing['clientSecret'] ?? ''),
+                'wellKnownEndpoint' => $wellKnownURL ?? ($existing['wellKnownEndpoint'] ?? ''),
+                'authorizationEndpoint' => $authorizationURL ?? ($existing['authorizationEndpoint'] ?? ''),
+                'tokenEndpoint' => $tokenURL ?? ($existing['tokenEndpoint'] ?? ''),
+                'userInfoEndpoint' => $userInfoURL ?? ($existing['userInfoEndpoint'] ?? ''),
+                'prompt' => $prompt ?? ($existing['prompt'] ?? []),
+                'maxAge' => $maxAge ?? ($existing['maxAge'] ?? null),
+            ];
+
+            // When enabling, require either wellKnownEndpoint alone, or all three
+            // discovery URLs (authorization, token, user info). Skip this check
+            // when disabling or when leaving the enabled flag unchanged.
+            if ($enabled === true) {
+                $hasWellKnown = !empty($merged['wellKnownEndpoint']);
+                $hasAllDiscovery = !empty($merged['authorizationEndpoint'])
+                    && !empty($merged['tokenEndpoint'])
+                    && !empty($merged['userInfoEndpoint']);
+
+                if (!$hasWellKnown && !$hasAllDiscovery) {
+                    throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Enabling OpenID Connect requires either wellKnownURL, or all of authorizationURL, tokenURL, and userInfoURL.');
+                }
+            }
+
+            $encodedSecret = \json_encode($merged);
+
+            return $encodedSecret;
+        };
+
+        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $encodeSecret, $enabled);
 
         // Reuse buildReadResponse to keep PATCH/GET shapes identical and
         // guarantee the clientSecret is write-only on every response path.

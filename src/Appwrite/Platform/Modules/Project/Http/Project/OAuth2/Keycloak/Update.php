@@ -166,22 +166,26 @@ class Update extends Base
         // to match the shape Keycloak's OAuth2 adapter expects (getKeycloakDomain(), getKeycloakRealm()).
         // The `endpoint` and `realmName` params are optional; if omitted, existing stored values are preserved.
         // `clientSecret` is optional; if omitted, the existing stored secret is preserved.
-        $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
-        $existing = [];
-        if (!empty($storedRaw)) {
-            $existing = \json_decode($storedRaw, true) ?: [];
-        }
-        $this->requireSecretOnEndpointChange($clientSecret, $existing, [
-            'keycloakDomain' => $endpoint,
-            'keycloakRealm' => $realmName,
-        ]);
-        $encodedSecret = \json_encode([
-            'clientSecret' => $clientSecret ?? ($existing['clientSecret'] ?? ''),
-            'keycloakDomain' => $endpoint ?? ($existing['keycloakDomain'] ?? ''),
-            'keycloakRealm' => $realmName ?? ($existing['keycloakRealm'] ?? ''),
-        ]);
+        $encodeSecret = function (Document $project) use ($providerId, $clientSecret, $endpoint, $realmName): ?string {
+            $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
+            $existing = [];
+            if (!empty($storedRaw)) {
+                $existing = \json_decode($storedRaw, true) ?: [];
+            }
+            $this->requireSecretOnEndpointChange($clientSecret, $existing, [
+                'keycloakDomain' => $endpoint,
+                'keycloakRealm' => $realmName,
+            ]);
+            $encodedSecret = \json_encode([
+                'clientSecret' => $clientSecret ?? ($existing['clientSecret'] ?? ''),
+                'keycloakDomain' => $endpoint ?? ($existing['keycloakDomain'] ?? ''),
+                'keycloakRealm' => $realmName ?? ($existing['keycloakRealm'] ?? ''),
+            ]);
 
-        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $encodedSecret, $enabled);
+            return $encodedSecret;
+        };
+
+        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $encodeSecret, $enabled);
 
         // Reuse buildReadResponse to keep PATCH/GET shapes identical and
         // guarantee the clientSecret is write-only on every response path.

@@ -201,21 +201,25 @@ class Update extends Base
         // to match the shape Apple's OAuth2 adapter expects in getAppSecret().
         // Merge new values with what's already stored so that submitting only
         // some of the fields leaves the rest untouched.
-        $encodedSecret = null;
-        if (!\is_null($keyId) || !\is_null($teamId) || !\is_null($p8File)) {
-            $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
-            $existing = [];
-            if (!empty($storedRaw)) {
-                $existing = \json_decode($storedRaw, true) ?: [];
+        $encodeSecret = function (Document $project) use ($providerId, $keyId, $teamId, $p8File): ?string {
+            $encodedSecret = null;
+            if (!\is_null($keyId) || !\is_null($teamId) || !\is_null($p8File)) {
+                $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
+                $existing = [];
+                if (!empty($storedRaw)) {
+                    $existing = \json_decode($storedRaw, true) ?: [];
+                }
+                $encodedSecret = \json_encode([
+                    'p8' => $p8File ?? ($existing['p8'] ?? ''),
+                    'keyID' => $keyId ?? ($existing['keyID'] ?? ''),
+                    'teamID' => $teamId ?? ($existing['teamID'] ?? ''),
+                ]);
             }
-            $encodedSecret = \json_encode([
-                'p8' => $p8File ?? ($existing['p8'] ?? ''),
-                'keyID' => $keyId ?? ($existing['keyID'] ?? ''),
-                'teamID' => $teamId ?? ($existing['teamID'] ?? ''),
-            ]);
-        }
 
-        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $serviceId, $encodedSecret, $enabled, $nativeClientIds, $nativeEnabled);
+            return $encodedSecret;
+        };
+
+        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $serviceId, $encodeSecret, $enabled, $nativeClientIds, $nativeEnabled);
 
         // Reuse buildReadResponse to keep PATCH/GET shapes identical and
         // guarantee keyId/teamId/p8File are write-only on every response path.
