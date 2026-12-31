@@ -44,6 +44,8 @@ fn public_imports_resolve() {
     use appwrite::task_schedule_executions as _;
     #[cfg(feature = "task-schedule-functions")]
     use appwrite::task_schedule_functions as _;
+    #[cfg(feature = "task-schedule-messages")]
+    use appwrite::task_schedule_messages as _;
     #[cfg(feature = "task-stats-resources")]
     use appwrite::task_stats_resources as _;
     #[cfg(feature = "teams")]
