@@ -2580,11 +2580,12 @@ class Deletes extends Action
             $bucket = $db->getDocument('buckets', $id, forUpdate: true);
             return $bucket->isEmpty() ? null : ($bucket->getSequence() ?: throw new \RuntimeException('Missing bucket sequence'));
         };
-        $removed = $db->getAuthorization()->skip(function () use ($db, $deviceForFiles, $id, $sequence, $current): bool {
+        $cleanupMonitors = $db->getAuthorization()->skip(function () use ($db, $deviceForFiles, $id, $sequence, $current): bool {
             $collection = 'bucket_' . $sequence;
             $live = $db->withTransaction($current);
             if ($live === $sequence || !$db->collectionExists($collection)) {
-                return false;
+                // A retry after the collection drop may still owe this generation's monitors.
+                return $live !== $sequence;
             }
             if ($live === null) {
                 $deleted = $deviceForFiles->deletePath($id, function () use ($db, $current, &$live): bool {
@@ -2621,7 +2622,7 @@ class Deletes extends Action
             $db->deleteCollection($collection);
             return true;
         });
-        if ($removed) {
+        if ($cleanupMonitors) {
             (new Monitors($dbForPlatform))->deleteWatching($project, 'bucket', $document);
         }
     }
