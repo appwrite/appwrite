@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "automating-runtime-lifecycle",
+    "href": "/blog/post/automating-runtime-lifecycle",
+    "title": "How we automated the runtime lifecycle on Appwrite",
+    "description": "How Appwrite retires end-of-life Functions and Sites runtimes on a published schedule, with one stage file, a dry run, and automatic upgrades that stick.",
+    "date": "2026-12-31",
+    "lastUpdated": "2026-12-31",
+    "timeToRead": 9,
+    "author": "levi-van-noort",
+    "category": "products",
+    "featured": false,
+    "cover": "/images/blog/automating-runtime-lifecycle/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "introducing-utopia-for-rust",
     "href": "/blog/post/introducing-utopia-for-rust",
     "title": "Introducing Utopia for Rust, the crates behind Appwrite",
