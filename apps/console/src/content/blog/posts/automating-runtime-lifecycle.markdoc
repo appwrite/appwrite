@@ -10,9 +10,9 @@ category: products
 featured: false
 faqs:
   - question: "When do deprecated runtimes stop building on Appwrite Cloud?"
-    answer: "When the version is frozen, two months after its end of life. For the first group, which includes Node.js 18 and 20, Python 3.8 to 3.10, and .NET 6 to 8, builds stop on February 28, 2027. Active deployments keep serving traffic after the freeze. The [runtime lifecycle page](/docs/products/functions/runtimes/lifecycle) lists the dates for every version."
+    answer: "When the version is frozen, two months after its end of life. Versions that were already past their end of life when we announced the schedule in December 2026 count from the announcement instead. For that first group, which includes Node.js 18 and 20, Python 3.8 to 3.10, and .NET 6 to 8, builds stop on February 28, 2027. Active deployments keep serving traffic after the freeze. The [runtime lifecycle page](/docs/products/functions/runtimes/lifecycle) lists the dates for every version."
   - question: "What happens to my Appwrite function if I don't upgrade its runtime?"
-    answer: "Four months after the version's end of life, Appwrite switches the function to the replacement version and rebuilds it from its active deployment. For the first group, that happens on April 30, 2027. If the rebuild fails, Appwrite doesn't switch back, so check the build logs, fix the cause, and redeploy."
+    answer: "Four months after the version's end of life, Appwrite switches the function to the replacement version and rebuilds it from its active deployment. For versions that were already past their end of life when we announced the schedule in December 2026, that happens on April 30, 2027. If the rebuild fails, Appwrite doesn't switch back, so check the build logs, fix the cause, and redeploy."
   - question: "Will my static site go down when its runtime is frozen?"
     answer: "No. A site that serves static output keeps serving through every stage, because serving files doesn't use the runtime. Only its next build needs a supported version, which you set in the site's **Settings**. See the [Sites runtime lifecycle](/docs/products/sites/runtime-lifecycle)."
   - question: "Why does my runtime change back after a CLI push or Terraform apply?"
@@ -47,6 +47,8 @@ Every runtime version goes through the same stages, counted from its upstream en
 - **Migrated** four months after EOL. Anything still on the version moves to a supported version of the same language and is rebuilt from its active deployment.
 - **Removed** after the migration settles. The version is no longer listed. No version has a removal date yet.
 
+Versions that were already past their end of life when we announced the schedule count from the announcement on December 22, 2026, instead. Node.js 18 reached its end of life in April 2025, so its stages start from December 22, 2026, not from April 2025.
+
 Sites use the same runtimes and the same stages as functions, with one difference. A site that serves static output keeps serving through every stage, because serving files doesn't touch the runtime. Only its next build needs a supported version. Server-side rendered sites run on their build runtime, so they move through the stages exactly like a function.
 
 # One stage file holds every date
@@ -68,7 +70,7 @@ Nobody types these dates. The docs keep a data file with each version's upstream
 
 A few rules in the generator do more work than they look like:
 
-- **Stages land on the last day of the month.** The docs give dates as months, so "frozen in February 2027" becomes February 28. A freeze can't arrive before the two months the docs promise.
+- **Freeze and migration dates land on the last day of the month.** The docs give those dates as months, so "frozen in February 2027" becomes February 28. A freeze can't arrive before the two months the docs promise. Deprecation starts on the exact end-of-life date.
 - **The replacement is computed.** It's the newest version of the same runtime that's enabled on Cloud and supported for longer, preferring an LTS release. A version never migrates to an older one, or to one that loses support first. Java 27 is newer than Java 25 but reaches its end of life sooner, so Java 25 will never migrate to it.
 - **The server validates the file at startup.** A malformed date, stages out of order, or a version that replaces itself stops the server from booting. A typo fails loudly instead of scheduling nothing.
 

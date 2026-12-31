@@ -12,7 +12,7 @@ Appwrite Cloud now supports each [Functions](/docs/products/functions) and [Site
 - **Frozen** two months later. New builds fail, and active deployments keep serving traffic.
 - **Migrated** four months after end of life. Anything still on the version moves to a supported version and is rebuilt from its active deployment.
 
-The first versions to retire are Node.js 14, 16, 18, 19, 20, 21, 23 and 25, Python 3.8 to 3.10, PHP 8.0 to 8.2, Ruby 3.0 to 3.2, .NET 6 to 8, and Java 18 and 22. Builds on them stop on February 28, 2027, and anything still on them migrates on April 30, 2027.
+The first versions to retire are Node.js 14, 16, 18, 19, 20, 21, 23 and 25, Python 3.8 to 3.10, PHP 8.0 to 8.2, Ruby 3.0 to 3.2, .NET 6 to 8, and Java 18 and 22. They all reached their end of life by December 2026, when we announced the schedule, so their stages count from that month. Builds on them stop on February 28, 2027, and anything still on them migrates on April 30, 2027.
 
 Every affected function and site shows a banner in the Console, and we'll email you before builds stop and again before the migration.
 
