@@ -2,19 +2,19 @@
 
 declare(strict_types=1);
 
-namespace Utopia\Cache\Codec;
+namespace Utopia\Cache\Tests;
 
 use JsonException;
 use stdClass;
 use Utopia\Cache\Codec;
 
 /**
- * JSON payloads, the format every adapter has always written.
+ * JSON payloads, which a test can write by hand.
  *
  * Objects decode to associative arrays, except empty ones, which stay
  * `stdClass` so `{}` survives a round trip instead of becoming `[]`.
  */
-final class Json implements Codec
+final class JsonCodec implements Codec
 {
     /**
      * @throws JsonException
