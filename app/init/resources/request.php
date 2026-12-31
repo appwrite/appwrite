@@ -259,12 +259,12 @@ return function (Container $context): void {
                 throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Project database is not configured');
             }
 
-            return $databaseFactory->project(
+            return Keys::share($databaseFactory->project(
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_API,
                 APP_DATABASE_QUERY_MAX_VALUES,
                 ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
-            );
+            ), $dbForPlatform);
         };
     }, ['databaseFactory', 'dbForPlatform', 'request']);
 
@@ -838,7 +838,7 @@ return function (Container $context): void {
         $queueForWebhooksClone = clone $queueForWebhooks;
         $queueForRealtime = new Realtime();
 
-        $database
+        Keys::share($database, $dbForPlatform)
             ->addHook(new Usage($usage))
             ->addHook(new UserEvents(
                 $project,
@@ -1092,9 +1092,9 @@ return function (Container $context): void {
 
     $context->set('operations', fn (): Operations => new Operations(), []);
 
-    $context->set('getDatabasesDB', function (DatabaseFactory $databaseFactory, Document $project, Request $request, Database $dbForProject, Operations $operations, User $user, Authorization $authorization, Http $utopia) {
+    $context->set('getDatabasesDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform, Document $project, Request $request, Database $dbForProject, Operations $operations, User $user, Authorization $authorization, Http $utopia) {
 
-        return function (Document $database, ?Document $collection = null) use ($databaseFactory, $project, $request, $dbForProject, $operations, $user, $authorization, $utopia): Database {
+        return function (Document $database, ?Document $collection = null) use ($databaseFactory, $dbForPlatform, $project, $request, $dbForProject, $operations, $user, $authorization, $utopia): Database {
             $originalDatabase = $database;
             $context = str_contains($request->getURI(), '/tablesdb/') ? 'table' : 'collection';
             $publicIds = $collection === null || $collection->isEmpty()
@@ -1114,7 +1114,7 @@ return function (Container $context): void {
                 $database->setTimeout($timeout);
             }
 
-            $database
+            Keys::share($database, $dbForPlatform)
                 ->addHook(new Metadata(
                     database: $originalDatabase,
                     context: $context,
@@ -1140,7 +1140,7 @@ return function (Container $context): void {
             return $database;
         };
 
-    }, ['databaseFactory', 'project', 'request', 'dbForProject', 'operations', 'user', 'authorization', 'utopia']);
+    }, ['databaseFactory', 'dbForPlatform', 'project', 'request', 'dbForProject', 'operations', 'user', 'authorization', 'utopia']);
 
     $context->set(
         'transactionState',

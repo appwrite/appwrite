@@ -200,7 +200,7 @@ pub async fn encrypt(
         .filter(|version| super::is_project_row(collection, document, Some(&project)) && *version > 0);
     let version = match recorded(database, &project).or(own) {
         Some(version) => version,
-        None => current(&platform, &project).await?,
+        None => current(&platform, database, &project).await?,
     };
     let key = key(&platform, database, &project, version).await?;
     let iv = <[u8; 12]>::try_from(utopia_auth::random_bytes(12).as_slice()).map_err(|_| "IV is not 12 bytes.")?;
@@ -211,9 +211,13 @@ pub async fn encrypt(
 /// `encryptionKeyVersion`. Only reads: a project's keys are created with the project, or by
 /// the V25 migration for one made before project keys. The console, which has no
 /// `projects` row, writes with version 1 once its key exists.
-async fn current(platform: &Database, project: &str) -> Result<u64, String> {
+async fn current(platform: &Database, caller: &Database, project: &str) -> Result<u64, String> {
     if project == super::CONSOLE_PROJECT {
         let id = format!("{}-1", super::CONSOLE_PROJECT);
+        // A key `caller` has unwrapped exists, so only the first value looks its row up.
+        if unwrapped(&caller.downgrade(), &id).is_some() {
+            return Ok(1);
+        }
         let row = platform
             .authorization()
             .skip(platform.get_document("projectKeys", &id, vec![], false))
@@ -248,6 +252,10 @@ async fn current(platform: &Database, project: &str) -> Result<u64, String> {
 /// `Project\Keys::create()`, unless the version exists already: a version is never replaced.
 /// Never run by a write: PHP makes keys on project creation and in the V25 migration, tests make theirs here.
 pub async fn create(platform: &Database, project: &str, project_id: &str, version: u64) -> Result<(), String> {
+    // `key()` keeps what it reads in a transaction, so a key that could still be rolled back is not made here.
+    if platform.adapter().in_transaction() {
+        return Err("A project key is not made in a transaction.".to_owned());
+    }
     // 0 means the project has no key; the stored `version` is an `i64`.
     let stored = i64::try_from(version)
         .ok()
@@ -396,7 +404,7 @@ pub async fn new_file_key(platform: &Database, project: &Project) -> Result<Valu
     let unreadable = |e: String| format!("Unable to load the project key: {e}");
     let project_internal_id = project.sequence.as_str();
     let version = match version(&project.document) {
-        0 => current(platform, project_internal_id).await.map_err(unreadable)?,
+        0 => current(platform, platform, project_internal_id).await.map_err(unreadable)?,
         version => version,
     };
     let project_key = key(platform, platform, project_internal_id, version).await.map_err(unreadable)?;
@@ -467,12 +475,10 @@ async fn key(
     let key = <[u8; 32]>::try_from(key.as_slice())
         .map(Zeroizing::new)
         .map_err(|_| format!("Project key {id} is not 32 bytes."))?;
-    // A key read in a transaction may be rolled back with it.
-    if !platform.adapter().in_transaction() {
-        let kept = Unwrapped { key: key.clone(), expires: Instant::now() + TTL };
-        let mut handles = UNWRAPPED.lock().unwrap_or_else(|e| e.into_inner());
-        handles.entry(caller).or_default().insert(id, kept);
-    }
+    // In a transaction too: `create` makes none there, so what one reads was committed before.
+    let kept = Unwrapped { key: key.clone(), expires: Instant::now() + TTL };
+    let mut handles = UNWRAPPED.lock().unwrap_or_else(|e| e.into_inner());
+    handles.entry(caller).or_default().insert(id, kept);
     Ok(key)
 }
 

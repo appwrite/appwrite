@@ -90,11 +90,11 @@ return function (Container $container): void {
 
     $container->set('dbForProject', fn (DatabaseFactory $databaseFactory, Document $project, Database $dbForPlatform, Message $message) => $project->isEmpty() || $project->getId() === 'console'
         ? $dbForPlatform
-        : $databaseFactory->project(
+        : Keys::share($databaseFactory->project(
             $project,
             APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER,
             metadata: ['scope' => 'worker.' . $message->getQueue()],
-        ), ['databaseFactory', 'project', 'dbForPlatform', 'message']);
+        ), $dbForPlatform), ['databaseFactory', 'project', 'dbForPlatform', 'message']);
 
     $container->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform, Message $message) {
         return function (Document $project) use ($databaseFactory, $dbForPlatform, $message): Database {
@@ -107,16 +107,16 @@ return function (Container $container): void {
                 throw new \Exception('Project not found');
             }
 
-            return $databaseFactory->project(
+            return Keys::share($databaseFactory->project(
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER,
                 metadata: ['scope' => 'worker.' . $message->getQueue()],
-            );
+            ), $dbForPlatform);
         };
     }, ['databaseFactory', 'dbForPlatform', 'message']);
 
-    $container->set('getDatabasesDB', function (DatabaseFactory $databaseFactory, Document $messageProject, Message $message) {
-        return function (Document $database, ?Document $project = null) use ($databaseFactory, $messageProject, $message): Database {
+    $container->set('getDatabasesDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform, Document $messageProject, Message $message) {
+        return function (Document $database, ?Document $project = null) use ($databaseFactory, $dbForPlatform, $messageProject, $message): Database {
             $project ??= $messageProject;
 
             // Backwards-compatibility: older or seeded legacy databases may not have a DSN stored
@@ -125,14 +125,14 @@ return function (Container $container): void {
                 ? new Document(\array_merge($database->getArrayCopy(), ['database' => $project->getAttribute('database', '')]))
                 : $database;
 
-            return $databaseFactory->tenant(
+            return Keys::share($databaseFactory->tenant(
                 $databaseConfig,
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER,
                 metadata: ['scope' => 'worker.' . $message->getQueue()],
-            );
+            ), $dbForPlatform);
         };
-    }, ['databaseFactory', 'project', 'message']);
+    }, ['databaseFactory', 'dbForPlatform', 'project', 'message']);
 
     $container->set('abuseRetention', function () {
         return \time() - (int) System::getEnv('_APP_MAINTENANCE_RETENTION_ABUSE', 86400); // 1 day
