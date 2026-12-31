@@ -1910,6 +1910,7 @@ jobs:
             "POST /v1/messaging/providers/textmagic" "PATCH /v1/messaging/providers/textmagic/unknown" \
             "POST /v1/messaging/providers/twilio" "PATCH /v1/messaging/providers/twilio/unknown" \
             "POST /v1/messaging/providers/vonage" "PATCH /v1/messaging/providers/vonage/unknown" \
+            "POST /v1/messaging/providers/vonage-messages" "PATCH /v1/messaging/providers/vonage-messages/unknown" \
             "POST /v1/vcs/installations" "DELETE /v1/vcs/installations/unknown" \
             "POST /v1/tokens/buckets/unknown/files/unknown" "PATCH /v1/tokens/unknown" "DELETE /v1/tokens/unknown" \
             "POST /v1/vcs/github/installations/unknown/detections" \

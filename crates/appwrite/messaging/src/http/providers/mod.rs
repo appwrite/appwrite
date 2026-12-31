@@ -59,6 +59,10 @@ pub mod vonage {
     pub mod create;
     pub mod update;
 }
+pub mod vonage_messages {
+    pub mod create;
+    pub mod update;
+}
 pub mod apns {
     pub mod create;
     pub mod update;

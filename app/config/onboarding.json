@@ -49,6 +49,7 @@
     "messaging.createTelnyxProvider": true,
     "messaging.createTwilioProvider": true,
     "messaging.createVonageProvider": true,
+    "messaging.createVonageMessagesProvider": true,
     "messaging.createBirdSMSProvider": true,
     "messaging.createFcmProvider": true,
     "messaging.createFCMProvider": true,

@@ -38,6 +38,7 @@ pub enum Provider {
     Twilio { account_sid: String, auth_token: String, from: Option<String>, service_sid: Option<String> },
     Telnyx { key: String, from: Option<String> },
     Vonage { key: String, secret: String, from: Option<String> },
+    VonageMessages { key: String, secret: String, from: Option<String> },
     TextMagic { username: String, key: String, from: Option<String> },
     Telesign { customer_id: String, key: String },
     Inforu { sender_id: String, token: String },
@@ -58,6 +59,8 @@ mod telnyx;
 pub use telnyx::{Telnyx, TelnyxConfig};
 mod vonage;
 pub use vonage::{Vonage, VonageConfig};
+mod vonage_messages;
+pub use vonage_messages::{VonageMessages, VonageMessagesConfig};
 mod textmagic;
 pub use textmagic::{TextMagic, TextMagicConfig};
 mod telesign;
@@ -165,6 +168,9 @@ impl Sender {
             Provider::Vonage { key, secret, from } => {
                 Ok(Self(Box::new(Vonage::new(VonageConfig { key, secret, from })?)))
             }
+            Provider::VonageMessages { key, secret, from } => Ok(Self(Box::new(VonageMessages::new(
+                VonageMessagesConfig { key, secret, from },
+            )?))),
             Provider::TextMagic { username, key, from } => {
                 Ok(Self(Box::new(TextMagic::new(TextMagicConfig { username, key, from })?)))
             }

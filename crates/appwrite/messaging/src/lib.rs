@@ -140,6 +140,18 @@ mod tests {
             ("PATCH", "/v1/messaging/providers/twilio/:providerId", "updateTwilioProvider", "updateTwilioProvider"),
             ("POST", "/v1/messaging/providers/vonage", "createVonageProvider", "createVonageProvider"),
             ("PATCH", "/v1/messaging/providers/vonage/:providerId", "updateVonageProvider", "updateVonageProvider"),
+            (
+                "POST",
+                "/v1/messaging/providers/vonage-messages",
+                "createVonageMessagesProvider",
+                "createVonageMessagesProvider",
+            ),
+            (
+                "PATCH",
+                "/v1/messaging/providers/vonage-messages/:providerId",
+                "updateVonageMessagesProvider",
+                "updateVonageMessagesProvider",
+            ),
             ("POST", "/v1/messaging/providers/bird-sms", "createBirdSMSProvider", "createBirdSMSProvider"),
             ("PATCH", "/v1/messaging/providers/bird-sms/:providerId", "updateBirdSMSProvider", "updateBirdSMSProvider"),
             ("POST", "/v1/messaging/providers/fcm", "createFcmProvider", "createFcmProvider"),

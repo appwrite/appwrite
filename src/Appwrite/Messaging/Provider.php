@@ -30,6 +30,7 @@ use Utopia\Messaging\Adapter\SMS\Telnyx;
 use Utopia\Messaging\Adapter\SMS\TextMagic;
 use Utopia\Messaging\Adapter\SMS\Twilio;
 use Utopia\Messaging\Adapter\SMS\Vonage;
+use Utopia\Messaging\Adapter\SMS\VonageMessages;
 use Utopia\System\System;
 use Utopia\Telemetry\Adapter as Telemetry;
 
@@ -86,6 +87,11 @@ class Provider
             'vonage' => new Vonage(
                 $credentials['apiKey'] ?? '',
                 $credentials['apiSecret'] ??  ''
+            ),
+            'vonage-messages' => new VonageMessages(
+                $credentials['apiKey'] ?? '',
+                $credentials['apiSecret'] ??  '',
+                $options['from'] ?? null
             ),
             'fast2sms' => new Fast2SMS(
                 $credentials['apiKey'] ?? '',
@@ -300,6 +306,10 @@ class Provider
                     'templateId' => $dsn->getParam('templateId', $from),
                 ],
                 'vonage' => [
+                    'apiKey' => $user,
+                    'apiSecret' => $password
+                ],
+                'vonage-messages' => [
                     'apiKey' => $user,
                     'apiSecret' => $password
                 ],
