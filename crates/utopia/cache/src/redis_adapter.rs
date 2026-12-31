@@ -9,7 +9,7 @@ use redis::aio::{ConnectionLike, ConnectionManager};
 use crate::adapter::{Adapter, Fields, Retry, Snapshot, blank, coerce, empty_string, field, now};
 use crate::resp::Reply;
 use crate::versioned::{self, Transport, VERSION_FIELD, is_reserved};
-use crate::{Codec, Envelope, Error, Json, Result};
+use crate::{Codec, Envelope, Error, MessagePack, Result};
 
 /// Entries as fields of Redis hashes: `key` names the hash and `hash` the
 /// field (the key itself by default), each value an [`Envelope`]. Supports
@@ -46,17 +46,17 @@ use crate::{Codec, Envelope, Error, Json, Result};
 /// $client->del('docs:user:1');
 /// ```
 #[derive(Clone)]
-pub struct Redis<C = ConnectionManager, K = Json> {
+pub struct Redis<C = ConnectionManager, K = MessagePack> {
     connection: C,
     envelope: Envelope<K>,
     retry: Retry,
     grace_ms: i64,
 }
 
-impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C, Json> {
+impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C, MessagePack> {
     /// Entries over `connection`, stored as JSON.
     pub fn new(connection: C) -> Self {
-        Self::with_codec(connection, Json)
+        Self::with_codec(connection, MessagePack)
     }
 }
 

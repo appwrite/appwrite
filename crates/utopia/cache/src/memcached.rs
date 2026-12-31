@@ -5,13 +5,12 @@
 
 use std::time::Duration;
 
-use bytes::Bytes;
 use php_std::types::{Array, ArrayKey, Value};
 use utopia_async::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufStream};
 use utopia_async::net::TcpStream;
 
 use crate::adapter::{Adapter, Retry, blank, coerce, empty_string, now};
-use crate::{Codec, Envelope, Error, Json, Result, fastlz};
+use crate::{Codec, Envelope, Error, MessagePack, Result, fastlz};
 
 /// Value flags of the Memcached extension.
 const IS_STRING: u32 = 0;
@@ -19,7 +18,6 @@ const IS_LONG: u32 = 1;
 const IS_DOUBLE: u32 = 2;
 const IS_BOOL: u32 = 3;
 const IS_SERIALIZED: u32 = 4;
-const IS_IGBINARY: u32 = 5;
 const IS_JSON: u32 = 6;
 const TYPE_MASK: u32 = 0xf;
 const COMPRESSED: u32 = 1 << 4;
@@ -74,7 +72,6 @@ fn unpack(flags: u32, bytes: Vec<u8>) -> Option<Value> {
         IS_DOUBLE => Value::Float(php_std::format::str_to_float(&payload)),
         IS_BOOL => Value::Bool(payload.as_slice() == b"1"),
         IS_SERIALIZED => php_std::serialize::unserialize(&payload, &Default::default()).ok()?.value,
-        IS_IGBINARY => php_std::igbinary::unserialize(&Bytes::from(payload)).ok()?,
         IS_JSON => php_std::json::decode(&payload, Some(false), 512, php_std::json::Flags::NONE).ok()?,
         _ => return None,
     })
@@ -448,16 +445,16 @@ async fn stat(client: &MemcachedClient, name: &str) -> i64 {
 /// # })?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub struct Hazelcast<K = Json> {
+pub struct Hazelcast<K = MessagePack> {
     client: MemcachedClient,
     envelope: Envelope<K>,
     retry: Retry,
 }
 
-impl Hazelcast<Json> {
+impl Hazelcast<MessagePack> {
     /// Entries through `client`, stored as JSON.
     pub fn new(client: MemcachedClient) -> Self {
-        Self::with_codec(client, Json)
+        Self::with_codec(client, MessagePack)
     }
 }
 

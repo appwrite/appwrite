@@ -8,7 +8,7 @@ use redis::cluster_async::ClusterConnection;
 use crate::adapter::{Adapter, Fields, Retry, blank, coerce, empty_string, field, now};
 use crate::redis_adapter::{reply, server_error, text};
 use crate::resp::Reply;
-use crate::{Codec, Envelope, Error, Json, Result};
+use crate::{Codec, Envelope, Error, MessagePack, Result};
 
 /// Entries as fields of hashes in a Redis Cluster, stored like [`crate::Redis`]
 /// stores them (an [`Envelope`] per field) but without leases or reserved
@@ -29,7 +29,7 @@ use crate::{Codec, Envelope, Error, Json, Result};
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone)]
-pub struct RedisCluster<C = ClusterConnection, K = Json> {
+pub struct RedisCluster<C = ClusterConnection, K = MessagePack> {
     connection: C,
     seeds: Vec<String>,
     name: Option<String>,
@@ -37,10 +37,10 @@ pub struct RedisCluster<C = ClusterConnection, K = Json> {
     retry: Retry,
 }
 
-impl<C: ConnectionLike + Clone + Send + Sync + 'static> RedisCluster<C, Json> {
+impl<C: ConnectionLike + Clone + Send + Sync + 'static> RedisCluster<C, MessagePack> {
     /// Entries over a cluster `connection` made from `seeds`, stored as JSON.
     pub fn new(connection: C, seeds: Vec<String>, name: Option<String>) -> Self {
-        Self::with_codec(connection, seeds, name, Json)
+        Self::with_codec(connection, seeds, name, MessagePack)
     }
 }
 

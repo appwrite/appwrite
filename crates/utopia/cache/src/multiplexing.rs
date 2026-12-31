@@ -16,7 +16,7 @@ use crate::adapter::{Adapter, Fields, Snapshot, blank, coerce, empty_string, fie
 use crate::redis_adapter::text;
 use crate::resp::{self, Reply};
 use crate::versioned::{self, Transport, VERSION_FIELD, is_reserved};
-use crate::{Codec, Envelope, Error, Json, Result};
+use crate::{Codec, Envelope, Error, MessagePack, Result};
 use utopia_telemetry::{Counter, NoTelemetry, Telemetry, UpDownCounter, Value as Attribute};
 
 /// Settings of a [`Multiplexing`] connection; defaults in parentheses.
@@ -191,7 +191,7 @@ impl Shared {
 ///     $cache->disconnect();
 /// });
 /// ```
-pub struct Multiplexing<K = Json> {
+pub struct Multiplexing<K = MessagePack> {
     options: MultiplexingOptions,
     envelope: Envelope<K>,
     grace_ms: i64,
@@ -200,10 +200,10 @@ pub struct Multiplexing<K = Json> {
     connecting: utopia_async::sync::Mutex<()>,
 }
 
-impl Multiplexing<Json> {
+impl Multiplexing<MessagePack> {
     /// Connects with `options`, storing entries as JSON.
     pub async fn connect(options: MultiplexingOptions) -> Result<Self> {
-        Self::connect_with_codec(options, Json).await
+        Self::connect_with_codec(options, MessagePack).await
     }
 }
 

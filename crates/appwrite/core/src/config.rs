@@ -385,11 +385,6 @@ pub struct Config {
     /// `_APP_CACHE_NAMESPACE`: prefixed to every cache key, as
     /// `$cache->withNamespace()` does (empty; Cloud's is `v2:`).
     pub cache_namespace: String,
-    /// `_APP_CACHE_CODEC`: the format shared cache entries are written in
-    /// (`igbinary` when empty, `json` or `msgpack`); every format is read.
-    /// Cloud sets it with Cloud PHP's `Cloud\Cache::codec()`, which reads the
-    /// same variable. CE PHP always writes igbinary, so leave it unset on CE.
-    pub cache_codec: String,
     /// Milliseconds after a dedicated database purge during which Redis refuses leased refills.
     /// CE PHP leaves this at zero. All peers sharing a cache should agree.
     pub dedicated_cache_lease_grace_ms: i64,
@@ -824,7 +819,6 @@ impl Config {
             ),
             platform_namespace: env_or("_APP_DATABASE_PLATFORM_NAMESPACE", "_console").into_owned(),
             cache_namespace: env_or("_APP_CACHE_NAMESPACE", "").into_owned(),
-            cache_codec: env_or("_APP_CACHE_CODEC", "").into_owned(),
             dedicated_cache_lease_grace_ms: 0,
             connection_hostnames: false,
             filters_path: crate::database::filters::FILTERS_PHP.to_owned(),

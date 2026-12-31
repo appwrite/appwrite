@@ -8,8 +8,8 @@
 //! backend fails. Every load takes a TTL: an entry older than it is a miss.
 //!
 //! Values are [`php_std::types::Value`]s: the Redis-protocol and Hazelcast
-//! adapters store them in an [`Envelope`] encoded with a [`Codec`] ([`Json`]
-//! by default, or [`Igbinary`]). Opaque versions ([`versioned`]) keep a stale reader
+//! adapters store them in an [`Envelope`] encoded with a [`Codec`]
+//! ([`MessagePack`] by default). Opaque versions ([`versioned`]) keep a stale reader
 //! from re-caching data a concurrent writer just changed or purged:
 //! [`Cache::lease`] before reading the source of truth,
 //! [`Cache::save_with_lease`] after; [`Cache::load_versioned`] and
@@ -47,7 +47,7 @@
 //! | `Adapter\Sharding` | [`Sharding`] |
 //! | `Adapter\Pool` (over `Utopia\Pools\Pool`) | [`Pool`] over a [`utopia_pools::Pool`] |
 //! | `Adapter\CircuitBreaker` (over `Utopia\CircuitBreaker\CircuitBreaker`) | [`CircuitBreaker`] over a [`utopia_circuit_breaker::CircuitBreaker`] |
-//! | `Codec`, `Codec\Json`, `Codec\Igbinary`, `Codec\MessagePack`, `Codec\Compat` | [`Codec`], [`Json`], [`Igbinary`], [`MessagePack`], [`Compat`] |
+//! | `Codec`, `Codec\MessagePack` | [`Codec`], [`MessagePack`] |
 //! | `Envelope` | [`Envelope`] |
 //! | (Rust only) | [`Native`], [`Cache::load_native`], [`Cache::save_native`], [`Cache::save_native_with_lease`], [`Adapter::load_bytes`], [`Adapter::save_bytes`], [`Adapter::compare_and_swap_bytes`] |
 //! | `Utopia\Telemetry\Adapter` | [`telemetry::Telemetry`] (the `utopia-telemetry` crate) |
@@ -58,7 +58,7 @@
 //! A cache shared with a PHP runtime keeps PHP's codec; a cache only Rust
 //! reads uses the native codec. Entries PHP may read go through
 //! [`Cache::load`] and [`Cache::save`] with the codec the PHP side
-//! configures (Appwrite: [`Igbinary`]). Entries only Rust reads (its own
+//! configures (Appwrite: [`MessagePack`]). Entries only Rust reads (its own
 //! fields, such as the project store's) go through [`Cache::load_native`]
 //! and [`Cache::save_native`], in fields PHP never reads (a purge of the key
 //! still drops them).
@@ -109,7 +109,7 @@ pub use utopia_telemetry as telemetry;
 pub use adapter::{Adapter, BoxFuture, DynAdapter, Fields, Retry, Snapshot};
 pub use breaker::CircuitBreaker;
 pub use cache::{Cache, Purges};
-pub use codec::{AnyCodec, Codec, Compat, Igbinary, Json, MessagePack};
+pub use codec::{Codec, MessagePack};
 pub use connect::connect;
 #[cfg(feature = "redis")]
 pub use connect::connect_with_breaker;
