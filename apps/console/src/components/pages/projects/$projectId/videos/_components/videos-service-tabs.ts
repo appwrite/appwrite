@@ -1,7 +1,10 @@
 import type { Tab } from '../../shared/ServiceHeader'
 
-export function getVideosServiceTabs(projectId: string): Tab[] {
-  return [
+export function getVideosServiceTabs(
+  projectId: string,
+  options: { showProviders?: boolean } = {},
+): Tab[] {
+  const tabs: Tab[] = [
     {
       id: 'videos',
       label: 'Videos',
@@ -15,4 +18,13 @@ export function getVideosServiceTabs(projectId: string): Tab[] {
       params: { projectId },
     },
   ]
+  if (options.showProviders) {
+    tabs.push({
+      id: 'providers',
+      label: 'DRM providers',
+      to: '/projects/$projectId/videos/providers',
+      params: { projectId },
+    })
+  }
+  return tabs
 }

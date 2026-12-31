@@ -26,8 +26,16 @@ import {
 } from '@/components/ui/select'
 import { useProjectVideo, useVideoRenditions } from '@/lib/react-query/hooks'
 import {
+  getVideoEncryption,
+  getVideoOutputDrmSystems,
+  isVideoProtected,
+} from '@/lib/videos/drm'
+import { useProtectedOutputs } from '../../_components/useProtectedOutputs'
+import {
   buildPlayerSetupPrompt,
   getPlayerCodeFiles,
+  getPlayerFormats,
+  type PlayerDrmServers,
   getPlayerInstallNote,
   getPlayerInstallSteps,
   PLAYER_PACKAGE_MANAGERS,
@@ -39,10 +47,18 @@ import {
   type PlayerPlatformId,
 } from '@/lib/videos/player-snippets'
 import {
+  getVideoLicenseUrl,
   getVideoMasterManifestUrl,
   VIDEO_MASTER_MANIFESTS,
   type VideoMasterManifestKind,
 } from '@/lib/videos/urls'
+
+/** The EME key system each DRM system is configured as in a player. */
+const KEY_SYSTEMS = {
+  widevine: 'com.widevine.alpha',
+  playready: 'com.microsoft.playready',
+  clearkey: 'org.w3.clearkey',
+} as const
 import { useT } from '@/lib/i18n/translate'
 
 const SELECT_LABEL_CLASS =
@@ -57,15 +73,23 @@ export function View() {
   const { data: video } = useProjectVideo(projectId, videoId)
   const { data: renditionsData } = useVideoRenditions(projectId, videoId)
 
+  const isProtected = isVideoProtected(video)
+  const { providers } = useProtectedOutputs(projectId, isProtected)
+  // A protected video serves only its encrypted renditions.
   const readyByOutput = useMemo(() => {
     const counts: Record<string, number> = { hls: 0, dash: 0, cmaf: 0 }
     for (const rendition of renditionsData?.renditions ?? []) {
-      if (rendition.status === 'ready' && rendition.output in counts) {
-        counts[rendition.output] += 1
+      if (rendition.status !== 'ready' || !(rendition.output in counts))
+        continue
+      if (isProtected) {
+        // HLS has no encryption: a protected video never serves it.
+        const encryption = getVideoEncryption(rendition.output)
+        if (!encryption || rendition.encryption !== encryption) continue
       }
+      counts[rendition.output] += 1
     }
     return counts
-  }, [renditionsData])
+  }, [renditionsData, isProtected])
   const anyReady = Object.values(readyByOutput).some((count) => count > 0)
   const isFormatReady = useCallback(
     (kind: VideoMasterManifestKind) => {
@@ -78,8 +102,17 @@ export function View() {
   const [platformId, setPlatformId] = useState<PlayerPlatformId>('web')
   const platform =
     PLAYER_PLATFORMS.find((p) => p.id === platformId) ?? PLAYER_PLATFORMS[0]
+  // A protected video plays only in players whose code sets up DRM.
+  const playable = useCallback(
+    (id: PlayerId) => !isProtected || Boolean(PLAYERS[id].drm),
+    [isProtected],
+  )
   const [playerId, setPlayerId] = useState<PlayerId>(platform.players[0])
   const player = PLAYERS[playerId]
+  const playerFormats = useMemo(
+    () => getPlayerFormats(player, isProtected),
+    [player, isProtected],
+  )
   const [frameworkId, setFrameworkId] = useState<PlayerFrameworkId>(
     player.frameworks[0]?.id ?? 'vanilla',
   )
@@ -90,8 +123,10 @@ export function View() {
   const [copiedPrompt, setCopiedPrompt] = useState(false)
 
   useEffect(() => {
-    if (!platform.players.includes(playerId)) setPlayerId(platform.players[0])
-  }, [platform, playerId])
+    if (!platform.players.includes(playerId) || !playable(playerId)) {
+      setPlayerId(platform.players.find(playable) ?? platform.players[0])
+    }
+  }, [platform, playerId, playable])
 
   useEffect(() => {
     if (!player.frameworks.some((fw) => fw.id === frameworkId)) {
@@ -101,19 +136,43 @@ export function View() {
 
   // Prefer a format this player supports that already has ready renditions.
   useEffect(() => {
+    if (playerFormats.length === 0) return
     setFormat(
       (current) =>
-        (player.formats.includes(current) && isFormatReady(current)
+        (playerFormats.includes(current) && isFormatReady(current)
           ? current
-          : player.formats.find(isFormatReady)) ??
-        (player.formats.includes(current) ? current : player.formats[0]),
+          : playerFormats.find(isFormatReady)) ??
+        (playerFormats.includes(current) ? current : playerFormats[0]),
     )
-  }, [player, isFormatReady])
+  }, [playerFormats, isFormatReady])
 
   const url = getVideoMasterManifestUrl(projectId, videoId, format)
+  // The license URLs of the systems the project licenses, for the snippet.
+  const drmServers = useMemo((): PlayerDrmServers | undefined => {
+    if (!isProtected) return undefined
+    const output = format === 'dash' ? 'dash' : 'cmaf'
+    const servers: PlayerDrmServers = {}
+    for (const system of getVideoOutputDrmSystems(output)) {
+      if (system === 'fairplay') continue
+      const licensed =
+        !providers ||
+        providers.some(
+          (provider) => provider.enabled && provider.provider === system,
+        )
+      if (licensed) {
+        servers[KEY_SYSTEMS[system]] = getVideoLicenseUrl(
+          projectId,
+          videoId,
+          output,
+          system,
+        )
+      }
+    }
+    return servers
+  }, [isProtected, format, providers, projectId, videoId])
   const codeFiles = useMemo(
-    () => getPlayerCodeFiles(playerId, frameworkId, url, format),
-    [playerId, frameworkId, url, format],
+    () => getPlayerCodeFiles(playerId, frameworkId, url, format, drmServers),
+    [playerId, frameworkId, url, format, drmServers],
   )
   const installSteps = useMemo(
     () => getPlayerInstallSteps(playerId, format, packageManagerId),
@@ -147,6 +206,9 @@ export function View() {
           installNote,
           installSteps,
           codeFiles,
+          drmNote: isProtected
+            ? 'This video is protected with DRM. Its DASH manifest names the license URL of every DRM system the project licenses, so the player needs no DRM setup; license requests need the same access as the segments.'
+            : undefined,
         }),
       )
       setCopiedPrompt(true)
@@ -197,6 +259,7 @@ export function View() {
                     key={option.id}
                     value={option.id}
                     className="text-[13px]"
+                    disabled={!option.players.some(playable)}
                   >
                     <span className="flex items-center gap-1.5">
                       {option.id === 'flutter' ||
@@ -206,6 +269,11 @@ export function View() {
                         <PlatformIcon platform={option.id} size="sm" />
                       )}
                       {option.label}
+                      {option.players.some(playable) ? null : (
+                        <span className="text-[12px] text-muted-foreground">
+                          {t('No DRM support yet')}
+                        </span>
+                      )}
                     </span>
                   </SelectItem>
                 ))}
@@ -224,8 +292,22 @@ export function View() {
               </SelectTrigger>
               <SelectContent>
                 {platform.players.map((id) => (
-                  <SelectItem key={id} value={id} className="text-[13px]">
-                    {id === 'native' ? t(PLAYERS[id].label) : PLAYERS[id].label}
+                  <SelectItem
+                    key={id}
+                    value={id}
+                    className="text-[13px]"
+                    disabled={!playable(id)}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      {id === 'native'
+                        ? t(PLAYERS[id].label)
+                        : PLAYERS[id].label}
+                      {playable(id) ? null : (
+                        <span className="text-[12px] text-muted-foreground">
+                          {t('No DRM support yet')}
+                        </span>
+                      )}
+                    </span>
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -270,14 +352,14 @@ export function View() {
               onValueChange={(value) =>
                 setFormat(value as VideoMasterManifestKind)
               }
-              disabled={player.formats.length === 1}
+              disabled={playerFormats.length <= 1}
             >
               <SelectTrigger className="h-9 w-full text-[13px]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {VIDEO_MASTER_MANIFESTS.filter((m) =>
-                  player.formats.includes(m.kind),
+                  playerFormats.includes(m.kind),
                 ).map((manifest) => (
                   <SelectItem
                     key={manifest.kind}
@@ -329,6 +411,17 @@ export function View() {
             </SelectField>
           ) : null}
         </div>
+
+        {isProtected ? (
+          <div className="mt-4 flex items-start gap-2 rounded-lg border border-border bg-muted/30 px-4 py-3 text-[13px] text-muted-foreground">
+            <Info className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>
+              {t(
+                'This video is protected with DRM. Its DASH manifests name the license URL of every DRM system the project licenses, so Shaka Player on the web and ExoPlayer on Android play it with the code below. Apple devices need FairPlay, which these examples do not cover yet.',
+              )}
+            </p>
+          </div>
+        ) : null}
 
         <div className="grid gap-6 pt-4 lg:grid-cols-[0.9fr_1.4fr]">
           <div className="min-w-0 space-y-5">

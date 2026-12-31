@@ -196,7 +196,7 @@ export function VideoPreviewDialog({
                 <iframe
                   src={previewUrl}
                   title={title}
-                  allow="autoplay; fullscreen; picture-in-picture"
+                  allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
                   allowFullScreen
                   className="absolute inset-0 size-full border-0"
                 />

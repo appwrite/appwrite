@@ -41,6 +41,12 @@ export const VIDEO_GLOSSARY = {
     'Position of a stream (track) inside the rendition, starting at 0.',
   codec: 'The compression format of a stream, like H.264 for video or AAC for audio.',
   container: 'The file format that wraps the audio and video streams, like MP4.',
+  protection:
+    "DRM protection encrypts a video's renditions. A player gets a license from one of your DRM providers before it can play them.",
+  encryption:
+    'How a protected rendition is encrypted: cbcs for CMAF (Widevine, PlayReady, FairPlay) or cenc for DASH (Widevine, PlayReady).',
+  license:
+    "What a player's DRM module needs to decrypt a protected video. Appwrite checks that the viewer may watch, then asks your DRM provider for it.",
 } as const
 
 export type VideoGlossaryTerm = keyof typeof VIDEO_GLOSSARY

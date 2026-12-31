@@ -53,6 +53,63 @@ export function getVideoMasterManifestUrl(
   }
 }
 
+/**
+ * Where a player posts license requests for a protected video's `output`
+ * (`dash` or `cmaf`) and DRM `system`. The license routes sit beside the DASH
+ * master, so the URL keeps its region host and project binding. The routes are
+ * POSTs, which the SDK has no URL method for.
+ */
+export function getVideoLicenseUrl(
+  projectId: string,
+  videoId: string,
+  output: 'dash' | 'cmaf',
+  system: 'widevine' | 'playready' | 'fairplay' | 'clearkey',
+): string {
+  return replaceMasterFile(
+    getVideoMasterManifestUrl(
+      projectId,
+      videoId,
+      output === 'dash' ? 'dash' : 'cmaf-dash',
+    ),
+    `licenses/${system}`,
+  )
+}
+
+/** The FairPlay application certificate Apple devices fetch before a license (CMAF only). */
+export function getVideoFairPlayCertificateUrl(
+  projectId: string,
+  videoId: string,
+): string {
+  return replaceMasterFile(
+    getVideoMasterManifestUrl(projectId, videoId, 'cmaf-dash'),
+    'licenses/fairplay/certificate',
+  )
+}
+
+/**
+ * What a player needs to play a protected video with FairPlay: CMAF's own HLS
+ * playlist, its license URL and its certificate. FairPlay plays `cmaf` only:
+ * `dash` is `cenc`, which it cannot decrypt, and the `hls` output is never
+ * protected.
+ */
+export function getVideoFairPlayPlayback(
+  projectId: string,
+  videoId: string,
+): { manifestUrl: string; licenseUrl: string; certificateUrl: string } {
+  return {
+    manifestUrl: getVideoMasterManifestUrl(projectId, videoId, 'cmaf-hls'),
+    licenseUrl: getVideoLicenseUrl(projectId, videoId, 'cmaf', 'fairplay'),
+    certificateUrl: getVideoFairPlayCertificateUrl(projectId, videoId),
+  }
+}
+
+function replaceMasterFile(manifest: string, file: string): string {
+  const url = new URL(manifest)
+  const path = url.pathname
+  url.pathname = path.slice(0, path.lastIndexOf('/') + 1) + file
+  return url.toString()
+}
+
 /** Per-rendition media playlist. DASH has no per-stream playlist, so it returns null. */
 export function getVideoRenditionPlaylistUrl(
   projectId: string,

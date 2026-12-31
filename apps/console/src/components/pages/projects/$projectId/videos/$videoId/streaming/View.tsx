@@ -26,6 +26,16 @@ import {
 } from '@/lib/react-query/hooks'
 import type { VideoGlossaryTerm } from '@/lib/videos/glossary'
 import {
+  getVideoOutputDrmSystems,
+  getVideoEncryption,
+  isVideoProtected,
+  VIDEO_PROVIDER_LABELS,
+  type VideoDrmSystem,
+} from '@/lib/videos/drm'
+import { useProtectedOutputs } from '../../_components/useProtectedOutputs'
+import {
+  getVideoFairPlayCertificateUrl,
+  getVideoLicenseUrl,
   getVideoMasterManifestUrl,
   getVideoRenditionPlaylistUrl,
   getVideoCaptionManifestUrl,
@@ -58,16 +68,24 @@ export function View() {
   )
   const subtitles = subtitlesData?.captions ?? []
 
+  const isProtected = isVideoProtected(video)
+  // A protected video serves only its encrypted renditions.
   const readyByOutput = useMemo(() => {
     const counts: Record<string, number> = { hls: 0, dash: 0, cmaf: 0 }
     for (const rendition of renditions) {
-      if (rendition.status === 'ready' && rendition.output in counts) {
-        counts[rendition.output] += 1
+      if (rendition.status !== 'ready' || !(rendition.output in counts))
+        continue
+      if (isProtected) {
+        // HLS has no encryption: a protected video never serves it.
+        const encryption = getVideoEncryption(rendition.output)
+        if (!encryption || rendition.encryption !== encryption) continue
       }
+      counts[rendition.output] += 1
     }
     return counts
-  }, [renditions])
+  }, [renditions, isProtected])
   const anyReady = Object.values(readyByOutput).some((count) => count > 0)
+  const { providers } = useProtectedOutputs(projectId, isProtected)
 
   if (!video) return null
 
@@ -118,15 +136,26 @@ export function View() {
                   manifest.kind,
                 )}
                 unavailableReason={
-                  count > 0
-                    ? null
-                    : t('No ready renditions for this output yet')
+                  isProtected && manifest.kind === 'hls'
+                    ? t('Protected videos have no HLS output')
+                    : count > 0
+                      ? null
+                      : t('No ready renditions for this output yet')
                 }
               />
             )
           })}
         </div>
       </VideoSectionCard>
+
+      {isProtected ? (
+        <LicenseUrlsCard
+          projectId={projectId}
+          videoId={videoId}
+          readyByOutput={readyByOutput}
+          providers={providers}
+        />
+      ) : null}
 
       <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/30 px-4 py-3 text-[13px] text-muted-foreground">
         <Info className="mt-0.5 h-4 w-4 shrink-0" />
@@ -158,6 +187,88 @@ export function View() {
         subtitles={subtitles.filter((s) => s.status === 'ready')}
       />
     </VideoPage>
+  )
+}
+
+/**
+ * Where players get licenses for a protected video. DASH manifests already
+ * name these URLs; a player configured by hand needs them, and FairPlay
+ * players also need the certificate.
+ */
+function LicenseUrlsCard({
+  projectId,
+  videoId,
+  readyByOutput,
+  providers,
+}: {
+  projectId: string
+  videoId: string
+  readyByOutput: Record<string, number>
+  providers: Models.VideoProvider[] | null
+}) {
+  const t = useT()
+  // Systems the project licenses, or every system when the providers cannot be read.
+  const licensed = (system: VideoDrmSystem) =>
+    !providers ||
+    providers.some(
+      (provider) => provider.enabled && provider.provider === system,
+    )
+  const rows = (['cmaf', 'dash'] as const).flatMap((output) =>
+    getVideoOutputDrmSystems(output)
+      .filter(licensed)
+      .map((system) => ({ output, system })),
+  )
+  return (
+    <VideoSectionCard
+      title={t('License servers')}
+      term="license"
+      description={t(
+        "DASH manifests name these URLs, so most players need no DRM setup. A player posts the request the browser's DRM module wrote, with the same access as segments: the video's read permission, a session, or an app user's JWT. Each viewer may send 60 license requests a minute for one video.",
+      )}
+      bodyClassName="py-1"
+    >
+      {rows.length === 0 ? (
+        <p className="py-3 text-[13px] text-muted-foreground">
+          {t('No enabled DRM provider licenses this video yet.')}{' '}
+          <Link
+            to="/projects/$projectId/videos/providers"
+            params={{ projectId }}
+            className="text-foreground underline-offset-4 hover:underline"
+          >
+            {t('Open DRM providers')}
+          </Link>
+        </p>
+      ) : (
+        <div className="divide-y divide-border">
+          {rows.map(({ output, system }) => (
+            <VideoUrlRow
+              key={`${output}-${system}`}
+              label={VIDEO_PROVIDER_LABELS[system]}
+              meta={output.toUpperCase()}
+              url={getVideoLicenseUrl(projectId, videoId, output, system)}
+              openable={false}
+              unavailableReason={
+                readyByOutput[output] > 0
+                  ? null
+                  : t('No ready renditions for this output yet')
+              }
+            />
+          ))}
+          {rows.some((row) => row.system === 'fairplay') ? (
+            <VideoUrlRow
+              label={t('FairPlay certificate')}
+              meta="CMAF"
+              url={getVideoFairPlayCertificateUrl(projectId, videoId)}
+              unavailableReason={
+                readyByOutput.cmaf > 0
+                  ? null
+                  : t('No ready renditions for this output yet')
+              }
+            />
+          ) : null}
+        </div>
+      )}
+    </VideoSectionCard>
   )
 }
 

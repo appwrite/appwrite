@@ -841,6 +841,10 @@ export const DOCS_LOCAL_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/products/videos/play',
           },
           {
+            label: 'Protect videos with DRM',
+            href: '/docs/products/videos/drm',
+          },
+          {
             label: 'Inspect playback',
             href: '/docs/products/videos/inspector',
           },

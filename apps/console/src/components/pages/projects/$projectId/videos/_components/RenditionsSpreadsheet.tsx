@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react'
+import { VideoEncryptionBadge } from './VideoEncryptionBadge'
 import { VideoOutputBadge } from './VideoOutputBadge'
 import { VideoStatusBadge } from './VideoStatusBadge'
 import { SpreadsheetColumnHeader } from './SpreadsheetColumnHeader'
@@ -74,7 +75,8 @@ const SELECT_COL_PX = 40
 const RENDITIONS_COLUMN_MIN_PX = {
   id: 200,
   profile: 140,
-  output: 116,
+  // Room for the encryption badge of a protected rendition.
+  output: 156,
   resolution: 112,
   videoBitRate: 128,
   audioBitRate: 128,
@@ -365,7 +367,12 @@ export function RenditionsSpreadsheet({
                       )}
                     </td>
                     <td className={cn('px-3 py-2', bodyCellBorderClass)}>
-                      <VideoOutputBadge output={rendition.output} />
+                      <span className="inline-flex items-center gap-1.5">
+                        <VideoOutputBadge output={rendition.output} />
+                        <VideoEncryptionBadge
+                          encryption={rendition.encryption}
+                        />
+                      </span>
                     </td>
                     <td
                       className={cn(

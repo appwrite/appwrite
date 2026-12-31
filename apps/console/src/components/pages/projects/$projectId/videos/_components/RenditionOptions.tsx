@@ -78,13 +78,21 @@ export function getDefaultProfileSelection(
   )
 }
 
+/** Why an output cannot be chosen, by output; already translated. */
+export type OutputDisabledReasons = Partial<Record<VideoOutput, string>>
+
 /** CMAF by default. HLS and DASH stay behind Advanced settings. */
 export function OutputFormatField({
   value,
   onValueChange,
+  disabledReasons,
+  summary,
 }: {
   value: VideoOutput
   onValueChange: (value: VideoOutput) => void
+  disabledReasons?: OutputDisabledReasons
+  /** Replaces the chosen output's summary, e.g. with its encryption. Translated. */
+  summary?: string
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
@@ -95,7 +103,7 @@ export function OutputFormatField({
         <div className="flex min-w-0 items-center gap-2">
           <VideoOutputBadge output={value} className="shrink-0" />
           <span className="min-w-0 truncate text-[12px] text-muted-foreground">
-            {t(OUTPUT_SUMMARY[value])}
+            {summary ?? t(OUTPUT_SUMMARY[value])}
           </span>
           <VideoTermHint term="output" />
         </div>
@@ -115,7 +123,11 @@ export function OutputFormatField({
         </CollapsibleTrigger>
       </div>
       <CollapsibleContent className="pt-2.5">
-        <OutputPicker value={value} onValueChange={onValueChange} />
+        <OutputPicker
+          value={value}
+          onValueChange={onValueChange}
+          disabledReasons={disabledReasons}
+        />
       </CollapsibleContent>
     </Collapsible>
   )
@@ -124,9 +136,11 @@ export function OutputFormatField({
 export function OutputPicker({
   value,
   onValueChange,
+  disabledReasons,
 }: {
   value: VideoOutput
   onValueChange: (value: VideoOutput) => void
+  disabledReasons?: OutputDisabledReasons
 }) {
   const t = useT()
   return (
@@ -136,25 +150,34 @@ export function OutputPicker({
       aria-label={t('Output')}
       className="gap-0 divide-y divide-border overflow-hidden rounded-lg border border-border"
     >
-      {OUTPUT_PICKER_ORDER.map((output) => (
-        <Label
-          key={output}
-          htmlFor={`video-output-${output}`}
-          className={cn(
-            'flex min-w-0 cursor-pointer items-center gap-3 px-3 py-3 font-normal leading-5 transition-colors hover:bg-muted/40 sm:px-4',
-            value === output && 'bg-muted/40',
-          )}
-        >
-          <RadioGroupItem id={`video-output-${output}`} value={output} />
-          <VideoOutputBadge
-            output={output}
-            className="w-12 shrink-0 justify-center"
-          />
-          <span className="min-w-0 flex-1 text-[13px] leading-5 text-muted-foreground">
-            {t(OUTPUT_DESCRIPTIONS[output])}
-          </span>
-        </Label>
-      ))}
+      {OUTPUT_PICKER_ORDER.map((output) => {
+        const disabledReason = disabledReasons?.[output]
+        return (
+          <Label
+            key={output}
+            htmlFor={`video-output-${output}`}
+            className={cn(
+              'flex min-w-0 cursor-pointer items-center gap-3 px-3 py-3 font-normal leading-5 transition-colors hover:bg-muted/40 sm:px-4',
+              value === output && 'bg-muted/40',
+              disabledReason &&
+                'cursor-not-allowed opacity-60 hover:bg-transparent',
+            )}
+          >
+            <RadioGroupItem
+              id={`video-output-${output}`}
+              value={output}
+              disabled={Boolean(disabledReason)}
+            />
+            <VideoOutputBadge
+              output={output}
+              className="w-12 shrink-0 justify-center"
+            />
+            <span className="min-w-0 flex-1 text-[13px] leading-5 text-muted-foreground">
+              {disabledReason ?? t(OUTPUT_DESCRIPTIONS[output])}
+            </span>
+          </Label>
+        )
+      })}
     </RadioGroup>
   )
 }

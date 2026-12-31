@@ -32,7 +32,7 @@ To build playback into your own app with hls.js, Shaka Player, AVPlayer, ExoPlay
 <iframe
   src="https://appwrite.io/player/<VIDEO_ID>?project=<PROJECT_ID>"
   title="Product demo"
-  allow="autoplay; fullscreen; picture-in-picture"
+  allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
   allowfullscreen
   style="width:100%;aspect-ratio:16/9;border:0;"
 ></iframe>
