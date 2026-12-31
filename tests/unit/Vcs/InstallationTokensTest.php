@@ -9,6 +9,7 @@ use Appwrite\Auth\OAuth2\Exception as OAuth2Exception;
 use Appwrite\Extend\Exception;
 use Appwrite\Vcs\Factory;
 use Appwrite\Vcs\InstallationTokens;
+use Appwrite\Vcs\Locks;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Cache;
@@ -331,7 +332,7 @@ final class InstallationTokensTest extends TestCase
         $db->method('getDocument')->willReturn($this->expired());
         $db->method('withTransaction')->willReturnCallback(fn (callable $callback): mixed => $callback());
         $db->method('updateDocument')->willReturnArgument(2);
-        $db->method('findOne')->willReturnOnConsecutiveCalls($this->lock('1', -InstallationTokens::LOCK_ABANDONED_AFTER - 1), $this->lock('2'));
+        $db->method('findOne')->willReturnOnConsecutiveCalls($this->lock('1', -Locks::ABANDONED_AFTER - 1), $this->lock('2'));
 
         $attempts = 0;
         $db->expects($this->exactly(2))

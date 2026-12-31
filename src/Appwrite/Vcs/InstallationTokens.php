@@ -5,12 +5,9 @@ namespace Appwrite\Vcs;
 use Appwrite\Auth\OAuth2;
 use Appwrite\Auth\OAuth2\Exception as OAuth2Exception;
 use Appwrite\Extend\Exception;
-use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
-use Utopia\Database\Exception\Duplicate;
-use Utopia\Database\Query;
 
 class InstallationTokens
 {
@@ -18,16 +15,6 @@ class InstallationTokens
      * Seconds before its expiry from which a token is refreshed.
      */
     public const int EXPIRY_MARGIN = 300;
-
-    /**
-     * Seconds after which a lock that was not released is taken over. A holder makes at most three
-     * provider calls of 30 seconds each.
-     */
-    public const int LOCK_ABANDONED_AFTER = 180;
-
-    private const int LOCK_ATTEMPTS = 9;
-
-    private const string LOCK_COLLECTION = 'vcsCommentLocks';
 
     private const string RECONNECT = 'Failed to refresh OAuth2 access token. Please reconnect the installation.';
 
@@ -73,7 +60,8 @@ class InstallationTokens
         // prefix keeps these apart from the provider comment ids stored alongside them. Ideally
         // this moves to a generic lock collection.
         $lock = 'installation-' . $installation->getId();
-        $holder = $this->acquire($dbForPlatform, $lock);
+        $locks = new Locks($dbForPlatform);
+        $holder = $locks->acquire($lock);
 
         if ($holder === null) {
             // The holder outlasted our wait. Reuse its token if it landed, never replay ours.
@@ -92,9 +80,9 @@ class InstallationTokens
                 return $current;
             }
 
-            return $this->exchange($current, $dbForPlatform, $oauth2, $identity, fn () => $this->isHeld($dbForPlatform, $lock, $holder));
+            return $this->exchange($current, $dbForPlatform, $oauth2, $identity, fn () => $locks->isHeld($lock, $holder));
         } finally {
-            $this->release($dbForPlatform, $lock, $holder);
+            $locks->release($lock, $holder);
         }
     }
 
@@ -112,7 +100,8 @@ class InstallationTokens
 
         // Same rotation race as installations: one exchange per identity at a time.
         $lock = 'identity-' . $identity->getId();
-        $holder = $this->acquire($dbForPlatform, $lock);
+        $locks = new Locks($dbForPlatform);
+        $holder = $locks->acquire($lock);
 
         if ($holder === null) {
             return $this->getUsableIdentity($dbForPlatform, $identity->getId());
@@ -136,7 +125,7 @@ class InstallationTokens
                 throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, self::SIGN_IN);
             }
 
-            if (!$this->isHeld($dbForPlatform, $lock, $holder)) {
+            if (!$locks->isHeld($lock, $holder)) {
                 throw new Exception(Exception::GENERAL_RESOURCE_LOCKED);
             }
 
@@ -161,79 +150,8 @@ class InstallationTokens
                 ? $this->getUsableIdentity($dbForPlatform, $identity->getId())
                 : $accessToken;
         } finally {
-            $this->release($dbForPlatform, $lock, $holder);
+            $locks->release($lock, $holder);
         }
-    }
-
-    /**
-     * Takes a refresh lock, or takes over one left behind, and returns the sequence that proves
-     * who holds it. Null when another holder outlasts the wait.
-     */
-    private function acquire(Database $dbForPlatform, string $lock): ?string
-    {
-        for ($attempt = 1; $attempt <= self::LOCK_ATTEMPTS; $attempt++) {
-            try {
-                return $this->lock($dbForPlatform, $lock);
-            } catch (Duplicate) {
-                // Held by another request
-            } catch (\Throwable $error) {
-                if ($attempt === self::LOCK_ATTEMPTS) {
-                    Console::warning('Error creating vcs lock ' . $lock . ': ' . $error->getMessage());
-                }
-            }
-
-            \sleep(1);
-        }
-
-        return null;
-    }
-
-    private function lock(Database $dbForPlatform, string $lock): string
-    {
-        $create = fn (): string => (string) $dbForPlatform->createDocument(self::LOCK_COLLECTION, new Document(['$id' => $lock]))->getSequence();
-
-        return $dbForPlatform->getAuthorization()->skip(function () use ($dbForPlatform, $lock, $create): string {
-            try {
-                return $create();
-            } catch (Duplicate $error) {
-                $current = $dbForPlatform->findOne(self::LOCK_COLLECTION, [Query::equal('$id', [$lock])]);
-
-                if ($current->isEmpty() || new \DateTime($current->getCreatedAt()) >= new \DateTime('-' . self::LOCK_ABANDONED_AFTER . ' seconds')) {
-                    throw $error;
-                }
-
-                // Only the row read above is removed, so of several takers one creates the next.
-                $this->remove($dbForPlatform, (string) $current->getSequence());
-
-                return $create();
-            }
-        });
-    }
-
-    private function isHeld(Database $dbForPlatform, string $lock, string $holder): bool
-    {
-        return !$dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->findOne(self::LOCK_COLLECTION, [
-            Query::equal('$id', [$lock]),
-            Query::equal('$sequence', [$holder]),
-        ]))->isEmpty();
-    }
-
-    /**
-     * Releases a lock that is still the holder's own. A failure leaves it to be taken over, and
-     * does not replace the outcome of the refresh.
-     */
-    private function release(Database $dbForPlatform, string $lock, string $holder): void
-    {
-        try {
-            $dbForPlatform->getAuthorization()->skip(fn () => $this->remove($dbForPlatform, $holder));
-        } catch (\Throwable $error) {
-            Console::warning('Error releasing vcs lock ' . $lock . ': ' . $error->getMessage());
-        }
-    }
-
-    private function remove(Database $dbForPlatform, string $holder): void
-    {
-        $dbForPlatform->deleteDocuments(self::LOCK_COLLECTION, [Query::equal('$sequence', [$holder])]);
     }
 
     private function read(Database $dbForPlatform, string $collection, string $id): Document
