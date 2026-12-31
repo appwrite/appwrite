@@ -1,15 +1,106 @@
 //! Silence is measured across clones of one cache connection. Only a reply
 //! on that connection can end it. An idle connection is never a failure.
-use std::sync::Arc;
+use std::hash::{BuildHasher, RandomState};
+use std::sync::{Arc, LazyLock, RwLock};
 use std::time::{Duration, Instant};
 
 use utopia_async::sync::{Mutex, watch};
-use utopia_cache::redis::{self, aio::ConnectionLike};
+use utopia_cache::redis::{
+    self,
+    aio::{ConnectionLike, ConnectionManager, MultiplexedConnection},
+};
 use utopia_circuit_breaker::{CircuitBreaker, Options, State};
 
 const SILENCE: Duration = Duration::from_millis(1500);
 const OPEN_SECONDS: i64 = 1;
 const PROBE: Duration = Duration::from_millis(500);
+const CONNECT: Duration = Duration::from_secs(1);
+const REPLACE_PAUSE: Duration = Duration::from_secs(5);
+
+static LAST_REPLACEMENT: Mutex<Option<Instant>> = Mutex::const_new(None);
+// Stagger the first probe as well as retries when several processes lose the cache together.
+static RECOVERY_INTERVAL: LazyLock<Duration> = LazyLock::new(|| {
+    Duration::from_secs(OPEN_SECONDS as u64) + Duration::from_millis(RandomState::new().hash_one(()) % 500)
+});
+
+#[derive(Clone)]
+enum Socket {
+    Startup(ConnectionManager),
+    // After recovery, only the breaker can reconnect this slot.
+    Recovered(MultiplexedConnection),
+}
+
+/// A cache slot shared by its callers. An issued command holds a clone of its original socket.
+#[derive(Clone)]
+pub(crate) struct ServingConnection {
+    socket: Arc<RwLock<Socket>>,
+    client: redis::Client,
+}
+
+impl ServingConnection {
+    pub(crate) fn new(manager: ConnectionManager, client: redis::Client) -> Self {
+        Self { socket: Arc::new(RwLock::new(Socket::Startup(manager))), client }
+    }
+
+    fn current(&self) -> Socket {
+        self.socket.read().expect("cache socket").clone()
+    }
+
+    pub(crate) async fn replace(&self) -> Result<bool, utopia_cache::Error> {
+        let deferred = || utopia_cache::Error::Redis("Cache connection replacement is cooling down".into());
+        let mut last = LAST_REPLACEMENT.try_lock().map_err(|_| deferred())?;
+        if last.is_some_and(|last| last.elapsed() < REPLACE_PAUSE) {
+            return Err(deferred());
+        }
+        let result = async {
+            let open = self.client.get_multiplexed_async_connection();
+            let mut fresh = utopia_async::timeout(CONNECT, open)
+                .await
+                .map_err(|_| utopia_cache::Error::Timeout("Cache reconnect timed out".into()))?
+                .map_err(|error| utopia_cache::Error::Redis(error.to_string()))?;
+            ping(&mut fresh, PROBE).await?;
+            *self.socket.write().expect("cache socket") = Socket::Recovered(fresh);
+            Ok(true)
+        }
+        .await;
+        *last = Some(Instant::now());
+        result
+    }
+}
+
+impl ConnectionLike for ServingConnection {
+    fn req_packed_command<'a>(&'a mut self, cmd: &'a redis::Cmd) -> redis::RedisFuture<'a, redis::Value> {
+        let socket = self.current();
+        Box::pin(async move {
+            match socket {
+                Socket::Startup(mut socket) => socket.req_packed_command(cmd).await,
+                Socket::Recovered(mut socket) => socket.req_packed_command(cmd).await,
+            }
+        })
+    }
+
+    fn req_packed_commands<'a>(
+        &'a mut self,
+        cmd: &'a redis::Pipeline,
+        offset: usize,
+        count: usize,
+    ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
+        let socket = self.current();
+        Box::pin(async move {
+            match socket {
+                Socket::Startup(mut socket) => socket.req_packed_commands(cmd, offset, count).await,
+                Socket::Recovered(mut socket) => socket.req_packed_commands(cmd, offset, count).await,
+            }
+        })
+    }
+
+    fn get_db(&self) -> i64 {
+        match self.current() {
+            Socket::Startup(socket) => socket.get_db(),
+            Socket::Recovered(socket) => socket.get_db(),
+        }
+    }
+}
 
 #[derive(Default)]
 struct Progress {
@@ -23,14 +114,15 @@ struct Progress {
 pub(crate) struct Health {
     progress: Mutex<Progress>,
     pub(crate) breaker: CircuitBreaker,
+    serving: Option<ServingConnection>,
 }
 
 impl Health {
-    pub(crate) fn new(key: String) -> Arc<Self> {
+    pub(crate) fn new(key: String, serving: Option<ServingConnection>) -> Arc<Self> {
         let breaker =
             CircuitBreaker::new(Options { key, timeout: OPEN_SECONDS, success_threshold: 1, ..Options::default() })
                 .expect("valid cache circuit breaker options");
-        Arc::new(Self { progress: Mutex::default(), breaker })
+        Arc::new(Self { progress: Mutex::default(), breaker, serving })
     }
 
     fn unavailable(&self) -> bool {
@@ -94,12 +186,18 @@ impl Health {
                 utopia_async::sleep(PROBE.saturating_sub(began.elapsed()).min(SILENCE.saturating_sub(sent.elapsed())))
                     .await;
             }
-            // Only a fresh PING may take the half-open turn. Bound it inside call so
-            // even a timeout records a failed probe and opens the circuit again.
+            // Only a successful probe can close the circuit. A serving slot
+            // probes a fresh socket and publishes it before allowing new commands.
             loop {
-                utopia_async::sleep(Duration::from_secs(OPEN_SECONDS as u64)).await;
+                utopia_async::sleep(*RECOVERY_INTERVAL).await;
                 let Some(health) = health.upgrade() else { return };
-                let answered = health.breaker.call(|| false, ping(&mut connection, PROBE)).await;
+                let probe = async {
+                    match &health.serving {
+                        Some(serving) => serving.replace().await,
+                        None => ping(&mut connection, PROBE).await,
+                    }
+                };
+                let answered = health.breaker.call(|| false, probe).await;
                 if matches!(answered, Ok(true)) {
                     let mut progress = health.progress.lock().await;
                     progress.testing = None;

@@ -369,6 +369,10 @@ pub(crate) fn normalize(tag: u128, content: &Item) -> Result<Value, Vec<u8>> {
     })
 }
 
+const MAX_DIMENSIONS: usize = 64;
+/// The arrays folding may build per value, on top of one per dimension.
+const MAX_ARRAYS_PER_VALUE: usize = 2;
+
 /// `AbstractMultiDimensionalArrayTag::normalize()`: the flat values folded
 /// into nested lists, row-major (tag 40) or column-major (tag 1040). Built
 /// level by level from the innermost lists, so long dimension lists do not
@@ -381,13 +385,36 @@ fn multi_dimensional(row_major: bool, content: &Item) -> Result<Value, Vec<u8>> 
         let Ok(v) = s.parse::<i64>() else { return fail("Invalid dimensions. The value is too large.") };
         dims.push(v as usize);
     }
+    if dims.len() > MAX_DIMENSIONS {
+        return fail(format!(
+            "Invalid dimensions. A multi-dimensional array shall not have more than {MAX_DIMENSIONS} dimensions."
+        ));
+    }
+    // Another tag may hold an already folded array, which this one would wrap again.
+    let flat = match &list[1] {
+        Item::List(_) | Item::Tag(41, _) => true,
+        Item::Tag(t, _) => element_size(*t).is_some() && normalizable(*t),
+        _ => false,
+    };
+    if !flat {
+        return fail("Invalid values. Expected a List object, a typed array tag or a homogeneous array tag.");
+    }
     let values: Vec<Value> = match list[1].normalize()? {
         Value::Array(a) => a.iter().map(|(_, v)| v.clone()).collect(),
         _ => return fail("Invalid values. Expected a List object or a typed array tag."),
     };
     let mismatch = || fail("Invalid data. The dimensions do not match the number of values.");
+    let budget = MAX_ARRAYS_PER_VALUE * values.len() + dims.len();
+    let mut arrays = 0usize;
     let mut expected = 1usize;
     for d in &dims {
+        arrays = arrays.saturating_add(expected);
+        if arrays > budget {
+            return fail(format!(
+                "Invalid dimensions. Folding {} values into this shape would build more than {budget} arrays.",
+                values.len()
+            ));
+        }
         expected = expected.saturating_mul(*d);
         if expected > values.len() {
             return mismatch();
