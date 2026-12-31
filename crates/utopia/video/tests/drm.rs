@@ -5,6 +5,8 @@
 //! is checked with the communication key and the content key is decrypted with it.
 
 use std::collections::VecDeque;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -16,7 +18,7 @@ use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
 use utopia_client::adapter::{BoxFuture, ChunkSink, ResponseHook, TransportConfig};
-use utopia_client::{Adapter, Bytes, Client, HeaderMap, Request, Response, SendError, StatusCode};
+use utopia_client::{Adapter, Anywhere, Bytes, Client, HeaderMap, Request, Response, SendError, StatusCode};
 use utopia_video::drm::{Axinom, AxinomConfig, ClearKey, Drm, Policy};
 use utopia_video::{Cause, Error, Key, Protection, Scheme, System};
 
@@ -289,6 +291,54 @@ async fn only_the_configured_services_are_licensed() {
     let empty = widevine.license(System::Widevine, b"", &cbcs, None).await;
     assert!(matches!(empty, Err(Error::Input(_))), "{empty:?}");
     assert!(service.sent().is_empty(), "a refused request must not reach the service");
+}
+
+/// One request as `connection` carries it: its head, and the body its head announces.
+fn carried_by(connection: &mut TcpStream) -> Vec<u8> {
+    let mut request = Vec::new();
+    let mut buffer = [0u8; 4096];
+    loop {
+        let read = connection.read(&mut buffer).unwrap();
+        assert_ne!(read, 0, "the connection ended before a whole request");
+        request.extend_from_slice(&buffer[..read]);
+        let Some(head) = request.windows(4).position(|window| window == b"\r\n\r\n") else { continue };
+        let lines = String::from_utf8_lossy(&request[..head]).to_ascii_lowercase();
+        let length = lines.lines().find_map(|line| line.strip_prefix("content-length:")?.trim().parse().ok());
+        if request.len() >= head + 4 + length.unwrap_or(0usize) {
+            return request;
+        }
+    }
+}
+
+#[utopia_async::test]
+async fn a_request_that_crosses_a_closing_connection_is_asked_again() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/AcquireLicense", listener.local_addr().unwrap());
+    // The service answers once, then ends the connection as the next request arrives on it:
+    // what its idle timer does to a request that was already on its way.
+    let service = std::thread::spawn(move || {
+        let (mut idle, _) = listener.accept().unwrap();
+        carried_by(&mut idle);
+        idle.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfirst").unwrap();
+        let crossed = carried_by(&mut idle);
+        drop(idle);
+        let (mut fresh, _) = listener.accept().unwrap();
+        let again = carried_by(&mut fresh);
+        fresh.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").unwrap();
+        (crossed, again)
+    });
+    // The client licence services are asked through, let onto this machine for the test.
+    let client = utopia_video::drm::client().with_destinations(Arc::new(Anywhere));
+    let axinom = Axinom::new(AxinomConfig { widevine: Some(endpoint), ..config() }).unwrap().with_client(client);
+    let cenc = protection(Scheme::Cenc);
+
+    assert_eq!(axinom.license(System::Widevine, b"one", &cenc, None).await.unwrap(), b"first");
+    let licence = axinom.license(System::Widevine, b"two", &cenc, None).await;
+
+    assert_eq!(licence.unwrap(), b"second");
+    let (crossed, again) = service.join().unwrap();
+    assert!(crossed.ends_with(b"two"), "{}", String::from_utf8_lossy(&crossed));
+    assert_eq!(again, crossed, "the device's request is asked again as it was");
 }
 
 #[test]

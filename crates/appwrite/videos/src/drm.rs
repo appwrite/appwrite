@@ -32,9 +32,8 @@ fn client() -> Option<Client> {
         .get_or_init(|| {
             let client = match INSTALLED.get() {
                 Some(installed) => installed.clone(),
-                None => Client::new()
+                None => utopia_video::drm::client()
                     .with_destinations(Arc::new(public_internet().ok()?))
-                    .with_follow_redirects(false)
                     .with_trace_propagation(false),
             };
             Some(client.with_connect_timeout(Duration::from_secs(5)).with_timeout(Duration::from_secs(15)))

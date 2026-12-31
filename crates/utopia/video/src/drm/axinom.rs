@@ -1,8 +1,5 @@
 //! Axinom DRM: licences from a tenant's own licence services.
 
-use std::sync::Arc;
-use std::time::Duration;
-
 use aes::Aes256;
 use aes::cipher::{BlockEncrypt, KeyInit};
 use async_trait::async_trait;
@@ -11,7 +8,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use hmac::{Hmac, Mac};
 use serde_json::{Map, Value, json};
 use sha2::Sha256;
-use utopia_client::{Client, PublicInternet};
+use utopia_client::Client;
 use x509_parser::certificate::X509Certificate;
 use x509_parser::prelude::FromDer;
 use zeroize::Zeroizing;
@@ -112,16 +109,13 @@ impl Axinom {
                 })
                 .collect(),
             certificate,
-            client: Client::new()
-                .with_destinations(Arc::new(PublicInternet::new()))
-                .with_connect_timeout(Duration::from_secs(5))
-                .with_timeout(Duration::from_secs(15))
-                .with_follow_redirects(false),
+            client: super::client(),
         })
     }
 
     /// Asks through `client` instead, which then decides where a request may go and
-    /// how long it may take.
+    /// how long it may take. One made from [`client`](super::client) still asks again
+    /// when the service closes the connection under a request.
     pub fn with_client(mut self, client: Client) -> Self {
         self.client = client;
         self

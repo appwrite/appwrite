@@ -34,12 +34,30 @@
 mod axinom;
 mod clearkey;
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use async_trait::async_trait;
+use utopia_client::{Client, HyperAdapter, PublicInternet};
 
 pub use axinom::{Axinom, AxinomConfig};
 pub use clearkey::ClearKey;
 
 use crate::{Error, Protection, Result, System};
+
+/// What a licence service is asked through, unless an adapter is handed another client:
+/// the public internet alone, never past a redirect, and no longer than a device waits.
+///
+/// A service ends a connection it has not heard on for a while, and a request that
+/// crosses the close is lost with it. A licence request can be asked again, since the
+/// service keeps nothing of one, so that request is: once, on a new connection.
+pub fn client() -> Client {
+    Client::with_adapter(HyperAdapter::retry_reused(|_| true))
+        .with_destinations(Arc::new(PublicInternet::new()))
+        .with_connect_timeout(Duration::from_secs(5))
+        .with_timeout(Duration::from_secs(15))
+        .with_follow_redirects(false)
+}
 
 /// What a licence allows, where the vendor lets a request say so.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
