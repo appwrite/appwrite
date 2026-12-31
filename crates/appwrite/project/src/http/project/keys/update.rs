@@ -30,7 +30,7 @@ pub const ROUTE: Route = route!(
     description: "Update a key by its unique ID. Use this endpoint to update the name, scopes, or expiration time of an API key.",
     group: "keys", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("key")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

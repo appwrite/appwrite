@@ -15,7 +15,7 @@ pub const ROUTE: Route = route!(
     description: "Delete all sessions in the project. Any session created before this request will be invalidated immediately: users will be signed out of every active client (web, mobile, server SDKs, JWTs), and will be able to sign in again afterwards. API keys are not affected by this action.",
     group: "sessions", auth: &["Admin","Key"], content_type: "",
     params: Empty, responses: &[(204, "none")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, _: Empty) -> Result<Reply> {

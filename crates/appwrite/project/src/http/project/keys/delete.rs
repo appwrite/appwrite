@@ -21,7 +21,7 @@ pub const ROUTE: Route = route!(
     description: "Delete a key by its unique ID. Once deleted, the key can no longer be used to authenticate API calls.",
     group: "keys", auth: &["Admin","Key"], content_type: "",
     params: Params, responses: &[(204, "none")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
