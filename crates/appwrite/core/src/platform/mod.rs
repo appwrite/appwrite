@@ -557,6 +557,14 @@ impl Route {
         self
     }
 
+    /// Let an edition serve a route whose Rust action is already ready.
+    pub fn into_rust(mut self) -> Self {
+        if let Serve::Ready(action) = self.action {
+            self.action = Serve::Rust(action);
+        }
+        self
+    }
+
     pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }
