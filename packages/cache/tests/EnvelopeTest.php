@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Utopia\Cache\Tests;
 
 use PHPUnit\Framework\TestCase;
-use Utopia\Cache\Codec\Igbinary;
-use Utopia\Cache\Codec\Json;
 use Utopia\Cache\Envelope;
 
 final class EnvelopeTest extends TestCase
@@ -15,7 +13,7 @@ final class EnvelopeTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->envelope = new Envelope(new Json());
+        $this->envelope = new Envelope(new JsonCodec());
     }
 
     public function testEncodeWrapsDataAndTime(): void
@@ -150,7 +148,7 @@ final class EnvelopeTest extends TestCase
 
     public function testRoundTripsThroughAnyCodec(): void
     {
-        $envelope = new Envelope(new Igbinary());
+        $envelope = new Envelope(new SerializeCodec());
         $data = ['a' => ['b' => 'deep'], 'empty' => new \stdClass()];
 
         $encoded = $envelope->encode($data, 100);
@@ -164,11 +162,11 @@ final class EnvelopeTest extends TestCase
 
     public function testPayloadFromAnotherCodecIsAMiss(): void
     {
-        $json = new Envelope(new Json());
+        $json = new Envelope(new JsonCodec());
         $encoded = $json->encode('value', 100);
 
-        $igbinary = new Envelope(new Igbinary());
-        $this->assertFalse($igbinary->decode($encoded, 60, 130));
-        $this->assertFalse($igbinary->touch($encoded, 200));
+        $serialize = new Envelope(new SerializeCodec());
+        $this->assertFalse($serialize->decode($encoded, 60, 130));
+        $this->assertFalse($serialize->touch($encoded, 200));
     }
 }

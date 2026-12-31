@@ -17,7 +17,7 @@ use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Histogram};
 use serde_json::Value;
 use utopia_cache::telemetry::OpenTelemetry;
-use utopia_cache::{AnyCodec, Cache, Codec, Error as CacheError, None as NoCache, Redis as RedisCache};
+use utopia_cache::{Cache, Codec, MessagePack, None as NoCache, Redis as RedisCache};
 use utopia_database::datetime::Timestamp;
 use utopia_queue::{self as queue, Consume, Delivery, Worker};
 use utopia_span::{Failure as SpanFailure, Level, Span, Stdout};
@@ -568,37 +568,18 @@ fn main() -> ExitCode {
     code
 }
 
-/// The shared cache's codec without `utopia-cache`'s process-wide decoded LRU: writes the
-/// format `_APP_CACHE_CODEC` names (igbinary when unset) and reads entries by their leading
-/// bytes, as `utopia_cache::Compat` does (igbinary, MessagePack, JSON).
-///
-/// `utopia_cache::Igbinary` keeps up to 3 MiB of raw igbinary payloads (~45–65 MiB once expanded
-/// to `php_std::Value`) permanently in static caches tuned for the API server. This worker mounts
-/// Redis primarily to invalidate keys on document updates and reads deployments once (each with
-/// potentially large `buildLogs`), so retaining decoded payloads in process RAM only bloats RSS.
+/// [`MessagePack`] without `utopia-cache`'s process-wide decoded LRU. This worker reads the few
+/// rows of a job, so keeping them decoded in process memory only takes it from the job itself.
 #[derive(Debug, Clone, Copy)]
-struct DirectCompat {
-    writer: AnyCodec,
-}
+struct Uncached;
 
-impl Codec for DirectCompat {
+impl Codec for Uncached {
     fn encode(&self, value: &php_std::Value) -> utopia_cache::Result<Vec<u8>> {
-        match self.writer {
-            AnyCodec::Igbinary => Ok(php_std::igbinary::serialize(value)),
-            other => other.encode(value),
-        }
+        MessagePack.encode(value)
     }
 
     fn decode(&self, bytes: &[u8]) -> utopia_cache::Result<php_std::Value> {
-        match utopia_cache::Compat::format(bytes) {
-            "igbinary" => {
-                let owned = bytes::Bytes::copy_from_slice(bytes);
-                php_std::igbinary::unserialize(&owned).map_err(|e| CacheError::Runtime(e.to_string()))
-            }
-            "msgpack" => utopia_cache::MessagePack.decode_uncached(bytes),
-            "json" => utopia_cache::Json.decode(bytes),
-            _ => Err(CacheError::Runtime("Value carries an unsupported igbinary format version.".into())),
-        }
+        MessagePack.decode_uncached(bytes)
     }
 }
 
@@ -621,11 +602,7 @@ async fn connect(
                 .get_connection_manager()
                 .await
                 .map_err(|e| start_err(format!("cache connect: {e}")))?;
-            let writer = AnyCodec::named(config.redis.cache_codec.as_deref().unwrap_or_default()).map_err(start_err)?;
-            let cache = configure_cache(
-                Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, DirectCompat { writer }))),
-                &config,
-            );
+            let cache = configure_cache(Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, Uncached))), &config);
             if let Some(telemetry) = telemetry {
                 cache.set_telemetry(telemetry);
             }
@@ -1112,25 +1089,12 @@ mod tests {
     }
 
     #[test]
-    fn direct_codec_writes_its_writer_s_bytes_and_reads_every_shared_format() {
-        let mut arr = php_std::Array::new();
-        arr.set(php_std::ArrayKey::from("time"), php_std::Value::Int(1_700_000_000));
-        arr.set(php_std::ArrayKey::from("data"), php_std::Value::from("screenshot"));
-        let val = php_std::Value::Array(arr);
-        let entries = [
-            utopia_cache::Igbinary.encode(&val).unwrap(),
-            utopia_cache::MessagePack.encode(&val).unwrap(),
-            utopia_cache::Json.encode(&val).unwrap(),
-        ];
-
-        for writer in [AnyCodec::Igbinary, AnyCodec::MessagePack, AnyCodec::Json] {
-            let codec = DirectCompat { writer };
-            assert_eq!(codec.encode(&val).unwrap(), writer.encode(&val).unwrap(), "{writer:?}");
-            for entry in &entries {
-                assert_eq!(codec.decode(entry).unwrap(), val, "{writer:?}");
-            }
-            assert!(codec.decode(b"").is_err());
-            assert!(codec.decode(b"\0\0\0\x09anything").is_err());
-        }
+    fn uncached_codec_reads_and_writes_the_shared_format() {
+        let val = php_std::Value::from("screenshot");
+        let entry = MessagePack.encode(&val).unwrap();
+        assert_eq!(Uncached.encode(&val).unwrap(), entry);
+        assert_eq!(Uncached.decode(&entry).unwrap(), val);
+        assert!(Uncached.decode(b"").is_err());
+        assert!(Uncached.decode(br#""screenshot""#).is_err());
     }
 }

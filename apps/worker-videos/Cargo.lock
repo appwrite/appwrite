@@ -3566,7 +3566,6 @@ dependencies = [
  "appwrite-worker",
  "async-trait",
  "base64 0.22.1",
- "bytes",
  "hex",
  "opentelemetry",
  "redis",
