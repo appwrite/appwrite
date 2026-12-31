@@ -14,7 +14,7 @@ use super::{Extension, Never, Str, Value};
 /// PHP turns canonical decimal integer strings into integer keys
 /// (`$a["7"]` is `$a[7]`, `"07"` and `"-0"` stay strings):
 /// [`ArrayKey::normalize`] applies that rule. [`Array`] stores keys as
-/// given, because some producers (igbinary, object property tables) keep
+/// given, because some producers (object property tables) keep
 /// numeric strings as string keys.
 #[derive(Clone, PartialEq, Eq)]
 pub enum ArrayKey {

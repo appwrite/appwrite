@@ -29,16 +29,16 @@ final class MessagePackCodecTest extends TestCase
 
     public function test_reads_and_writes_the_shared_entries(): void
     {
-        if (! is_file(self::FIXTURE) || ! \function_exists('igbinary_unserialize')) {
-            $this->markTestSkipped('The shared fixture needs the Appwrite repository and igbinary.');
+        if (! is_file(self::FIXTURE)) {
+            $this->markTestSkipped('The shared fixture needs the Appwrite repository.');
         }
         $codec = new MessagePack();
-        /** @var array{cases: list<array{name: string, igbinary: string, entry: string}>} $fixture */
+        /** @var array{cases: list<array{name: string, serialize: string, entry: string}>} $fixture */
         $fixture = json_decode((string) file_get_contents(self::FIXTURE), true, flags: JSON_THROW_ON_ERROR);
         $cases = $fixture['cases'];
         $compressed = 0;
         foreach ($cases as $case) {
-            $value = igbinary_unserialize((string) hex2bin($case['igbinary']));
+            $value = unserialize((string) hex2bin($case['serialize']));
             $entry = (string) hex2bin($case['entry']);
             $this->assertSame(var_export($value, true), var_export($codec->decode($entry), true), $case['name']);
             $ours = $codec->encode($value);
