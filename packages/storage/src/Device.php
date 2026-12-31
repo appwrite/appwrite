@@ -277,13 +277,10 @@ abstract class Device
      * A device may refuse a path that resolves to the whole root, the whole
      * bucket or outside the root.
      *
-     * With `$before`, only files last written in an earlier second are deleted:
-     * storage reports write times in whole seconds, so a file written in the
-     * same second may be newer. A file whose write time is unknown is kept.
-     *
+     * @param  (callable(): bool)|null  $beforeDelete  Return false to stop before the next removal or batch.
      * @throws \InvalidArgumentException When the device refuses the path
      */
-    abstract public function deletePath(string $path, ?\DateTimeImmutable $before = null): bool;
+    abstract public function deletePath(string $path, ?callable $beforeDelete = null): bool;
 
     /**
      * Check if file exists

@@ -741,23 +741,21 @@ class S3 extends Device
      * @throws StorageException When the service kept any of the objects
      * @throws \InvalidArgumentException When the directory is the whole root, the whole bucket or outside the root
      */
-    public function deletePath(string $path, ?\DateTimeImmutable $before = null): bool
+    public function deletePath(string $path, ?callable $beforeDelete = null): bool
     {
         $directory = $this->directory($this->getRoot() . '/' . $path, allowRoot: false);
 
-        $this->deletePrefix($directory, $before);
-
-        return true;
+        return $this->deletePrefix($directory, $beforeDelete);
     }
 
     /**
-     * Delete every object under the directory, or those written before a time, a page of keys per DeleteObjects request.
+     * Delete every object under the directory, a page of keys per DeleteObjects request.
      *
      * @throws StorageException
      * @throws RemoteException When the listing is not a ListObjectsV2 result or cannot be followed, or the service kept any of the objects
      * @throws \InvalidArgumentException
      */
-    private function deletePrefix(string $directory, ?\DateTimeImmutable $before = null): void
+    private function deletePrefix(string $directory, ?callable $beforeDelete = null): bool
     {
         [$uri, $prefix] = $this->prefix($directory);
         $continuationToken = '';
@@ -786,16 +784,9 @@ class S3 extends Device
             $keys = [];
             foreach ($entries as $object) {
                 $key = \is_array($object) ? ($object['Key'] ?? null) : null;
-                if (! \is_string($key)) {
-                    continue;
+                if (\is_string($key)) {
+                    $keys[] = $key;
                 }
-                if ($before instanceof \DateTimeImmutable) {
-                    $modified = $object['LastModified'] ?? null;
-                    if (! \is_string($modified) || new \DateTimeImmutable($modified)->getTimestamp() >= $before->getTimestamp()) {
-                        continue;
-                    }
-                }
-                $keys[] = $key;
             }
 
             if ($keys === []) {
@@ -808,6 +799,9 @@ class S3 extends Device
             }
             $body .= '<Quiet>true</Quiet>';
             $body .= '</Delete>';
+            if ($beforeDelete !== null && ! $beforeDelete()) {
+                return false;
+            }
             $response = $this->call(Method::POST, $uri, $body, ['delete' => ''], headers: ['content-type' => 'application/xml']);
 
             $result = \is_array($response->body) ? $response->body : [];
@@ -836,6 +830,8 @@ class S3 extends Device
                 throw new RemoteException('Failed to delete ' . \count($keys) . ' objects under ' . $directory, $response->code);
             }
         } while ($continuationToken !== '');
+
+        return true;
     }
 
     /**

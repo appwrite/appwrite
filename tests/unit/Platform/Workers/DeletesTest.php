@@ -178,44 +178,36 @@ final class DeletesTest extends TestCase
         }
     }
 
-    /**
-     * A bucket created again under the same ID stores its files in the folder the
-     * deleted one used, and its uploads can land before the cleanup runs.
-     */
     public function testDeletingABucketKeepsTheFilesOfOneCreatedAgainUnderItsId(): void
     {
         $directory = sys_get_temp_dir() . '/bucket-delete-' . bin2hex(random_bytes(8));
         $device = new Local($directory);
-        $deletedAt = new \DateTimeImmutable('-1 minute');
         $old = $device->getPath('uploads/old.txt');
+        $shared = $device->getPath('uploads/shared.txt');
         $new = $device->getPath('uploads/new.txt');
-        $device->write($old, new Stream('old'));
-        $device->write($new, new Stream('new'));
-        touch($old, $deletedAt->getTimestamp() - 10);
-        touch($new, $deletedAt->getTimestamp() + 10);
-
-        $collection = $this->createIdleUploads(['old' => []]);
+        $collection = $this->createIdleUploads(['old' => [], 'alias' => [], 'new' => []]);
         $monitors = Config::getParam('collections', [])['console']['monitors'];
         $this->database->createCollection(Collection::create(id: 'monitors', attributes: $monitors['attributes'], indexes: $monitors['indexes']));
         $bucket = $this->database->getDocument('buckets', 'uploads');
+        $this->database->deleteDocument('buckets', 'uploads');
+        $replacement = $this->createUploadRows(['other' => [], 'new' => []]);
+        foreach ([[$collection, 'old', $old], [$collection, 'alias', $shared], [$collection, 'new', $new],
+            [$replacement, 'other', $shared], [$replacement, 'new', $new]] as [$table, $id, $path]) {
+            $this->database->updateDocument($table, $id, new Document(['path' => $path]));
+        }
 
+        $project = new Document(['$id' => 'project', '$sequence' => '1']);
+        $message = new DeleteMessage(project: $project, type: DELETE_TYPE_DOCUMENT, document: $bucket);
         try {
-            $this->work(
-                new DeleteMessage(
-                    project: new Document(['$id' => 'project', '$sequence' => '1']),
-                    type: DELETE_TYPE_DOCUMENT,
-                    document: $bucket,
-                    datetime: DateTime::format(\DateTime::createFromImmutable($deletedAt)),
-                ),
-                $this->database,
-                $this->database,
-                project: new Document(['$id' => 'project', '$sequence' => '1']),
-                deviceForFiles: $device,
-            );
-
+            foreach ([$old, $shared, $new] as $path) {
+                $device->write($path, new Stream('contents'));
+            }
+            $this->work($message, $this->database, $this->database, project: $project, deviceForFiles: $device);
             $this->assertFileDoesNotExist($old);
+            $this->assertFileExists($shared);
             $this->assertFileExists($new);
-            $this->assertNotContains($collection, array_map(static fn (Document $left): string => $left->getId(), $this->database->listCollections(100)));
+            $this->assertFalse($this->database->collectionExists($collection));
+            $this->assertTrue($this->database->collectionExists($replacement));
         } finally {
             $device->deletePath('uploads');
             rmdir($directory);
@@ -743,6 +735,13 @@ final class DeletesTest extends TestCase
         }
         $buckets = $collections['projects']['buckets'];
         $this->database->createCollection(Collection::create(id: 'buckets', attributes: $buckets['attributes'], indexes: $buckets['indexes']));
+        return $this->createUploadRows($uploads);
+    }
+
+    /** @param array<string, array<string, mixed>> $uploads */
+    private function createUploadRows(array $uploads): string
+    {
+        $collections = Config::getParam('collections', []);
         $bucket = $this->database->createDocument('buckets', new Document([
             '$id' => 'uploads',
             'name' => 'Uploads',
