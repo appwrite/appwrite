@@ -28,7 +28,7 @@ use super::hooks::{error, preflight, shutdown};
 use super::{Credential, Group, Platform, ProjectPhase, Route, layers};
 use crate::database::Project;
 use crate::shadow::{DryRun, Outcome, WriteResult};
-use crate::telemetry::{Matched, SLOW_ANSWER, UserSize};
+use crate::telemetry::{Matched, Resources, SLOW_ANSWER, UserSize};
 use crate::unported::{self, Disabled, Reason};
 use crate::{Result, network};
 
@@ -54,7 +54,8 @@ async fn dispatch(platform: &Platform, mut request: Request) -> Response {
         None => (platform.routes.wildcard.clone(), Vec::new()),
     };
     if platform.routes.disabled(&route) {
-        return decline(&state, &route, Disabled, crate::ErrorType::GeneralNotImplemented);
+        let resources = path_resources(&params);
+        return decline(&state, &route, resources, Disabled, crate::ErrorType::GeneralNotImplemented);
     }
     if state.is_shadow() && !crate::shadow::serves(request.method()) {
         // The shadow layer let the write through as a possible dry run: its route must have
@@ -143,8 +144,20 @@ async fn served_host(context: &mut Context, platform_db: &utopia_database::Datab
     }
 }
 
-/// Decline a matched request before any of its hooks or action run.
-fn decline(state: &super::State, route: &Route, reason: impl Reason, kind: crate::ErrorType) -> Response {
+/// The containers `params`, a matched route's path parameters, name ([`Resources::of`]).
+fn path_resources(params: &[(String, String)]) -> Resources {
+    Resources::of(|name| params.iter().find(|(param, _)| param == name).map(|(_, value)| value.as_str()))
+}
+
+/// Decline a matched request before any of its hooks or action run. Its access line still names
+/// the route and the containers its path names (`resources`).
+fn decline(
+    state: &super::State,
+    route: &Route,
+    resources: Resources,
+    reason: impl Reason,
+    kind: crate::ErrorType,
+) -> Response {
     tracing::info!(
         reason = reason.name(),
         route = route.path(),
@@ -157,9 +170,17 @@ fn decline(state: &super::State, route: &Route, reason: impl Reason, kind: crate
     response.extensions_mut().insert(Matched {
         route: Some(route.path()),
         log_refusals: route.labels().log_refusals && !state.is_shadow(),
+        resources,
         ..Matched::default()
     });
     response
+}
+
+/// The containers `context`'s path names ([`Resources::of`]): its path parameters only.
+fn context_resources(context: &Context) -> Resources {
+    Resources::of(|name| {
+        context.path_params.iter().find(|(param, _)| param == name).and_then(|(_, value)| value.as_str())
+    })
 }
 
 /// Counts a dry run under `outcome` and its route (`shadow.dry_runs`).
@@ -270,10 +291,24 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     let unmatched = std::ptr::eq(Arc::as_ptr(&route), Arc::as_ptr(&platform.routes.wildcard));
     if !route.has_group(Group::Api) && !route.has_group(Group::S3) {
         if request.has_invalid_form_encoding() {
-            return decline(&state, &route, unported::InvalidFormEncoding, crate::ErrorType::GeneralBadRequest);
+            let resources = path_resources(&params);
+            return decline(
+                &state,
+                &route,
+                resources,
+                unported::InvalidFormEncoding,
+                crate::ErrorType::GeneralBadRequest,
+            );
         }
         if !unmatched && request.has_infinite_number() {
-            return decline(&state, &route, unported::InfiniteNumber, crate::ErrorType::GeneralArgumentInvalid);
+            let resources = path_resources(&params);
+            return decline(
+                &state,
+                &route,
+                resources,
+                unported::InfiniteNumber,
+                crate::ErrorType::GeneralArgumentInvalid,
+            );
         }
     }
     let mut context = Context::new(state.clone(), request, route, params);
@@ -295,6 +330,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         return decline(
             &state,
             &context.route,
+            context_resources(&context),
             crate::cache_health::Unavailable,
             crate::ErrorType::GeneralCacheUnavailable,
         );
@@ -373,7 +409,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         log_refusals: context.route.labels().log_refusals && !state.is_shadow(),
         password: context.extensions.remove::<crate::telemetry::PasswordCheck>(),
         auth: context.authenticated(),
-        resources: crate::telemetry::Resources::of(&context.path_params),
+        resources: context_resources(&context),
     };
     let stage = if result.is_err() && state.http.list_timeouts_enabled() {
         context.extensions.remove::<crate::telemetry::ListTimeoutStage>()

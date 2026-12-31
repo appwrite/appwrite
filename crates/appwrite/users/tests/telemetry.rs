@@ -1143,3 +1143,63 @@ async fn the_access_log_names_the_credential_and_samples_only_authenticated_read
 
     remove_databases("access-auth");
 }
+
+/// `GET /v1/storage/buckets/:bucketId/files/:fileId`: a route whose path names a container.
+struct Files;
+
+impl Module for Files {
+    fn name(&self) -> &'static str {
+        "files"
+    }
+
+    fn routes(&self) -> Vec<Route> {
+        vec![appwrite_core::route! {
+            utopia_http::Method::GET, "/v1/storage/buckets/:bucketId/files/:fileId",
+            namespace: "files",
+            name: "getFile",
+            sdk: "get",
+            scopes: &["public"],
+            groups: &[Group::Api],
+            labels: Labels::NONE,
+            action: whoami,
+        }]
+    }
+}
+
+/// A request refused before dispatch (its route switched off) still names the containers its
+/// path names, never the file's ID.
+#[utopia_async::test]
+async fn an_early_refusal_s_access_line_names_the_containers() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
+
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("access-refused", &*telemetry).await;
+    let api = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+        config.access_log = Some(appwrite_core::config::AccessLog { sample_authenticated_2xx_get: 1.0 });
+        config.routes_disabled = vec!["GET /v1/storage/buckets/:bucketId/files/:fileId".to_owned()];
+    })
+    .await
+    .module(&Files);
+    let headers = [("host", "localhost"), ("x-appwrite-project", "active")];
+
+    let lines = access_lines(&captured, async {
+        call(&api, "GET", "/v1/storage/buckets/bucket-1/files/file-secret-1", &headers).await;
+    })
+    .await;
+
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    for field in [
+        "http.route=\"/v1/storage/buckets/:bucketId/files/:fileId\"",
+        "http.response.status_code=405",
+        "bucket.id=\"bucket-1\"",
+        "error.type=\"general_not_implemented\"",
+    ] {
+        assert!(lines[0].contains(field), "{field} is not in {}", lines[0]);
+    }
+    assert!(!lines[0].contains("file-secret-1"), "never a file's ID: {}", lines[0]);
+
+    remove_databases("access-refused");
+}

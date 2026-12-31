@@ -153,15 +153,11 @@ pub struct Resources {
 }
 
 impl Resources {
-    /// The containers of a matched route's path parameters.
-    pub fn of(params: &[(String, serde_json::Value)]) -> Self {
+    /// The containers of a matched route's path parameters, as `path` reads each by name. Only
+    /// path parameters: never the query's or the body's.
+    pub fn of<'a>(path: impl Fn(&str) -> Option<&'a str>) -> Self {
         let param = |names: &[&str]| {
-            params
-                .iter()
-                .find(|(name, _)| names.contains(&name.as_str()))
-                .and_then(|(_, value)| value.as_str())
-                .filter(|value| !value.is_empty())
-                .map(str::to_owned)
+            names.iter().find_map(|name| path(name)).filter(|value| !value.is_empty()).map(str::to_owned)
         };
         Self {
             database: param(&["databaseId"]),
@@ -1696,16 +1692,16 @@ mod tests {
     /// The containers the path names are written; never a document's, row's or file's ID.
     #[test]
     fn the_access_line_names_the_path_s_containers() {
-        let params = |pairs: &[(&str, &str)]| -> Vec<(String, serde_json::Value)> {
-            pairs.iter().map(|(name, value)| ((*name).to_owned(), serde_json::Value::from(*value))).collect()
+        let params = |pairs: &'static [(&'static str, &'static str)]| {
+            Resources::of(|name| pairs.iter().find(|(param, _)| *param == name).map(|(_, value)| *value))
         };
-        let documents = Resources::of(&params(&[("databaseId", "db1"), ("collectionId", "c1"), ("documentId", "d1")]));
+        let documents = params(&[("databaseId", "db1"), ("collectionId", "c1"), ("documentId", "d1")]);
         assert_eq!(documents, Resources { database: Some("db1".into()), collection: Some("c1".into()), bucket: None });
-        let rows = Resources::of(&params(&[("databaseId", "db1"), ("tableId", "t1"), ("rowId", "r1")]));
+        let rows = params(&[("databaseId", "db1"), ("tableId", "t1"), ("rowId", "r1")]);
         assert_eq!(rows.collection.as_deref(), Some("t1"));
-        let files = Resources::of(&params(&[("bucketId", "b1"), ("fileId", "f1")]));
+        let files = params(&[("bucketId", "b1"), ("fileId", "f1")]);
         assert_eq!(files, Resources { bucket: Some("b1".into()), ..Resources::default() });
-        let users = Resources::of(&params(&[("userId", "u2")]));
+        let users = params(&[("userId", "u2")]);
         assert_eq!(users, Resources::default());
 
         let served = served(Some("/v1/databases/:databaseId/collections/:collectionId/documents/:documentId"));
