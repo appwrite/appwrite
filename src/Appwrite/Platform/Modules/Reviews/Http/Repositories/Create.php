@@ -139,7 +139,7 @@ class Create extends Action
         // The id is derived from the project and the repository, so two concurrent creates in one
         // project collide on it instead of both passing the check above.
         try {
-            $repository = $authorization->skip(fn () => $dbForPlatform->createDocument('repositories', new Document([
+            $repository = new Document([
                 '$id' => Id::custom($this->getRepositoryId($project, $provider, $providerRepositoryId)),
                 '$permissions' => $this->getPermissions($project->getAttribute('teamId', ''), $project->getId()),
                 'installationId' => $installation->getId(),
@@ -153,18 +153,10 @@ class Create extends Action
                 'resourceType' => RESOURCE_TYPE_REVIEWS,
                 'providerPullRequestIds' => [],
                 'strength' => $strength,
-            ])));
+            ]);
+            $repository = $authorization->skip(fn () => $repositoryWebhooks->link($vcs, $installation, $dbForPlatform, $repository, $owner, $repositoryName));
         } catch (DuplicateException) {
             throw new Exception(Exception::REVIEW_REPOSITORY_ALREADY_EXISTS);
-        }
-
-        // An app gets every delivery of its installation; any other provider sends the pull
-        // requests and comments reviews need only to a webhook on the repository itself.
-        try {
-            $authorization->skip(fn () => $repositoryWebhooks->ensure($vcs, $installation, $dbForPlatform, $repository, $owner, $repositoryName));
-        } catch (\Throwable $error) {
-            $authorization->skip(fn () => $dbForPlatform->deleteDocument('repositories', $repository->getId()));
-            throw $error;
         }
 
         $response

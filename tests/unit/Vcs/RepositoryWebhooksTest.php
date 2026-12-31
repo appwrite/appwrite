@@ -57,40 +57,26 @@ final class RepositoryWebhooksTest extends TestCase
             ->with('owner', 'repo', 'https://example.com/v1/vcs/gitea/events', 'secret')
             ->willReturn(1);
 
-        $db = $this->createStub(Database::class);
-        $db->method('findOne')->willReturn($this->repository('first'));
+        $db = $this->database();
 
         $installation = new Document(['$sequence' => 1, 'provider' => 'gitea']);
 
         $this->ensure($adapter, $installation, $db, $this->factory('secret'));
     }
 
-    public function testLinksStoredAtTheSameMomentCreateOneWebhook(): void
+    public function testTwoLinksCreateOneWebhook(): void
     {
         $adapter = $this->createMock(Git::class);
         $adapter->method('getSupportedWebhookScopes')->willReturn([Git::WEBHOOK_SCOPE_REPOSITORY]);
         $adapter->expects($this->once())->method('createWebhook')->willReturn(1);
 
-        $db = (new Database(new Memory(), new Cache(new MemoryCache())))
-            ->setDatabase('appwrite')
-            ->setNamespace('webhooks')
-            ->setAuthorization(new Authorization());
-        $db->create();
-        $db->createCollection(Collection::create(id: 'repositories', attributes: [
-            Attribute::string('installationInternalId', 255),
-            Attribute::string('providerRepositoryId', 255),
-        ]));
-
+        $db = $this->database();
         $installation = new Document(['$sequence' => '1', 'provider' => 'gitea']);
 
-        $db->getAuthorization()->skip(function () use ($db, $adapter, $installation): void {
-            // The later link has the smaller id, so only the order they were stored in tells them apart.
-            $first = $db->createDocument('repositories', $this->repository('z'));
-            $second = $db->createDocument('repositories', $this->repository('a'));
-
-            $this->ensure($adapter, $installation, $db, $this->factory('secret'), $second);
-            $this->ensure($adapter, $installation, $db, $this->factory('secret'), $first);
-        });
+        $this->ensure($adapter, $installation, $db, $this->factory('secret'), $this->repository('z'));
+        $this->ensure($adapter, $installation, $db, $this->factory('secret'), $this->repository('a'));
+        $this->assertSame(2, $db->getAuthorization()->skip(fn () => $db->count('repositories')));
+        $this->assertSame(0, $db->getAuthorization()->skip(fn () => $db->count('vcsCommentLocks')));
     }
 
     public function testAdapterFailureIsWrapped(): void
@@ -101,13 +87,22 @@ final class RepositoryWebhooksTest extends TestCase
             ->method('createWebhook')
             ->willThrowException(new \RuntimeException('provider unreachable'));
 
-        $db = $this->createStub(Database::class);
-        $db->method('findOne')->willReturn($this->repository('first'));
+        $db = $this->database();
 
         $installation = new Document(['$sequence' => 1, 'provider' => 'gitea']);
 
-        $this->expectException(Exception::class);
-        $this->ensure($adapter, $installation, $db, $this->factory('secret'));
+        try {
+            $this->ensure($adapter, $installation, $db, $this->factory('secret'));
+            $this->fail('The failed webhook must prevent linking');
+        } catch (Exception $error) {
+            $this->assertSame(Exception::GENERAL_PROVIDER_FAILURE, $error->getType());
+        }
+        $this->assertSame(0, $db->count('repositories'));
+        $this->assertSame(0, $db->count('vcsCommentLocks'));
+        $retry = $this->createMock(Git::class);
+        $retry->method('getSupportedWebhookScopes')->willReturn([Git::WEBHOOK_SCOPE_REPOSITORY]);
+        $retry->expects($this->once())->method('createWebhook')->willReturn(1);
+        $this->ensure($retry, $installation, $db, $this->factory('secret'), $this->repository('second'));
     }
 
     public function testMissingProviderThrows(): void
@@ -116,8 +111,7 @@ final class RepositoryWebhooksTest extends TestCase
         $adapter->method('getSupportedWebhookScopes')->willReturn([Git::WEBHOOK_SCOPE_REPOSITORY]);
         $adapter->expects($this->never())->method('createWebhook');
 
-        $db = $this->createStub(Database::class);
-        $db->method('findOne')->willReturn($this->repository('first'));
+        $db = $this->database();
 
         $installation = new Document(['$id' => 'installation1', '$sequence' => 1]);
 
@@ -127,12 +121,29 @@ final class RepositoryWebhooksTest extends TestCase
         $this->ensure($adapter, $installation, $db, $this->factory('secret'));
     }
 
+    private function database(): Database
+    {
+        $db = (new Database(new Memory(), new Cache(new MemoryCache())))
+            ->setDatabase('appwrite')
+            ->setNamespace('webhooks')
+            ->setAuthorization(new Authorization());
+        $db->getAuthorization()->disable();
+        $db->create();
+        $db->createCollection(Collection::create(id: 'vcsCommentLocks'));
+        $db->createCollection(Collection::create(id: 'repositories', attributes: [
+            Attribute::string('installationInternalId', 255),
+            Attribute::string('providerRepositoryId', 255),
+        ]));
+
+        return $db;
+    }
+
     protected function ensure(Git $adapter, Document $installation, Database $db, Factory $vcsFactory, ?Document $repository = null): void
     {
         \putenv('_APP_VCS_WEBHOOK_URL=https://example.com');
 
         try {
-            (new RepositoryWebhooks($vcsFactory))->ensure($adapter, $installation, $db, $repository ?? $this->repository('first'), 'owner', 'repo');
+            (new RepositoryWebhooks($vcsFactory))->link($adapter, $installation, $db, $repository ?? $this->repository('first'), 'owner', 'repo');
         } finally {
             \putenv('_APP_VCS_WEBHOOK_URL');
         }

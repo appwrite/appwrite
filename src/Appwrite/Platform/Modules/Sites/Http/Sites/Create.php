@@ -257,15 +257,7 @@ class Create extends Base
                 'resourceType' => 'site',
                 'providerPullRequestIds' => []
             ]);
-            $repository = $dbForPlatform->createDocument('repositories', $repository);
-
-            try {
-                $repositoryWebhooks->ensure($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
-            } catch (\Throwable $error) {
-                // A link left behind would count as the one that has the webhook when this is tried again
-                $dbForPlatform->deleteDocument('repositories', $repository->getId());
-                throw $error;
-            }
+            $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
 
             $site->setAttribute('repositoryId', $repository->getId());
             $site->setAttribute('repositoryInternalId', $repository->getSequence());

@@ -317,16 +317,9 @@ class Update extends Base
                 'resourceType' => 'site',
                 'providerPullRequestIds' => []
             ]);
-            $repository = $dbForPlatform->createDocument('repositories', $repository);
+            $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
             $repositoryId = $repository->getId();
             $repositoryInternalId = $repository->getSequence();
-
-            try {
-                $repositoryWebhooks->ensure($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
-            } catch (\Throwable $error) {
-                $dbForPlatform->deleteDocument('repositories', $repository->getId());
-                throw $error;
-            }
         }
 
         // Reconnecting a connected site only moves the site to the new installation, while

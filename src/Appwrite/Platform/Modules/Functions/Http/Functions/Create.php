@@ -358,7 +358,7 @@ class Create extends Base
         if (!empty($providerRepositoryId)) {
             $teamId = $project->getAttribute('teamId', '');
 
-            $repository = $dbForPlatform->createDocument('repositories', new Document([
+            $repository = new Document([
                 '$id' => Id::unique(),
                 '$permissions' => $this->getPermissions($teamId, $project->getId()),
                 'installationId' => $installation->getId(),
@@ -370,14 +370,8 @@ class Create extends Base
                 'resourceInternalId' => $function->getSequence(),
                 'resourceType' => 'function',
                 'providerPullRequestIds' => []
-            ]));
-
-            try {
-                $repositoryWebhooks->ensure($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
-            } catch (\Throwable $error) {
-                $dbForPlatform->deleteDocument('repositories', $repository->getId());
-                throw $error;
-            }
+            ]);
+            $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
 
             $function->setAttribute('repositoryId', $repository->getId());
             $function->setAttribute('repositoryInternalId', $repository->getSequence());
