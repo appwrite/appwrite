@@ -1166,8 +1166,8 @@ impl Module for Files {
     }
 }
 
-/// A request refused before dispatch (its route switched off) still names the containers its
-/// path names, never the file's ID.
+/// A request refused before dispatch (its route switched off, or a replay sent to a live
+/// process) still names its route and the containers its path names, never the file's ID.
 #[utopia_async::test]
 async fn an_early_refusal_s_access_line_names_the_containers() {
     let captured = Captured::default();
@@ -1200,6 +1200,31 @@ async fn an_early_refusal_s_access_line_names_the_containers() {
         assert!(lines[0].contains(field), "{field} is not in {}", lines[0]);
     }
     assert!(!lines[0].contains("file-secret-1"), "never a file's ID: {}", lines[0]);
+
+    // A live process refuses a request marked as a replay the same way, before dispatch.
+    let live = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+        config.access_log = Some(appwrite_core::config::AccessLog { sample_authenticated_2xx_get: 1.0 });
+    })
+    .await
+    .module(&Files);
+    let replay = [
+        ("host", "localhost"),
+        ("x-appwrite-project", "active"),
+        ("content-type", appwrite_core::shadow::REPLAY_CONTENT_TYPE),
+    ];
+    let lines = access_lines(&captured, async {
+        call(&live, "GET", "/v1/storage/buckets/bucket-2/files/file-secret-2", &replay).await;
+    })
+    .await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    for field in [
+        "http.route=\"/v1/storage/buckets/:bucketId/files/:fileId\"",
+        "bucket.id=\"bucket-2\"",
+        "error.type=\"general_not_implemented\"",
+    ] {
+        assert!(lines[0].contains(field), "{field} is not in {}", lines[0]);
+    }
+    assert!(!lines[0].contains("file-secret-2"), "never a file's ID: {}", lines[0]);
 
     remove_databases("access-refused");
 }

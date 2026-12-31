@@ -88,7 +88,16 @@ async fn dispatch(platform: &Platform, mut request: Request) -> Response {
     if crate::shadow::is_replay(&request) || crate::shadow::may_dry_run(&request) {
         counted(&state, Outcome::Live, &route);
         let reason = "A dry run is served in shadow mode only.";
-        return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason));
+        let mut response =
+            refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason));
+        // Its access line still names the route and the containers its path names.
+        let unmatched = std::ptr::eq(Arc::as_ptr(&route), Arc::as_ptr(&platform.routes.wildcard));
+        response.extensions_mut().insert(Matched {
+            route: (!unmatched).then_some(route.path()),
+            resources: path_resources(&params),
+            ..Matched::default()
+        });
+        return response;
     }
     // A `GET` that declares an event writes too: the OAuth2 redirect creates the session.
     let write = !crate::shadow::serves(request.method()) || (!state.is_shadow() && route.event().is_some());
