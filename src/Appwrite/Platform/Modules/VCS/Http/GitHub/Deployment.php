@@ -9,6 +9,7 @@ use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Base as ComputeBase;
 use Appwrite\Vcs\Comment;
 use Appwrite\Vcs\DeliveredCommit;
+use Appwrite\Vcs\Locks;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -310,39 +311,23 @@ trait Deployment
                     if (!$latestComment->isEmpty()) {
                         $latestCommentId = $latestComment->getAttribute('providerCommentId', '');
 
-                        $retries = 0;
-                        $lockAcquired = false;
+                        $locks = new Locks($dbForPlatform);
+                        $commentLock = $latestCommentId;
+                        $holder = $locks->acquire($commentLock);
 
-                        while ($retries < 9) {
-                            $retries++;
-
-                            try {
-                                $dbForPlatform->createDocument('vcsCommentLocks', new Document([
-                                    '$id' => $latestCommentId
-                                ]));
-                                $lockAcquired = true;
-                                break;
-                            } catch (\Throwable $err) {
-                                if ($retries >= 9) {
-                                    Console::warning("Error creating vcs comment lock for " . $latestCommentId . ": " . $err->getMessage());
-                                }
-
-                                \sleep(1);
-                            }
-                        }
-
-                        if ($lockAcquired) {
-                            // Wrap in try/finally to ensure lock file gets deleted
+                        if ($holder !== null) {
                             try {
                                 $comment = new Comment($platform, $vcs->supportsCommentImages());
                                 $comment->parseComment($vcs->getComment($owner, $repositoryName, $latestCommentId));
                                 $comment->addBuild($project, $resource, $resourceType, $commentStatus, $deploymentId, $action, $commentPreviewUrl, $providerCommitHash);
 
-                                $latestCommentId = \strval($vcs->updateComment($owner, $repositoryName, $latestCommentId, $comment->generateComment()));
+                                $body = $comment->generateComment();
+                                $locks->assertHeld($commentLock, $holder);
+                                $latestCommentId = \strval($vcs->updateComment($owner, $repositoryName, $latestCommentId, $body));
                             } catch (\Throwable $e) {
                                 Console::warning("Failed to update PR comment '{$latestCommentId}': " . $e->getMessage());
                             } finally {
-                                $authorization->skip(fn () => $dbForPlatform->deleteDocument('vcsCommentLocks', $latestCommentId));
+                                $locks->release($commentLock, $holder);
                             }
                         }
                     } else {
@@ -383,39 +368,23 @@ trait Deployment
                     foreach ($latestComments as $comment) {
                         $latestCommentId = $comment->getAttribute('providerCommentId', '');
 
-                        $retries = 0;
-                        $lockAcquired = false;
+                        $locks = new Locks($dbForPlatform);
+                        $commentLock = $latestCommentId;
+                        $holder = $locks->acquire($commentLock);
 
-                        while ($retries < 9) {
-                            $retries++;
-
-                            try {
-                                $dbForPlatform->createDocument('vcsCommentLocks', new Document([
-                                    '$id' => $latestCommentId
-                                ]));
-                                $lockAcquired = true;
-                                break;
-                            } catch (\Throwable $err) {
-                                if ($retries >= 9) {
-                                    Console::warning("Error creating vcs comment lock for " . $latestCommentId . ": " . $err->getMessage());
-                                }
-
-                                \sleep(1);
-                            }
-                        }
-
-                        if ($lockAcquired) {
-                            // Wrap in try/finally to ensure lock file gets deleted
+                        if ($holder !== null) {
                             try {
                                 $comment = new Comment($platform, $vcs->supportsCommentImages());
                                 $comment->parseComment($vcs->getComment($owner, $repositoryName, $latestCommentId));
                                 $comment->addBuild($project, $resource, $resourceType, $commentStatus, $deploymentId, $action, '', $providerCommitHash);
 
-                                $latestCommentId = \strval($vcs->updateComment($owner, $repositoryName, $latestCommentId, $comment->generateComment()));
+                                $body = $comment->generateComment();
+                                $locks->assertHeld($commentLock, $holder);
+                                $latestCommentId = \strval($vcs->updateComment($owner, $repositoryName, $latestCommentId, $body));
                             } catch (\Throwable $e) {
                                 Console::warning("Failed to update PR comment '{$latestCommentId}': " . $e->getMessage());
                             } finally {
-                                $authorization->skip(fn () => $dbForPlatform->deleteDocument('vcsCommentLocks', $latestCommentId));
+                                $locks->release($commentLock, $holder);
                             }
                         }
                     }
@@ -669,29 +638,11 @@ trait Deployment
                 }
 
                 if ($resource->getCollection() === 'sites' && !empty($latestCommentId)) {
-                    $retries = 0;
-                    $lockAcquired = false;
+                    $locks = new Locks($dbForPlatform);
+                    $commentLock = $latestCommentId;
+                    $holder = $locks->acquire($commentLock);
 
-                    while ($retries < 9) {
-                        $retries++;
-
-                        try {
-                            $dbForPlatform->createDocument('vcsCommentLocks', new Document([
-                                '$id' => $latestCommentId
-                            ]));
-                            $lockAcquired = true;
-                            break;
-                        } catch (\Throwable $err) {
-                            if ($retries >= 9) {
-                                Console::warning("Error creating vcs comment lock for " . $latestCommentId . ": " . $err->getMessage());
-                            }
-
-                            \sleep(1);
-                        }
-                    }
-
-                    if ($lockAcquired) {
-                        // Wrap in try/finally to ensure lock file gets deleted
+                    if ($holder !== null) {
                         try {
                             $rule = $authorization->skip(fn () => $dbForPlatform->getDocument('rules', $previewRuleId));
 
@@ -701,12 +652,14 @@ trait Deployment
                                 $comment = new Comment($platform, $vcs->supportsCommentImages());
                                 $comment->parseComment($vcs->getComment($owner, $repositoryName, $latestCommentId));
                                 $comment->addBuild($project, $resource, $resourceType, $commentStatus, $deploymentId, $action, $previewUrl, $providerCommitHash);
-                                $vcs->updateComment($owner, $repositoryName, $latestCommentId, $comment->generateComment());
+                                $body = $comment->generateComment();
+                                $locks->assertHeld($commentLock, $holder);
+                                $vcs->updateComment($owner, $repositoryName, $latestCommentId, $body);
                             }
                         } catch (\Throwable $e) {
                             Console::warning("Failed to update PR comment '{$latestCommentId}': " . $e->getMessage());
                         } finally {
-                            $authorization->skip(fn () => $dbForPlatform->deleteDocument('vcsCommentLocks', $latestCommentId));
+                            $locks->release($commentLock, $holder);
                         }
                     }
                 }
