@@ -69,7 +69,6 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Commit copied': 'コミットをコピーしました',
   'Commit:': 'コミット:',
   'Committer:': 'コミッター:',
-  'Appwrite version': 'Appwrite バージョン',
   'Community and enterprise resources':
     'コミュニティおよびエンタープライズ向けリソース',
   'Connect existing repository': '既存のリポジトリを接続',

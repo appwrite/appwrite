@@ -20,6 +20,7 @@ import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useIsLegacyTheme } from '@/hooks/use-is-legacy-theme'
 import { useOptionalCookieConsent } from '@/components/global/providers/CookieConsent'
 import { isPreLaunchModeEnabled } from '@/lib/pre-launch'
+import { getRuntimeConfig } from '@/lib/runtime-config'
 import { LegacyAppwriteIcon } from '@/components/global/shared/LegacyAppwriteBrand'
 import { getFooterPolicyLinks } from '@/lib/legal/policies'
 import {
@@ -753,6 +754,7 @@ export function ConsoleFooter({
   const cookieConsent = useOptionalCookieConsent()
   const isLegacyTheme = useIsLegacyTheme()
   const cloudStatusEnabled = isCloud && features.systemStatus
+  const serverVersion = isCloud ? '' : getRuntimeConfig().appwriteVersion.trim()
   const expandedFooterGroups = getExpandedFooterGroups(
     localMarketing,
     footerCopy,
@@ -1034,6 +1036,18 @@ export function ConsoleFooter({
           <span className="whitespace-nowrap py-1.5 pe-0 ps-2.5 text-[13px] text-muted-foreground">
             © {currentYear} {footerCopy.links.copyrightBrand}
           </span>
+
+          {serverVersion ? (
+            <>
+              <div className="h-4 w-px shrink-0 bg-border" />
+              <span className="whitespace-nowrap py-1.5 text-[13px] text-muted-foreground">
+                <span className="sr-only @[640px]/footer:not-sr-only">
+                  {t('Version')}
+                </span>{' '}
+                <bdi dir="ltr">{serverVersion}</bdi>
+              </span>
+            </>
+          ) : null}
         </div>
       </div>
     </div>

@@ -135,7 +135,6 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Commit:': 'קומיט:',
   Committer: 'מבצע הקומיט',
   'Committer:': 'מבצע הקומיט:',
-  'Appwrite version': 'גרסת Appwrite',
   'Community and enterprise resources': 'משאבי קהילה וארגונים',
   'Community and enterprise resources for self-hosting':
     'משאבי קהילה וארגונים לאירוח עצמי',

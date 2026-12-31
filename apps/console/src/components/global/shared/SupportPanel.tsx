@@ -20,7 +20,6 @@ import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useContactSalesVisibility } from '@/hooks/use-contact-sales-visibility'
 import { navigateToUpgradeWizard } from '@/lib/open-upgrade-wizard'
 import { useDebugOverrides } from '@/lib/debug-overrides'
-import { getRuntimeConfig } from '@/lib/runtime-config'
 import { getSupportHoursInLocalTime } from '@/lib/support'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
@@ -141,7 +140,6 @@ export function SupportPanel({ orgId, onNavigateAway }: SupportPanelProps) {
   const { plan: organizationPlan } = useOrganizationPlan(orgId)
   const { isCloud, features } = useConsoleProfile()
   const cloudStatusEnabled = isCloud && features.systemStatus
-  const serverVersion = isCloud ? '' : getRuntimeConfig().appwriteVersion.trim()
   const { mockCloudStatusAlert } = useDebugOverrides()
   const { data: statusData } = useAppwriteCloudStatus(cloudStatusEnabled)
 
@@ -384,18 +382,6 @@ export function SupportPanel({ orgId, onNavigateAway }: SupportPanelProps) {
           </div>
         </>
       )}
-
-      {serverVersion ? (
-        <>
-          <Separator />
-          <div className="flex items-center justify-between gap-3 px-4 py-3 text-xs text-muted-foreground">
-            <span>{t('Appwrite version')}</span>
-            <bdi dir="ltr" className="min-w-0 select-text break-all font-mono">
-              {serverVersion}
-            </bdi>
-          </div>
-        </>
-      ) : null}
     </>
   )
 }

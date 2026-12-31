@@ -40,7 +40,7 @@ mock.module(configPath, () => ({
   }),
 }))
 
-const { SupportPanel } = await import('@/components/global/shared/SupportPanel')
+const { ConsoleFooter } = await import('@/components/global/layout/Footer')
 
 afterEach(cleanup)
 
@@ -51,10 +51,10 @@ afterAll(async () => {
   await GlobalRegistrator.unregister()
 })
 
-async function renderPanel() {
+async function renderFooter() {
   const router = createRouter({
     routeTree: createRootRoute({
-      component: () => createElement(SupportPanel, {}),
+      component: () => createElement(ConsoleFooter),
     }),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   })
@@ -65,29 +65,29 @@ async function renderPanel() {
       createElement(RouterProvider, { router: router as never }),
     ),
   )
-  await view.findByText('Contact Support')
+  await view.findByText(/^©/)
   return view
 }
 
 test('self-hosted shows the full server version, patch included', async () => {
   isCloud = false
   appwriteVersion = '2.7.5'
-  const view = await renderPanel()
-  expect(view.getByText('Appwrite version')).toBeTruthy()
+  const view = await renderFooter()
+  expect(view.getByText('Version')).toBeTruthy()
   expect(view.getByText('2.7.5')).toBeTruthy()
 })
 
 test('self-hosted hides the row when no version is configured', async () => {
   isCloud = false
   appwriteVersion = ''
-  const view = await renderPanel()
-  expect(view.queryByText('Appwrite version')).toBeNull()
+  const view = await renderFooter()
+  expect(view.queryByText('Version')).toBeNull()
 })
 
 test('Cloud never shows the version', async () => {
   isCloud = true
   appwriteVersion = '2.7.5'
-  const view = await renderPanel()
-  expect(view.queryByText('Appwrite version')).toBeNull()
+  const view = await renderFooter()
+  expect(view.queryByText('Version')).toBeNull()
   expect(view.queryByText('2.7.5')).toBeNull()
 })
