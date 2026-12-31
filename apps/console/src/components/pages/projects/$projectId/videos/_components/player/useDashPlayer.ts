@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import shaka from 'shaka-player'
+import {
+  describeDashFailure,
+  describeShakaErrorDetail,
+  fairPlayPlayerConfig,
+  type DrmFailure,
+} from '@/lib/videos/drm-playback'
 import { playbackFatalMessage } from '@/lib/videos/embed-player-errors'
 import { watchFirstFrame } from '@/lib/videos/first-frame'
 import { mediaReleased, releaseMediaAfter } from '@/lib/videos/media-release'
@@ -126,6 +132,19 @@ export type StreamPlayerState = {
   manifestLoadedAt: number | null
   /** When the first frame was ready to show (see `watchFirstFrame`). */
   firstFrameAt: number | null
+  /** The DRM session of a protected stream, once its license arrived. */
+  drm: StreamDrmInfo | null
+  /** Why a protected stream failed, in the player's own words. */
+  fatalDrm: DrmFailure | null
+}
+
+export type StreamDrmInfo = {
+  /** The key system in use, like `com.widevine.alpha`. */
+  keySystem: string
+  /** `cenc` or `cbcs`, when the manifest named it. */
+  scheme: string | null
+  /** Seconds spent on license requests. */
+  licenseTime: number | null
 }
 
 const INITIAL_STATE: StreamPlayerState = {
@@ -146,6 +165,8 @@ const INITIAL_STATE: StreamPlayerState = {
   requestedAt: null,
   manifestLoadedAt: null,
   firstFrameAt: null,
+  drm: null,
+  fatalDrm: null,
 }
 
 function readBuffered(video: HTMLVideoElement): Array<[number, number]> {
@@ -184,12 +205,12 @@ export function inferSegmentMediaKindForUrl(
 }
 
 function describeShakaError(error: shaka.util.Error): string {
-  const parts = [error.category, error.code].filter((p) => p != null)
-  if (error.data?.length) {
-    parts.push(String(error.data[0]))
-  }
-  return parts.join(' / ')
+  return describeShakaErrorDetail(error)
 }
+
+/** The request filter rewrites only the API's own http(s) URLs. */
+const isHttpUri = (uri: string) =>
+  uri.startsWith('https://') || uri.startsWith('http://')
 
 function variantTracks(player: shaka.Player): shaka.extern.Track[] {
   return player.getVariantTracks().filter((t) => t.type === 'variant')
@@ -255,10 +276,22 @@ function buildAudioTracks(
   }))
 }
 
-export type DashPlayerSource = { url: string; type: 'dash' }
+/**
+ * What Shaka plays: a DASH manifest, or a protected video's CMAF HLS playlist
+ * with FairPlay, which needs its license and certificate URLs.
+ */
+export type DashPlayerSource =
+  | { url: string; type: 'dash' }
+  | {
+      url: string
+      type: 'fairplay'
+      licenseUrl: string
+      certificateUrl: string
+    }
 
 /**
- * Attach a DASH manifest with Shaka Player and collect stream debug telemetry.
+ * Attach a DASH manifest, or CMAF's HLS playlist with FairPlay, with Shaka
+ * Player and collect stream debug telemetry.
  */
 export function useDashPlayer(
   videoRef: RefObject<HTMLVideoElement | null>,
@@ -269,6 +302,9 @@ export function useDashPlayer(
 ) {
   const src = source?.url ?? null
   const sourceType = source?.type ?? null
+  const licenseUrl = source?.type === 'fairplay' ? source.licenseUrl : null
+  const certificateUrl =
+    source?.type === 'fairplay' ? source.certificateUrl : null
   const playerRef = useRef<shaka.Player | null>(null)
   const levelsRef = useRef<StreamVariantInfo[]>([])
   const segmentCounterRef = useRef(0)
@@ -325,7 +361,11 @@ export function useDashPlayer(
     const wallClock = (at: number) => loadStartedAt + (at - startedAt)
     setState({ ...INITIAL_STATE, loadStartedAt })
 
-    if (sourceType !== 'dash') return
+    if (sourceType !== 'dash' && sourceType !== 'fairplay') return
+    const fairPlay =
+      sourceType === 'fairplay' && licenseUrl && certificateUrl
+        ? { licenseUrl, certificateUrl }
+        : null
 
     const stopWatchingFrame = watchFirstFrame(video, (at) => {
       setState((prev) => ({ ...prev, firstFrameAt: wallClock(at) }))
@@ -339,6 +379,67 @@ export function useDashPlayer(
         fatalError: 'Adaptive streaming is not supported in this browser.',
       }))
       return stopWatchingFrame
+    }
+
+    const audience = access === 'console' ? 'console' : 'end-user'
+
+    /**
+     * A critical failure. DRM failures keep the player's own words, and the
+     * first one wins: a license failure also fails the load that waited on it.
+     */
+    const failWith = (
+      error: shaka.util.Error,
+      { load = false }: { load?: boolean } = {},
+    ) => {
+      const drm = describeDashFailure(error, audience, {
+        fairPlay: Boolean(fairPlay),
+      })
+      if (drm && !drm.refusal) {
+        setState((prev) =>
+          prev.fatalDrm
+            ? prev
+            : {
+                ...prev,
+                fatalError: drm.message,
+                fatalStatus: null,
+                fatalDrm: drm,
+              },
+        )
+        return
+      }
+      const status = drm?.refusal
+        ? drm.status
+        : typeof error.data?.[1] === 'number'
+          ? (error.data[1] as number)
+          : null
+      const detail = describeShakaError(error)
+      setState((prev) =>
+        prev.fatalDrm
+          ? prev
+          : {
+              ...prev,
+              fatalError: load
+                ? detail
+                : playbackFatalMessage(status ?? undefined, detail),
+              fatalStatus: status,
+            },
+      )
+    }
+
+    /** The key system in use, once a license opened the stream. */
+    const readDrm = (player: shaka.Player) => {
+      const keySystem = player.keySystem()
+      if (!keySystem) return
+      const scheme = player.drmInfo()?.encryptionScheme ?? null
+      const licenseTime = player.getStats().licenseTime
+      setState((prev) => ({
+        ...prev,
+        drm: {
+          keySystem,
+          scheme,
+          licenseTime: Number.isFinite(licenseTime) ? licenseTime : null,
+        },
+      }))
     }
 
     // The element may still be held by the player this one replaces: see
@@ -357,16 +458,33 @@ export function useDashPlayer(
       const net = created.getNetworkingEngine()
       const RequestType = shaka.net.NetworkingEngine.RequestType
 
+      // Every request carries the viewer's access, license requests included:
+      // the license routes check read access like the segments do.
       const { credentials, headers } = videoStreamRequest(jwt)
-      net?.registerRequestFilter((_type, request) => {
+      net?.registerRequestFilter((type, request) => {
         request.uris = request.uris.map((uri) =>
-          applyVideoStreamAccess(uri, access),
+          isHttpUri(uri) ? applyVideoStreamAccess(uri, access) : uri,
         )
         request.allowCrossSiteCredentials = credentials === 'include'
         Object.assign(request.headers, headers)
+        if (type === RequestType.LICENSE) {
+          pushEvent({
+            kind: 'info',
+            name: 'LICENSE_REQUEST',
+            detail: request.uris[0],
+          })
+        }
       })
 
       net?.registerResponseFilter((type, response, context) => {
+        if (type === RequestType.LICENSE) {
+          pushEvent({
+            kind: 'info',
+            name: 'LICENSE_RESPONSE',
+            detail: `${response.status ?? ''} ${response.uri}`.trim(),
+          })
+          return
+        }
         // Shaka filters a response once all of it has arrived. A `HEAD` request
         // only sniffs the manifest's type.
         if (
@@ -382,6 +500,15 @@ export function useDashPlayer(
           return
         }
         if (type !== RequestType.SEGMENT) return
+        // CMAF segments are served as `video/iso.segment`, the registered type
+        // of ISO BMFF segments, which no browser's Media Source accepts. Shaka's
+        // HLS parser takes the type of a segment URL without an extension from
+        // its response, so it is named as the MP4 it is: without that, FairPlay
+        // on CMAF's HLS playlist fails before it starts.
+        const contentType = response.headers['content-type']
+        if (contentType?.toLowerCase().startsWith('video/iso.segment')) {
+          response.headers['content-type'] = 'video/mp4'
+        }
         const bytes =
           response.data instanceof ArrayBuffer
             ? response.data.byteLength
@@ -424,16 +551,24 @@ export function useDashPlayer(
           detail,
         })
         if (error.severity === shaka.util.Error.Severity.CRITICAL) {
-          const status = error.data?.[1]
-          setState((prev) => ({
-            ...prev,
-            fatalError: playbackFatalMessage(
-              typeof status === 'number' ? status : undefined,
-              detail,
-            ),
-            fatalStatus: typeof status === 'number' ? status : null,
-          }))
+          failWith(error)
         }
+      })
+
+      // License requests, renewals and expiry, for the inspector.
+      created.addEventListener('drmsessionupdate', () => {
+        pushEvent({ kind: 'info', name: 'LICENSE_UPDATED' })
+        readDrm(created)
+      })
+      created.addEventListener('expirationupdated', () => {
+        const expiration = created.getExpiration()
+        pushEvent({
+          kind: 'info',
+          name: 'LICENSE_EXPIRATION',
+          detail: Number.isFinite(expiration)
+            ? new Date(expiration).toISOString()
+            : 'none',
+        })
       })
 
       created.addEventListener('adaptation', () => {
@@ -457,6 +592,10 @@ export function useDashPlayer(
         syncTracks(created)
       })
 
+      // FairPlay plays CMAF's HLS playlist, which names no license server: the
+      // request filter above adds the viewer's access to both URLs.
+      if (fairPlay) created.configure(fairPlayPlayerConfig(fairPlay))
+
       const manifestUrl = applyVideoStreamAccess(src, access)
       pushEvent({ kind: 'info', name: 'LOAD_SOURCE', detail: manifestUrl })
 
@@ -465,10 +604,11 @@ export function useDashPlayer(
         requestedAt: wallClock(performance.now()),
       }))
       void created
-        .load(manifestUrl)
+        .load(manifestUrl, null, fairPlay ? 'application/x-mpegurl' : undefined)
         .then(() => {
           if (cancelled) return
           syncTracks(created)
+          readDrm(created)
           const variants = variantTracks(created)
           pushEvent({
             kind: 'info',
@@ -480,15 +620,15 @@ export function useDashPlayer(
           if (cancelled) return
           const detail =
             err instanceof Error ? err.message : describeShakaError(err)
-          const status =
-            err instanceof Error
-              ? undefined
-              : (err as shaka.util.Error).data?.[1]
-          setState((prev) => ({
-            ...prev,
-            fatalError: detail,
-            fatalStatus: typeof status === 'number' ? status : null,
-          }))
+          if (err instanceof Error) {
+            setState((prev) =>
+              prev.fatalDrm
+                ? prev
+                : { ...prev, fatalError: detail, fatalStatus: null },
+            )
+          } else {
+            failWith(err, { load: true })
+          }
           pushEvent({ kind: 'error', name: 'LOAD_FAILED', detail })
         })
     }
@@ -507,6 +647,8 @@ export function useDashPlayer(
     videoRef,
     src,
     sourceType,
+    licenseUrl,
+    certificateUrl,
     reloadToken,
     pushEvent,
     syncTracks,

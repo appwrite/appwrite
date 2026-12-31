@@ -6044,6 +6044,17 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
+    "slug": "products/videos/drm",
+    "title": "Protect videos with DRM",
+    "description": "Encrypt a video's renditions and license them through your own DRM provider, for Widevine, PlayReady and FairPlay, so only viewers you allow can play it.",
+    "excerpt": "Permissions decide who may request a video's streams, but a viewer who can request the segments can also keep them. DRM closes that gap: Appwrite encrypts a protected video's renditions, and a player can only decrypt them with a license that your DRM provider issues to one viewer's device. You bring your own DRM provider. Appwrite keeps the keys, adds DRM signalling to the manifests it serves, and asks your provider for a license only after it checks that the…",
+    "breadcrumbs": [
+      "Videos",
+      "Guides",
+      "Protect videos with DRM"
+    ]
+  },
+  {
     "slug": "products/videos/inspector",
     "title": "Inspect playback",
     "description": "Use the Appwrite Videos inspector to watch a playback session's experience score, buffer, bitrate, network requests, and manifests.",

@@ -16,14 +16,15 @@ import {
 } from '@/components/ui/popover'
 import {
   isVideoMetadataReady,
+  useOrganizationScopes,
+  useProject,
   useProjectVideo,
   useVideoRenditions,
   videoSourceHasAudio,
 } from '@/lib/react-query/hooks'
-import {
-  formatBitrate,
-  formatResolution,
-} from '@/lib/utils/video-format'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { canManageVideoDrmProviders } from '@/lib/console-access-checks'
+import { formatBitrate, formatResolution } from '@/lib/utils/video-format'
 import { useT } from '@/lib/i18n/translate'
 
 export type VideoOverviewInitialData = {
@@ -47,6 +48,9 @@ export function View({ initialData }: ViewProps = {}) {
   const video = videoFromHook ?? initialData?.video
   const renditions =
     renditionsFromHook?.renditions ?? initialData?.renditions.renditions ?? []
+  const { project } = useProject(projectId)
+  const { features } = useConsoleProfile()
+  const { access } = useOrganizationScopes(project?.teamId)
 
   if (!video) return null
 
@@ -71,6 +75,7 @@ export function View({ initialData }: ViewProps = {}) {
         video={video}
         renditions={renditions}
         variant="featured"
+        drmLinks={canManageVideoDrmProviders(access, features)}
       />
     </VideoPage>
   )
@@ -292,4 +297,3 @@ function FactGroup({
     </div>
   )
 }
-

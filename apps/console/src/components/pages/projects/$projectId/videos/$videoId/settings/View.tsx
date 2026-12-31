@@ -1,4 +1,4 @@
-import type { Models } from '@appwrite.io/console'
+import { VideoOutput, VideoProtection, type Models } from '@appwrite.io/console'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { Trash2 } from 'lucide-react'
@@ -11,7 +11,13 @@ import {
   useProjectVideo,
   useUpdateVideo,
   useUpdateVideoPermissions,
+  useUpdateVideoProtection,
+  useVideoRenditions,
 } from '@/lib/react-query/hooks'
+import { describeVideoDrmError } from '@/lib/videos/drm-errors'
+import { isVideoProtected } from '@/lib/videos/drm'
+import { ProtectionField } from '../../_components/ProtectionField'
+import { useProtectedOutputs } from '../../_components/useProtectedOutputs'
 import { isVideoPublic, withPublicPlayback } from '@/lib/videos/public-playback'
 import { PermissionsEditor } from '../../../auth/PermissionsEditor'
 import { Switch } from '@/components/ui/switch'
@@ -38,6 +44,7 @@ export function View({ initialData }: ViewProps = {}) {
     <VideoPage title={t('Settings')}>
       <NameCard projectId={projectId} video={video} />
       <AccessCard projectId={projectId} video={video} />
+      <ProtectionCard projectId={projectId} video={video} />
       <SourceCard projectId={projectId} video={video} />
       <DeleteCard projectId={projectId} video={video} />
     </VideoPage>
@@ -208,6 +215,123 @@ function AccessCard({
         </Button>
       </div>
     </section>
+  )
+}
+
+/**
+ * DRM protection. It is fixed while the video has renditions: they were
+ * encrypted (or not) when they were made, so they have to be deleted first.
+ */
+function ProtectionCard({
+  projectId,
+  video,
+}: {
+  projectId: string
+  video: Models.Video
+}) {
+  const t = useT()
+  const current = isVideoProtected(video)
+    ? VideoProtection.Drm
+    : VideoProtection.None
+  const [protection, setProtection] = useState<VideoProtection>(current)
+  const updateMutation = useUpdateVideoProtection(projectId, video.$id)
+  const { data: renditionsData } = useVideoRenditions(projectId, video.$id)
+  const renditionCount = renditionsData?.renditions?.length ?? 0
+  const locked = renditionCount > 0
+  const protectedOutputs = useProtectedOutputs(
+    projectId,
+    protection === VideoProtection.Drm,
+  )
+  // Neither protected output can be licensed: warn before the first rendition fails.
+  const unlicensed =
+    protection === VideoProtection.Drm &&
+    protectedOutputs.issueFor(VideoOutput.Cmaf) === 'unlicensed' &&
+    protectedOutputs.issueFor(VideoOutput.Dash) === 'unlicensed'
+
+  useEffect(() => {
+    setProtection(current)
+  }, [current])
+
+  const changed = protection !== current
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!changed || locked) return
+    updateMutation.mutate(protection, {
+      onSuccess: () =>
+        toast.success(
+          protection === VideoProtection.Drm
+            ? t('Video protected with DRM')
+            : t('DRM protection turned off'),
+        ),
+      onError: (error) => {
+        const described = describeVideoDrmError(error)
+        toast.error(
+          described
+            ? t(described.message)
+            : getErrorMessage(error) || t('Failed to update video'),
+        )
+      },
+    })
+  }
+
+  return (
+    <form
+      id="protection"
+      onSubmit={handleSubmit}
+      className="rounded-xl border border-border bg-card/50 overflow-hidden"
+    >
+      <div className="px-6 py-4">
+        <h3 className="text-[15px] font-semibold text-foreground">
+          {t('Protection')}
+        </h3>
+        <p className="text-[13px] text-muted-foreground mt-2">
+          {t(
+            'Protected videos are encrypted when renditions are made, and play only with a license from one of your DRM providers.',
+          )}
+        </p>
+      </div>
+      <div className="border-t border-border" />
+      <div className="px-6 py-4 space-y-3">
+        <ProtectionField
+          projectId={projectId}
+          value={protection}
+          onValueChange={setProtection}
+          issue={unlicensed ? 'unlicensed' : null}
+          disabled={locked || updateMutation.isPending}
+        />
+        {locked ? (
+          <p className="text-[12px] text-muted-foreground">
+            {t(
+              "Protection can't change while this video has renditions. Delete its renditions first, then change the protection and create them again.",
+            )}{' '}
+            <Link
+              to="/projects/$projectId/videos/$videoId/renditions"
+              params={{ projectId, videoId: video.$id }}
+              className="text-foreground underline underline-offset-2"
+            >
+              {t('Open renditions')}
+            </Link>
+          </p>
+        ) : changed && protection === VideoProtection.None ? (
+          <p className="text-[12px] text-muted-foreground">
+            {t(
+              'Turning protection off deletes the encryption keys of this video.',
+            )}
+          </p>
+        ) : null}
+      </div>
+      <div className="px-6 py-4 border-t border-border bg-muted/30">
+        <Button
+          type="submit"
+          size="sm"
+          className="h-9 text-[13px]"
+          disabled={!changed || locked || updateMutation.isPending}
+        >
+          {t('Update')}
+        </Button>
+      </div>
+    </form>
   )
 }
 

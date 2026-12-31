@@ -330,6 +330,7 @@ import { Route as PublicProjectsProjectIdUsageMonitorsRouteImport } from './rout
 import { Route as PublicProjectsProjectIdVideosIndexRouteImport } from './routes/_public/projects.$projectId.videos.index'
 import { Route as PublicProjectsProjectIdVideosVideoIdRouteImport } from './routes/_public/projects.$projectId.videos.$videoId'
 import { Route as PublicProjectsProjectIdVideosProfilesRouteImport } from './routes/_public/projects.$projectId.videos.profiles'
+import { Route as PublicProjectsProjectIdVideosProvidersRouteImport } from './routes/_public/projects.$projectId.videos.providers'
 import { Route as DocsReferencesVersionPlatformServiceRouteImport } from './routes/docs/references.$version.$platform.$service'
 import { Route as DocsReferencesVersionModelsModelRouteImport } from './routes/docs/references.$version.models.$model'
 import { Route as PublicOrganizationsOrgIdAgentAutomationsIndexRouteImport } from './routes/_public/organizations.$orgId.agent.automations.index'
@@ -2368,6 +2369,12 @@ const PublicProjectsProjectIdVideosProfilesRoute =
   PublicProjectsProjectIdVideosProfilesRouteImport.update({
     id: '/profiles',
     path: '/profiles',
+    getParentRoute: () => PublicProjectsProjectIdVideosRoute,
+  } as any)
+const PublicProjectsProjectIdVideosProvidersRoute =
+  PublicProjectsProjectIdVideosProvidersRouteImport.update({
+    id: '/providers',
+    path: '/providers',
     getParentRoute: () => PublicProjectsProjectIdVideosRoute,
   } as any)
 const DocsReferencesVersionPlatformServiceRoute =
@@ -4532,6 +4539,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/usage/monitors': typeof PublicProjectsProjectIdUsageMonitorsRoute
   '/projects/$projectId/videos/$videoId': typeof PublicProjectsProjectIdVideosVideoIdRouteWithChildren
   '/projects/$projectId/videos/profiles': typeof PublicProjectsProjectIdVideosProfilesRoute
+  '/projects/$projectId/videos/providers': typeof PublicProjectsProjectIdVideosProvidersRoute
   '/docs/references/$version/$platform/$service': typeof DocsReferencesVersionPlatformServiceRoute
   '/docs/references/$version/models/$model': typeof DocsReferencesVersionModelsModelRoute
   '/organizations/$orgId/agent/': typeof PublicOrganizationsOrgIdAgentIndexRoute
@@ -5073,6 +5081,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/usage/alerts': typeof PublicProjectsProjectIdUsageAlertsRoute
   '/projects/$projectId/usage/monitors': typeof PublicProjectsProjectIdUsageMonitorsRoute
   '/projects/$projectId/videos/profiles': typeof PublicProjectsProjectIdVideosProfilesRoute
+  '/projects/$projectId/videos/providers': typeof PublicProjectsProjectIdVideosProvidersRoute
   '/docs/references/$version/$platform/$service': typeof DocsReferencesVersionPlatformServiceRoute
   '/docs/references/$version/models/$model': typeof DocsReferencesVersionModelsModelRoute
   '/organizations/$orgId/agent': typeof PublicOrganizationsOrgIdAgentIndexRoute
@@ -5639,6 +5648,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/usage/monitors': typeof PublicProjectsProjectIdUsageMonitorsRoute
   '/_public/projects/$projectId/videos/$videoId': typeof PublicProjectsProjectIdVideosVideoIdRouteWithChildren
   '/_public/projects/$projectId/videos/profiles': typeof PublicProjectsProjectIdVideosProfilesRoute
+  '/_public/projects/$projectId/videos/providers': typeof PublicProjectsProjectIdVideosProvidersRoute
   '/docs/references/$version/$platform/$service': typeof DocsReferencesVersionPlatformServiceRoute
   '/docs/references/$version/models/$model': typeof DocsReferencesVersionModelsModelRoute
   '/_public/organizations/$orgId/agent/': typeof PublicOrganizationsOrgIdAgentIndexRoute
@@ -6224,6 +6234,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/usage/monitors'
     | '/projects/$projectId/videos/$videoId'
     | '/projects/$projectId/videos/profiles'
+    | '/projects/$projectId/videos/providers'
     | '/docs/references/$version/$platform/$service'
     | '/docs/references/$version/models/$model'
     | '/organizations/$orgId/agent/'
@@ -6765,6 +6776,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/usage/alerts'
     | '/projects/$projectId/usage/monitors'
     | '/projects/$projectId/videos/profiles'
+    | '/projects/$projectId/videos/providers'
     | '/docs/references/$version/$platform/$service'
     | '/docs/references/$version/models/$model'
     | '/organizations/$orgId/agent'
@@ -7330,6 +7342,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/usage/monitors'
     | '/_public/projects/$projectId/videos/$videoId'
     | '/_public/projects/$projectId/videos/profiles'
+    | '/_public/projects/$projectId/videos/providers'
     | '/docs/references/$version/$platform/$service'
     | '/docs/references/$version/models/$model'
     | '/_public/organizations/$orgId/agent/'
@@ -9924,6 +9937,13 @@ declare module '@tanstack/react-router' {
       path: '/profiles'
       fullPath: '/projects/$projectId/videos/profiles'
       preLoaderRoute: typeof PublicProjectsProjectIdVideosProfilesRouteImport
+      parentRoute: typeof PublicProjectsProjectIdVideosRoute
+    }
+    '/_public/projects/$projectId/videos/providers': {
+      id: '/_public/projects/$projectId/videos/providers'
+      path: '/providers'
+      fullPath: '/projects/$projectId/videos/providers'
+      preLoaderRoute: typeof PublicProjectsProjectIdVideosProvidersRouteImport
       parentRoute: typeof PublicProjectsProjectIdVideosRoute
     }
     '/docs/references/$version/$platform/$service': {
@@ -13749,6 +13769,7 @@ const PublicProjectsProjectIdVideosVideoIdRouteWithChildren =
 interface PublicProjectsProjectIdVideosRouteChildren {
   PublicProjectsProjectIdVideosVideoIdRoute: typeof PublicProjectsProjectIdVideosVideoIdRouteWithChildren
   PublicProjectsProjectIdVideosProfilesRoute: typeof PublicProjectsProjectIdVideosProfilesRoute
+  PublicProjectsProjectIdVideosProvidersRoute: typeof PublicProjectsProjectIdVideosProvidersRoute
   PublicProjectsProjectIdVideosIndexRoute: typeof PublicProjectsProjectIdVideosIndexRoute
 }
 
@@ -13758,6 +13779,8 @@ const PublicProjectsProjectIdVideosRouteChildren: PublicProjectsProjectIdVideosR
       PublicProjectsProjectIdVideosVideoIdRouteWithChildren,
     PublicProjectsProjectIdVideosProfilesRoute:
       PublicProjectsProjectIdVideosProfilesRoute,
+    PublicProjectsProjectIdVideosProvidersRoute:
+      PublicProjectsProjectIdVideosProvidersRoute,
     PublicProjectsProjectIdVideosIndexRoute:
       PublicProjectsProjectIdVideosIndexRoute,
   }

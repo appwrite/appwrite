@@ -22,11 +22,14 @@ import {
   Query,
   VideoCodecId,
   VideoOutput,
+  VideoProtection,
   Videos,
   type Models,
 } from '@appwrite.io/console'
 import { withAdminMode } from '@/lib/appwrite/admin-resource-url'
 import { getProjectApiEndpoint, sdk } from '@/lib/appwrite/sdk'
+import type { VideoDrmProviderType } from '@/lib/videos/drm'
+import type { VideoDrmProviderParams } from '@/lib/videos/drm-providers'
 import {
   publicHlsPlayback,
   type PublicHlsPlayback,
@@ -96,11 +99,7 @@ export function getVideoEncodingStatus(
  * report an empty status; treat those as possibly ready.
  */
 export type VideoTimelineState =
-  | 'processing'
-  | 'ready'
-  | 'skipped'
-  | 'error'
-  | 'unknown'
+  'processing' | 'ready' | 'skipped' | 'error' | 'unknown'
 
 export function getVideoTimelineState(
   video: Pick<Models.Video, 'timelineStatus'> | null | undefined,
@@ -158,6 +157,8 @@ export const videoKeys = {
   ) => ['video-user-playback', 'project', projectId, videoId, jwt] as const,
   profiles: (projectId: string | null | undefined) =>
     ['video-profiles', 'project', projectId] as const,
+  providers: (projectId: string | null | undefined) =>
+    ['video-drm-providers', 'project', projectId] as const,
   codecs: (projectId: string | null | undefined) =>
     ['video-codecs', 'project', projectId] as const,
   timeline: (
@@ -254,6 +255,18 @@ export async function fetchVideoProfiles(
     if (batch.length < VIDEO_PROFILES_LIMIT || profiles.length >= page.total)
       return { total: profiles.length, profiles }
   }
+}
+
+/**
+ * The project's DRM providers. A project has at most one per type, so one page
+ * holds them all.
+ */
+export async function fetchVideoDrmProviders(
+  projectId: string,
+): Promise<Models.VideoDrmProviderList> {
+  return sdk.forProject(projectId).project.listVideoDrmProviders({
+    queries: [Query.limit(VIDEO_PROFILES_LIMIT)],
+  })
 }
 
 /** Whether a profile's codec can be packaged as `output` on this instance. */
@@ -540,6 +553,18 @@ export function videoProfilesQueryOptions(
   })
 }
 
+export function videoDrmProvidersQueryOptions(
+  projectId: string | null | undefined,
+  options: { enabled?: boolean } = {},
+) {
+  return queryOptions({
+    queryKey: videoKeys.providers(projectId),
+    queryFn: () => fetchVideoDrmProviders(projectId!),
+    enabled: !!projectId && options.enabled !== false,
+    ...PREFETCHED_QUERY_DEFAULTS,
+  })
+}
+
 export function videoCodecsQueryOptions(projectId: string | null | undefined) {
   return queryOptions({
     queryKey: videoKeys.codecs(projectId),
@@ -673,6 +698,14 @@ export function useVideoCodecs(projectId: string | null | undefined) {
   return useQuery(videoCodecsQueryOptions(projectId))
 }
 
+/** The project's DRM providers; pass `enabled: false` when the caller cannot read them. */
+export function useVideoDrmProviders(
+  projectId: string | null | undefined,
+  options: { enabled?: boolean } = {},
+) {
+  return useQuery(videoDrmProvidersQueryOptions(projectId, options))
+}
+
 // ---------------------------------------------------------------------------
 // Mutations
 // ---------------------------------------------------------------------------
@@ -708,6 +741,30 @@ export function useUpdateVideo(
     onSuccess: async (video) => {
       queryClient.setQueryData(videoKeys.detail(projectId, videoId), video)
       await queryClient.refetchQueries({ queryKey: Dependencies.VIDEOS })
+    },
+  })
+}
+
+/** Turns DRM protection on or off. The API refuses while the video has renditions. */
+export function useUpdateVideoProtection(
+  projectId: string | null | undefined,
+  videoId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (protection: VideoProtection) =>
+      sdk
+        .forProject(projectId!)
+        .videos.update({ videoId: videoId!, protection }),
+    onSuccess: async (video) => {
+      queryClient.setQueryData(videoKeys.detail(projectId, videoId), video)
+      await queryClient.refetchQueries({ queryKey: Dependencies.VIDEOS })
+    },
+    onError: async () => {
+      // A refusal usually means renditions appeared meanwhile: show them.
+      await queryClient.refetchQueries({
+        queryKey: videoKeys.renditions(projectId, videoId),
+      })
     },
   })
 }
@@ -926,6 +983,83 @@ export function useCreateVideoProfiles(projectId: string | null | undefined) {
     onSettled: async () => {
       await queryClient.refetchQueries({
         queryKey: videoKeys.profiles(projectId),
+      })
+    },
+  })
+}
+
+/**
+ * Connect a DRM provider of `type`, or update `providerId` with only the
+ * changed settings, and the communication key when it was typed.
+ */
+export function useSaveVideoDrmProvider(projectId: string | null | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      type,
+      providerId,
+      params,
+    }: {
+      type: VideoDrmProviderType
+      providerId?: string
+      params: VideoDrmProviderParams
+    }) => {
+      const project = sdk.forProject(projectId!).project
+      const { name, enabled, ...axinom } = params
+      if (providerId) {
+        switch (type) {
+          case 'axinom':
+            return project.updateAxinomVideoDrmProvider({
+              providerId,
+              name,
+              enabled,
+              ...axinom,
+            })
+          case 'clearkey':
+            return project.updateClearKeyVideoDrmProvider({
+              providerId,
+              name,
+              enabled,
+            })
+        }
+      }
+      const id = ID.unique()
+      switch (type) {
+        case 'axinom':
+          return project.createAxinomVideoDrmProvider({
+            providerId: id,
+            name,
+            enabled,
+            ...axinom,
+            communicationKeyId: axinom.communicationKeyId ?? '',
+            communicationKey: axinom.communicationKey ?? '',
+          })
+        case 'clearkey':
+          return project.createClearKeyVideoDrmProvider({
+            providerId: id,
+            name,
+            enabled,
+          })
+      }
+    },
+    onSettled: async () => {
+      await queryClient.refetchQueries({
+        queryKey: videoKeys.providers(projectId),
+      })
+    },
+  })
+}
+
+export function useDeleteVideoDrmProvider(
+  projectId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (providerId: string) =>
+      sdk.forProject(projectId!).project.deleteVideoDrmProvider({ providerId }),
+    onSuccess: async () => {
+      await queryClient.refetchQueries({
+        queryKey: videoKeys.providers(projectId),
       })
     },
   })
