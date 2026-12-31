@@ -38,6 +38,7 @@ use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate as DuplicateException;
 use Utopia\Database\Id;
+use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Roles;
 use Utopia\Http\Request;
@@ -376,8 +377,8 @@ class Create extends Base
                 $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
             } catch (\Throwable $error) {
                 // Left behind, the function would look connected and refuse the same request when it is tried again
-                $authorization->skip(fn () => $dbForPlatform->deleteDocument('schedules', $schedule->getId()));
-                $dbForProject->deleteDocument('functions', $function->getId());
+                $authorization->skip(fn () => $dbForPlatform->deleteDocuments('schedules', [Query::equal('$sequence', [$schedule->getSequence()])]));
+                $dbForProject->deleteDocuments('functions', [Query::equal('$sequence', [$function->getSequence()])]);
                 throw $error;
             }
 

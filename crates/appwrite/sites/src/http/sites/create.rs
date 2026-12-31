@@ -140,7 +140,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
             Ok(link) => link,
             Err(error) => {
                 // Left behind, the site would look connected and refuse the same request when it is tried again.
-                db.delete_document("sites", site.id()).await?;
+                db.delete_document_if_sequence("sites", site.id(), &sequence_text(&site)).await?;
                 return Err(error);
             }
         };

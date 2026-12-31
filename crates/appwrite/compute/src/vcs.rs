@@ -8,7 +8,7 @@ use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result};
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
-use utopia_database::{Document, Kind, Query};
+use utopia_database::{Document, Query};
 use utopia_vcs::{Bitbucket, Entire, Git, GitHub, GitLab, Gitea, Origin, WebhookScope};
 
 /// Whether this process has what the provider of `installation` asks of it. One that does not is
@@ -169,42 +169,32 @@ pub async fn link(
     let sequence = sequence_text(installation);
     let digest = hex::encode(Sha256::digest(format!("{sequence}:{id}")));
     let key = format!("hook-{}", &digest[..30]);
-    let lock = match Lock::acquire(&db, &key).await {
-        Ok(lock) => Some(lock),
-        Err(error) if error.is_a(Kind::Duplicate) => None,
-        Err(error) => return Err(error.into()),
-    };
+    let lock = Lock::acquire(&db, &key).await.map_err(|_| Error::new(ErrorType::GeneralResourceLocked))?;
     let result = async {
-        let needs_webhook = if let Some(lock) = &lock {
-            let read = db.with_transaction(|| {
-                db.find_one(
-                    "repositories",
-                    vec![
-                        Query::equal("installationInternalId", [sequence.as_str()]),
-                        Query::equal("providerRepositoryId", [id]),
-                    ],
-                )
-            });
-            let existing = db.authorization().skip(read).await?;
-            if !lock.is_held(&db, &key).await? {
-                return Err(Error::new(ErrorType::GeneralResourceLocked));
-            }
-            existing.is_empty()
-        } else {
-            // The first holder may still fail, so its unconfirmed link cannot stand in for a webhook.
-            true
-        };
+        let read = db.with_transaction(|| {
+            db.find_one(
+                "repositories",
+                vec![
+                    Query::equal("installationInternalId", [sequence.as_str()]),
+                    Query::equal("providerRepositoryId", [id]),
+                ],
+            )
+        });
+        let existing = db.authorization().skip(read).await?;
+        if !lock.is_held(&db, &key).await? {
+            return Err(Error::new(ErrorType::GeneralResourceLocked));
+        }
         let link = db.create_document("repositories", link).await?;
-        if needs_webhook && let Err(error) = create_webhook(context.config(), adapter, installation, repository).await {
+        if existing.is_empty()
+            && let Err(error) = create_webhook(context.config(), adapter, installation, repository).await
+        {
             db.delete_document("repositories", link.id()).await?;
             return Err(error);
         }
         Ok(link)
     }
     .await;
-    if let Some(lock) = lock {
-        lock.release(&db).await;
-    }
+    lock.release(&db).await;
     result
 }
 

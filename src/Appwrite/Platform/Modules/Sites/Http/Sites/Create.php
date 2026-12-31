@@ -21,6 +21,7 @@ use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate as DuplicateException;
 use Utopia\Database\Id;
+use Utopia\Database\Query;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
@@ -262,7 +263,7 @@ class Create extends Base
                 $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
             } catch (\Throwable $error) {
                 // Left behind, the site would look connected and refuse the same request when it is tried again
-                $dbForProject->deleteDocument('sites', $site->getId());
+                $dbForProject->deleteDocuments('sites', [Query::equal('$sequence', [$site->getSequence()])]);
                 throw $error;
             }
 

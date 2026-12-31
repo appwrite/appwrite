@@ -17,8 +17,8 @@ class RepositoryWebhooks
     }
 
     /**
-     * Wait for the first link to finish. If it outlasts the wait, request a webhook for this
-     * link too, since the first provider call may still fail.
+     * Store the link under the same lock as its webhook. A second link must wait for the
+     * first provider call to succeed or for the failed link to be removed.
      */
     public function link(
         Git $adapter,
@@ -36,20 +36,19 @@ class RepositoryWebhooks
         $repositoryId = $repository->getAttribute('providerRepositoryId');
         $key = 'hook-' . \substr(\hash('sha256', $installation->getSequence() . ':' . $repositoryId), 0, 30);
         $locks = new Locks($dbForPlatform);
-        $holder = $locks->acquire($key, throwOnError: true);
-        try {
-            $needsWebhook = true;
-            if ($holder !== null) {
-                $existing = $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->withTransaction(fn () => $dbForPlatform->findOne('repositories', [
-                    Query::equal('installationInternalId', [$installation->getSequence()]),
-                    Query::equal('providerRepositoryId', [$repositoryId]),
-                ])));
-                $locks->assertHeld($key, $holder);
-                $needsWebhook = $existing->isEmpty();
-            }
+        $holder = $locks->acquire($key);
+        if ($holder === null) {
+            throw new Exception(Exception::GENERAL_RESOURCE_LOCKED);
+        }
 
+        try {
+            $existing = $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->withTransaction(fn () => $dbForPlatform->findOne('repositories', [
+                Query::equal('installationInternalId', [$installation->getSequence()]),
+                Query::equal('providerRepositoryId', [$repositoryId]),
+            ])));
+            $locks->assertHeld($key, $holder);
             $link = $dbForPlatform->createDocument('repositories', $repository);
-            if ($needsWebhook) {
+            if ($existing->isEmpty()) {
                 try {
                     $this->createWebhook($adapter, $installation, $owner, $repositoryName);
                 } catch (\Throwable $error) {
@@ -60,9 +59,7 @@ class RepositoryWebhooks
 
             return $link;
         } finally {
-            if ($holder !== null) {
-                $locks->release($key, $holder);
-            }
+            $locks->release($key, $holder);
         }
     }
 

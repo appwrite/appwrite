@@ -39,16 +39,13 @@ readonly class Locks
      * Takes a lock, or takes over one left behind, and returns the sequence that proves who holds
      * it. Null when another holder outlasts the wait.
      */
-    public function acquire(string $id, bool $throwOnError = false): ?string
+    public function acquire(string $id): ?string
     {
         for ($attempt = 1; $attempt <= self::ATTEMPTS; $attempt++) {
             try {
                 return $this->take($id);
             } catch (\Throwable $error) {
                 if ($attempt === self::ATTEMPTS) {
-                    if ($throwOnError && !$error instanceof Duplicate) {
-                        throw $error;
-                    }
                     Console::warning('Failed to take vcs lock ' . $id . ': ' . $error->getMessage());
                 }
             }
