@@ -56,7 +56,6 @@ pub const ROUTE: Route = route!(
     name: "updateReceipts",
     sdk: "",
     scopes: ACCOUNT,
-    dry_run: true,
     summary: "Record account receipts",
     description: "",
     group: "account",

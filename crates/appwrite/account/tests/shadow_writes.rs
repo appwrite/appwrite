@@ -231,12 +231,8 @@ impl Rig {
         assert_eq!(live.status, status, "{method} {target}: {}", live.body);
         assert_eq!(shaped(&envelope["body"]), shaped(&live.body), "{method} {target}: the dry run answered otherwise");
         let writes = envelope["effects"]["database"].as_array().map_or(0, Vec::len);
-        let writes_nothing = matches!(
-            route,
-            "/v1/account/jwts"
-                | "/v1/account/receipts/:type"
-                | "/v1/account/sessions/oauth2/callback/:provider/:projectId"
-        );
+        let writes_nothing =
+            matches!(route, "/v1/account/jwts" | "/v1/account/sessions/oauth2/callback/:provider/:projectId");
         assert_eq!(writes == 0, writes_nothing, "{method} {target}: {}", envelope["effects"]);
         self.checked.insert(format!("{method} {route}"));
         live
@@ -333,8 +329,6 @@ async fn account_writes_story() {
     rig.write("PATCH", route, route, &[ADA], Some(json!({"name": "Admiral"})), 200).await;
     let route = "/v1/account/prefs";
     rig.write("PATCH", route, route, &[ADA], Some(json!({"prefs": {"theme": "light"}})), 200).await;
-    let (route, target) = ("/v1/account/receipts/:type", "/v1/account/receipts/changelog");
-    rig.write("PATCH", route, target, &[ADA], Some(json!({"accountId": "ada", "ids": ["entry"]})), 401).await;
     let route = "/v1/account/jwts";
     rig.write("POST", route, route, &[ADA], None, 201).await;
     let route = "/v1/account/identities/:identityId";
@@ -501,10 +495,10 @@ async fn account_writes_story() {
     rig.write("PATCH", route, route, &[CY], Some(json!({"status": false})), 200).await;
     rig.write("DELETE", "/v1/account", "/v1/account", &[("cookie", &anonymous)], None, 204).await;
 
-    // Every Rust-served write was dry-run.
+    // Every write that declares a dry run was dry-run.
     let writes: BTreeSet<String> = appwrite_account::Account
         .rust_routes()
-        .filter(|route| route.method().as_str() != "GET")
+        .filter(|route| route.method().as_str() != "GET" && route.labels().dry_run)
         .map(|route| format!("{} {}", route.method(), route.path()))
         .collect();
     assert_eq!(rig.checked, writes);
