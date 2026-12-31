@@ -114,7 +114,7 @@ appwrite-webhooks = { path = "crates/appwrite/webhooks" }
 php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.3", default-features = false }
 utopia-abuse = { default-features = false, path = "crates/utopia/abuse", version = "0.2.0" }
 utopia-async = { path = "crates/utopia/async", version = "0.1.2" }
-utopia-auth = { path = "crates/utopia/auth", version = "0.2.0" }
+utopia-auth = { path = "crates/utopia/auth", version = "0.2.1" }
 utopia-balancer = { path = "crates/utopia/balancer", version = "0.1.1" }
 utopia-cache = { path = "crates/utopia/cache", version = "0.2.0" }
 utopia-circuit-breaker = { path = "crates/utopia/circuit-breaker", version = "0.1.1", default-features = false }
