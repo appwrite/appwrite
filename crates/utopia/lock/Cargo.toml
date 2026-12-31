@@ -1,10 +1,10 @@
 [package]
 name = "utopia-lock"
 description = "Locks: Redis leases across hosts, in-process mutexes and semaphores, and file locks across processes."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository = "https://github.com/utopia-rs/lock"
 publish.workspace = true
 

@@ -43,8 +43,11 @@ const app = join(import.meta.dir, '..')
 const root = join(app, '../../..')
 const out = join(app, 'data')
 const cache = join(app, 'node_modules/.cache/rustdoc')
-/** The rustdoc JSON schema this script reads. docs.rs builds on nightly, so a new build can move it. */
-const FORMAT = 61
+/**
+ * The rustdoc JSON schemas this script reads. docs.rs builds on nightly, so a new build can move it, and a crate keeps the
+ * schema it was built with until its next release. 62 adds only `extern_abi` on statics and extern types.
+ */
+const FORMATS = [61, 62]
 
 const read = (path: string) => readFileSync(join(root, path), 'utf8')
 const json = <T>(path: string) => JSON.parse(read(path)) as T
@@ -73,7 +76,7 @@ const git = async (...args: string[]) => (await $`git -C ${root} ${args}`.quiet(
 function title(slug: string) {
   const named: Record<string, string> = { clickhouse: 'ClickHouse', openapi: 'OpenAPI' }
   if (named[slug]) return named[slug]
-  if (['http', 'dns', 'dsn', 'cdn', 'cli', 'smtp', 'mqtt', 'nats', 'vcs', 'di'].includes(slug)) return slug.toUpperCase()
+  if (['http', 'dns', 'dsn', 'cdn', 'cli', 'smtp', 'mqtt', 'nats', 'vcs', 'svg', 'di'].includes(slug)) return slug.toUpperCase()
   const words = slug.split('-').join(' ')
   return words[0].toUpperCase() + words.slice(1)
 }
@@ -237,20 +240,32 @@ interface Rustdoc {
 /** The rustdoc JSON of a published crate, from docs.rs (its build of that version, else of the latest); null when unpublished. */
 async function rustdoc(name: string, version: string): Promise<Rustdoc | null> {
   mkdirSync(cache, { recursive: true })
-  const cached = join(cache, `${name}-${version}.json`)
+  let cached = join(cache, `${name}-${version}.json`)
   if (!existsSync(cached)) {
     let response = await fetch(`https://docs.rs/crate/${name}/${version}/json`)
-    if (response.status === 404) response = await fetch(`https://docs.rs/crate/${name}/latest/json`)
+    if (response.status === 404) {
+      // Another version's documentation is never kept under this one, or it would outlast docs.rs's build of it.
+      cached = join(cache, `${name}-latest.json`)
+      response = await fetch(`https://docs.rs/crate/${name}/latest/json`)
+    }
     if (response.status === 404) return null
     if (!response.ok) throw new Error(`docs.rs has no rustdoc JSON for ${name} ${version}: ${response.status}`)
     writeFileSync(cached, Bun.zstdDecompressSync(new Uint8Array(await response.arrayBuffer())))
   }
   const doc = JSON.parse(readFileSync(cached, 'utf8')) as Rustdoc
-  if (doc.format_version !== FORMAT) {
+  if (!FORMATS.includes(doc.format_version)) {
     rmSync(cached)
-    throw new Error(`${name}: rustdoc JSON format ${doc.format_version}, this script reads ${FORMAT}. Update the printers in scripts/generate.ts.`)
+    throw new Error(`${name}: rustdoc JSON format ${doc.format_version}, this script reads ${FORMATS.join(' and ')}. Update the printers in scripts/generate.ts.`)
   }
   return doc
+}
+
+/** The newest version of a crate on crates.io; null when it was never published. */
+async function published(name: string): Promise<string | null> {
+  const response = await fetch(`https://crates.io/api/v1/crates/${name}`, { headers: { 'User-Agent': 'utopia-docs (https://github.com/appwrite/appwrite)' } })
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error(`crates.io did not answer for ${name}: ${response.status}`)
+  return ((await response.json()) as Json).crate.max_version
 }
 
 /** The day crates.io published this version of a crate. */
@@ -602,6 +617,8 @@ function manifest(dir: string) {
 const taxonomy = JSON.parse(readFileSync(join(app, 'content/categories.json'), 'utf8')) as {
   categories: Omit<Category, 'libraries'>[]
   libraries: Record<string, string>
+  /** Libraries no crate will replace, and what Rust uses instead. */
+  unplanned: Record<string, string>
   unlisted: string[]
   debug: string[]
 }
@@ -611,8 +628,9 @@ const unlisted = new Set(taxonomy.unlisted)
 // list leaves them out otherwise, and the site-wide figures never count them.
 const debugOnly = new Set(taxonomy.debug ?? [])
 
-// Published crates only: a crate's page is its docs.rs reference, so one not yet on crates.io waits for its release.
+// Published crates only, at their newest version: docs.rs can take a while to build a release. One whose documentation docs.rs failed to build is listed without its reference.
 const docs = new Map<string, Rustdoc>()
+const versions = new Map<string, string>()
 const crates = []
 // Every crate, published or not: an unpublished one still owns its PHP namespace (the extension can serve
 // `Utopia\Geo\…` before utopia-geo is on crates.io).
@@ -622,11 +640,15 @@ for (const dir of readdirSync(join(root, 'crates/utopia')).map((d) => `crates/ut
   every.push(c)
   if (unlisted.has(c.slug)) continue
   const doc = await rustdoc(c.name, c.version)
-  if (!doc) {
-    console.warn(`${c.name}: not on docs.rs yet, left off the site`)
+  const version = doc?.crate_version === c.version ? c.version : ((await published(c.name)) ?? doc?.crate_version)
+  if (!version) {
+    console.warn(`${c.name}: not on crates.io yet, left off the site`)
     continue
   }
-  docs.set(c.name, doc)
+  if (doc) docs.set(c.name, doc)
+  else console.warn(`${c.name}: docs.rs has no documentation for ${version}, listed without its reference`)
+  if (doc && doc.crate_version !== version) console.warn(`${c.name}: docs.rs has not built ${version} yet, its reference is ${doc.crate_version}'s`)
+  versions.set(c.name, version)
   crates.push(c)
 }
 const slugOf = new Map(crates.map((c) => [c.name, c.slug]))
@@ -775,8 +797,9 @@ const github = await organization()
 const summaries: LibrarySummary[] = []
 for (const c of crates) {
   const php = packages.get(c.slug)
-  const doc = docs.get(c.name)!
-  const { modules, items, reexports } = reference(doc, c.dir)
+  const doc = docs.get(c.name)
+  const version = versions.get(c.name)!
+  const { modules, items, reexports } = doc ? reference(doc, c.dir) : { modules: [], items: [], reexports: [] }
   const guide = exists(`${c.dir}/guide.md`) ? blocks(read(`${c.dir}/guide.md`)) : []
   const overview = modules.find((m) => !m.path)
   // The crate root's page and the library's overview leave out the closing `# PHP` section.
@@ -829,8 +852,8 @@ for (const c of crates) {
       name: c.name,
       crate: c.name.split('-').join('_'),
       dir: c.dir,
-      version: doc.crate_version,
-      docs: `https://docs.rs/${c.name}/${doc.crate_version}`,
+      version,
+      docs: `https://docs.rs/${c.name}/${version}`,
       repository: `https://github.com/utopia-rs/${mirror}`,
       stars: github?.stars.get(mirror) ?? null,
     },
@@ -844,7 +867,7 @@ for (const c of crates) {
       appwrite: usage.get(c.slug) ?? 0,
     },
     size: { rust: count(files(`${c.dir}/src`, '.rs')), php: php?.dir ? count(sources(php.dir)) : null },
-    released: await released(c.name, doc.crate_version),
+    released: await released(c.name, version),
     bench: bench ? benchSummary(bench) : null,
   }
   summaries.push(summary)
@@ -882,7 +905,8 @@ for (const [slug, { composer, dir, version }] of packages) {
     category: taxonomy.libraries[slug] ?? '',
     // Composer descriptions are plain text, but some carry Markdown emphasis (`**easy to use**`).
     description: (composer.description ?? '').replace(/\*\*(.+?)\*\*/g, '$1'),
-    status: 'planned',
+    status: slug in taxonomy.unplanned ? 'unplanned' : 'planned',
+    ...(slug in taxonomy.unplanned ? { replacement: taxonomy.unplanned[slug] } : {}),
     php: { package: composer.name, dir, version },
     rust: null,
     classes: { rust: 0, php: dir ? declared(sources(dir)).length : null },
@@ -938,12 +962,13 @@ const graph: Graph = {
     ...[...dependents].flatMap(([target, users]) => users.map((u) => ({ source: u.slug, target, runtime: 'rust' as const, kinds: [...new Set(u.kinds)] }))),
     ...[...packages].flatMap(([source, { composer }]) => [...packages].filter(([target, t]) => target !== source && kinds(composer, t.composer.name).length).map(([target, t]) => ({ source, target, runtime: 'php' as const, kinds: kinds(composer, t.composer.name) }))),
     // Appwrite reaches a library through PHP either way; the edge says which runtime answers.
-    ...summaries.filter((l) => usage.get(l.slug)).map((l) => ({ source: 'appwrite', target: l.slug, runtime: l.status === 'planned' ? ('php' as const) : ('rust' as const), kinds: ['normal' as const] })),
+    ...summaries.filter((l) => usage.get(l.slug)).map((l) => ({ source: 'appwrite', target: l.slug, runtime: l.status === 'planned' || l.status === 'unplanned' ? ('php' as const) : ('rust' as const), kinds: ['normal' as const] })),
   ],
 }
 write('graph.json', graph)
 
-const on = summaries.filter((l) => l.php && l.status !== 'planned')
-console.log(`generate: ${on.length} of ${summaries.filter((l) => l.php).length} libraries on Rust, ${index.classes.rust} PHP classes served, ${summaries.reduce((n, l) => n + l.counts.items, 0)} documented items → ${relative(root, out)}`)
+const moving = summaries.filter((l) => l.php && l.status !== 'unplanned')
+const on = moving.filter((l) => l.status !== 'planned')
+console.log(`generate: ${on.length} of ${moving.length} libraries on Rust, ${index.classes.rust} PHP classes served, ${summaries.reduce((n, l) => n + l.counts.items, 0)} documented items → ${relative(root, out)}`)
 // Keep the timestamp of a failed run from hiding stale data.
 if (!statSync(join(out, 'index.json')).size) throw new Error('generate: wrote an empty index')

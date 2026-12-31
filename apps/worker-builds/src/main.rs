@@ -104,7 +104,6 @@ fn span(config: &Config, action: &str) -> Span {
 
 async fn connect(config: Config) -> Result<(Arc<BuildsContext>, Worker), Failure> {
     let core = config.core();
-    let runtimes = RuntimeRegistry::for_host(&core.functions_runtimes);
     let signing_key = core.signing_key.clone();
     let storage = Storage::new(&Settings::from_env()).map_err(|error| Failure::new("process.start", error))?;
     let state = State::new(core, Arc::new(DefaultHooks))
@@ -126,7 +125,8 @@ async fn connect(config: Config) -> Result<(Arc<BuildsContext>, Worker), Failure
         usage_publisher,
         http_client: smart_http::http_client(),
         signing_key,
-        runtimes,
+        // Of the state: it reads the list from `_APP_COMPUTE_RUNTIMES_FILE` when that is set.
+        runtimes: RuntimeRegistry::for_host(&state.config.functions_runtimes),
         stages: state.runtime_stages,
     };
     Ok((Arc::new(context), worker))

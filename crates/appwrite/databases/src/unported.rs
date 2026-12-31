@@ -39,12 +39,14 @@ pub enum Unported {
     DatabaseReplicas,
     /// A schema type without a Rust response model.
     SchemaModel,
-    /// A DocumentsDB document list, which Cloud's PHP serves with its own class.
-    SlowQueryLog,
+    /// A schema change whose job goes to a queue this process's broker does not send to.
+    WorkerQueue,
+    /// Cloud's collections API leaves a TablesDB database's tables to PHP, which refuses them.
+    DatabaseType,
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 14] = [
+pub const ALL: [Unported; 15] = [
     Unported::Transaction,
     Unported::TransactionPermissions,
     Unported::DedicatedDatabase,
@@ -58,7 +60,8 @@ pub const ALL: [Unported; 14] = [
     Unported::PoolWait,
     Unported::DatabaseReplicas,
     Unported::SchemaModel,
-    Unported::SlowQueryLog,
+    Unported::WorkerQueue,
+    Unported::DatabaseType,
 ];
 
 impl Reason for Unported {
@@ -77,7 +80,8 @@ impl Reason for Unported {
             Unported::PoolWait => "poolWait",
             Unported::DatabaseReplicas => "databaseReplicas",
             Unported::SchemaModel => "schemaModel",
-            Unported::SlowQueryLog => "slowQueryLog",
+            Unported::WorkerQueue => "workerQueue",
+            Unported::DatabaseType => "databaseType",
         }
     }
 
@@ -96,7 +100,8 @@ impl Reason for Unported {
             Unported::PoolWait => "Lists wait long for the database's connections here.",
             Unported::DatabaseReplicas => "Cloud database replica details are served by PHP.",
             Unported::SchemaModel => "This schema model is served by PHP.",
-            Unported::SlowQueryLog => "This document list is served by PHP.",
+            Unported::WorkerQueue => "Schema changes of this project are served by PHP.",
+            Unported::DatabaseType => "Collections of a TablesDB database are served by PHP.",
         }
     }
 }
@@ -142,7 +147,8 @@ mod tests {
                 "poolWait",
                 "databaseReplicas",
                 "schemaModel",
-                "slowQueryLog",
+                "workerQueue",
+                "databaseType",
             ]
         );
     }

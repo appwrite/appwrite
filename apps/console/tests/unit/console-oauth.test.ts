@@ -7,12 +7,13 @@ import {
 } from '@/lib/utils/console-oauth'
 
 describe('console OAuth login providers', () => {
-  test('offers Google, GitHub, GitLab, and Bitbucket unconditionally', () => {
+  test('offers Google, GitHub, GitLab, Bitbucket, and ChatGPT unconditionally', () => {
     expect(OAUTH_LOGIN_METHODS).toEqual([
       'google',
       'github',
       'gitlab',
       'bitbucket',
+      'chatgpt',
     ])
   })
 

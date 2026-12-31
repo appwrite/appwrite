@@ -57,3 +57,19 @@ async fn schedule(db: &Database, alert: &Document) -> Result<()> {
     }
     Ok(())
 }
+
+/// Undoing an acknowledgement starts the pending step's delay again.
+pub async fn resume(db: &Database, alert: Document) -> Result<Document> {
+    if !is_escalating(&alert) || alert.get("escalatesAt").is_some() {
+        return Ok(alert);
+    }
+    let index = alert.json("escalationStep").and_then(|v| v.as_u64()).unwrap_or_default() as usize;
+    let steps = alert.json("escalationSteps");
+    let Some(step) = steps.as_ref().and_then(|steps| steps.get(index)) else {
+        return Ok(alert);
+    };
+    let delay = step.get("delay").and_then(|v| v.as_i64()).unwrap_or_default();
+    let mut changes = Document::default();
+    changes.put("escalatesAt", Timestamp::now().add_seconds(delay).into());
+    write(db, &alert, changes).await
+}

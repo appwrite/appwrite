@@ -190,4 +190,4 @@ This crate is [`utopia-php/config`](https://github.com/appwrite/appwrite/tree/ma
 
 ## License
 
-BSD-3-Clause. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

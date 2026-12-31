@@ -24,9 +24,9 @@ async fn named_organization(ctx: &ActionContext<'_>) -> Result<(String, String)>
 /// The steps of a request, each naming roles the organization has and members it holds.
 ///
 /// PHP: `Base::parseEscalation()`.
-async fn parse_steps(db: &Database, team: &str, steps: &Value) -> Result<Vec<Step>> {
-    let steps =
-        steps::parse(steps).map_err(|message| Error::with_message(ErrorType::GeneralArgumentInvalid, message))?;
+async fn parse_steps(db: &Database, team: &str, steps: &Value, added: &[&str]) -> Result<Vec<Step>> {
+    let steps = steps::parse(steps, added)
+        .map_err(|message| Error::with_message(ErrorType::GeneralArgumentInvalid, message))?;
 
     let user_ids = steps::user_ids(&steps);
     if !user_ids.is_empty() {

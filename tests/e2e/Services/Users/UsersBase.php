@@ -5217,6 +5217,115 @@ trait UsersBase
         $this->assertEquals('user_not_found', $response['body']['type']);
     }
 
+    public function testDeleteUserPassword(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+        $publicHeaders = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+
+        $password = 'Password123!';
+        $signIn = fn (string $email, string $password): array => $this->client->call(Client::METHOD_POST, '/account/sessions/email', $publicHeaders, [
+            'email' => $email,
+            'password' => $password,
+        ]);
+
+        $users = [];
+        for ($index = 0; $index < 2; $index++) {
+            $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+                'userId' => Id::unique(),
+                'email' => 'delete-password-' . Id::unique() . '@appwrite.io',
+                'password' => $password,
+                'name' => 'Delete Password',
+            ]);
+            $this->assertSame(201, $user['headers']['status-code']);
+            $users[] = $user['body'];
+        }
+        [$user, $other] = $users;
+
+        $session = $signIn($user['email'], $password);
+        $this->assertSame(201, $session['headers']['status-code']);
+        $accountHeaders = array_merge($publicHeaders, [
+            'cookie' => 'a_session_' . $projectId . '=' . $session['cookies']['a_session_' . $projectId],
+        ]);
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $user['$id'] . '/password', $headers);
+        $this->assertSame(204, $response['headers']['status-code']);
+        $this->assertEmpty($response['body']);
+
+        $response = $signIn($user['email'], $password);
+        $this->assertSame(412, $response['headers']['status-code']);
+        $this->assertSame('user_password_reset_required', $response['body']['type']);
+        $this->assertArrayNotHasKey('a_session_' . $projectId, $response['cookies']);
+
+        // Only this user has to reset
+        $this->assertSame(201, $signIn($other['email'], $password)['headers']['status-code']);
+
+        // The session the user still has keeps working, and can set a new password
+        $account = $this->client->call(Client::METHOD_GET, '/account', $accountHeaders);
+        $this->assertSame(200, $account['headers']['status-code']);
+        $changed = 'Changed-' . Id::unique();
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/password', $accountHeaders, [
+            'password' => $changed,
+            'oldPassword' => $password,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(201, $signIn($user['email'], $changed)['headers']['status-code']);
+
+        // A signed-out user resets through password recovery
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $user['$id'] . '/password', $headers);
+        $this->assertSame(204, $response['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_POST, '/account/recovery', $publicHeaders, [
+            'email' => $user['email'],
+            'url' => 'http://localhost/recovery',
+        ]);
+        $this->assertSame(201, $response['headers']['status-code']);
+        $mail = $this->getLastEmailByAddress($user['email'], function ($mail): void {
+            $this->assertStringContainsString('Password Reset', (string) $mail['subject']);
+        });
+        $recovered = 'Recovered-' . Id::unique();
+        $response = $this->client->call(Client::METHOD_PUT, '/account/recovery', $publicHeaders, [
+            'userId' => $user['$id'],
+            'secret' => $this->extractQueryParamsFromEmailLink($mail['html'])['secret'],
+            'password' => $recovered,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(201, $signIn($user['email'], $recovered)['headers']['status-code']);
+
+        // A password set through the Users API counts as a reset
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $user['$id'] . '/password', $headers);
+        $this->assertSame(204, $response['headers']['status-code']);
+        $assigned = 'Assigned-' . Id::unique();
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $user['$id'] . '/password', $headers, [
+            'password' => $assigned,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(201, $signIn($user['email'], $assigned)['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        // A wrong password keeps the generic error, so the reset reveals nothing
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $user['$id'] . '/password', $headers);
+        $this->assertSame(204, $response['headers']['status-code']);
+        $response = $signIn($user['email'], 'Wrong-' . $password);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_invalid_credentials', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/unknown/password', $headers);
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame('user_not_found', $response['body']['type']);
+    }
+
     public function testMFARecoveryCodes(): void
     {
         $projectId = $this->getProject()['$id'];

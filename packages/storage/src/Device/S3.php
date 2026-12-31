@@ -741,13 +741,11 @@ class S3 extends Device
      * @throws StorageException When the service kept any of the objects
      * @throws \InvalidArgumentException When the directory is the whole root, the whole bucket or outside the root
      */
-    public function deletePath(string $path): bool
+    public function deletePath(string $path, ?callable $beforeDelete = null): bool
     {
         $directory = $this->directory($this->getRoot() . '/' . $path, allowRoot: false);
 
-        $this->deletePrefix($directory);
-
-        return true;
+        return $this->deletePrefix($directory, $beforeDelete);
     }
 
     /**
@@ -757,7 +755,7 @@ class S3 extends Device
      * @throws RemoteException When the listing is not a ListObjectsV2 result or cannot be followed, or the service kept any of the objects
      * @throws \InvalidArgumentException
      */
-    private function deletePrefix(string $directory): void
+    private function deletePrefix(string $directory, ?callable $beforeDelete = null): bool
     {
         [$uri, $prefix] = $this->prefix($directory);
         $continuationToken = '';
@@ -801,6 +799,9 @@ class S3 extends Device
             }
             $body .= '<Quiet>true</Quiet>';
             $body .= '</Delete>';
+            if ($beforeDelete !== null && ! $beforeDelete()) {
+                return false;
+            }
             $response = $this->call(Method::POST, $uri, $body, ['delete' => ''], headers: ['content-type' => 'application/xml']);
 
             $result = \is_array($response->body) ? $response->body : [];
@@ -829,6 +830,8 @@ class S3 extends Device
                 throw new RemoteException('Failed to delete ' . \count($keys) . ' objects under ' . $directory, $response->code);
             }
         } while ($continuationToken !== '');
+
+        return true;
     }
 
     /**

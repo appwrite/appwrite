@@ -65,7 +65,9 @@ jobs:
           - worker-executions
           - worker-functions
           - worker-mails
+          - worker-maintenance
           - worker-screenshots
+          - worker-videos
           - worker-webhooks
           - task-schedule-maintenance
     steps:

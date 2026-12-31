@@ -783,6 +783,18 @@ export async function updateUserPassword(
 }
 
 /**
+ * Mutation function to force a user to reset their password
+ */
+export async function deleteUserPassword(projectId: string, userId: string) {
+  if (!projectId || !userId) {
+    throw new Error('Project ID and User ID are required')
+  }
+
+  const projectSdk = sdk.forProject(projectId)
+  return await projectSdk.users.deletePassword({ userId })
+}
+
+/**
  * Mutation function to update user labels
  */
 export async function updateUserLabels(
@@ -1232,6 +1244,23 @@ export function useUpdateUserPassword(
       queryClient.invalidateQueries({
         queryKey: ['user', 'project', projectId, userId],
       })
+    },
+  })
+}
+
+/**
+ * Hook to force a user to reset their password
+ */
+export function useDeleteUserPassword(
+  projectId: string | null | undefined,
+  userId: string | null | undefined,
+) {
+  return useMutation({
+    mutationFn: () => {
+      if (!projectId || !userId) {
+        throw new Error('Project ID and User ID are required')
+      }
+      return deleteUserPassword(projectId, userId)
     },
   })
 }

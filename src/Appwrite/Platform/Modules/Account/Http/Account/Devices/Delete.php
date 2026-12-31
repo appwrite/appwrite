@@ -19,6 +19,7 @@ use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Database\Documents\Project;
+use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Config\Config;
@@ -129,9 +130,9 @@ class Delete extends Action
 
         foreach ($sessions as $session) {
             /** @var Document $session */
-            $authorization->skip(fn () => $dbForProject->deleteDocument('sessions', $session->getId()));
-
             $userId = $session->getAttribute('userId', '');
+            $authorization->skip(fn () => User::endSessions($dbForProject, $userId, [$session->getId()]));
+
             if (!empty($userId)) {
                 $userIds[$userId] = true;
             }

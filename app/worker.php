@@ -12,6 +12,7 @@ use Appwrite\Workers\Jobs;
 use Swoole\Runtime;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
+use Utopia\Database\Cache\Repeater;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Platform\Service;
@@ -87,7 +88,7 @@ if ($requested === [] || \in_array('all', $requested, true)) {
 }
 
 // Same as a single worker: resolve queue + concurrency from config/env.
-// For one worker, `_APP_WORKER_MAX_COROUTINES` still overrides (except databases and maintenance).
+// For one worker, `_APP_WORKER_MAX_COROUTINES` still overrides (except databases).
 // For many, each queue keeps its own cap.
 $jobs = Jobs::resolve($workers, $workersConfig, System::getEnv(...));
 
@@ -181,5 +182,7 @@ $worker
         $span = Span::current() ?? Span::init("worker.{$workerName}");
         $span->finish(error: $error);
     });
+
+$worker->workerStop()->action(Repeater::finish(...));
 
 $worker->start();

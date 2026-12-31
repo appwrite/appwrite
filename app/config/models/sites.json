@@ -50,7 +50,7 @@
                     "examples": [false]
                 },
                 "logging": {
-                    "description": "When disabled, request logs will exclude logs and errors, and site responses will be slightly faster.",
+                    "description": "Deprecated: on Appwrite Cloud, read code output in runtime logs instead. When disabled, request logs will exclude logs and errors, and site responses will be slightly faster.",
                     "type": "boolean",
                     "default": true,
                     "examples": [false]

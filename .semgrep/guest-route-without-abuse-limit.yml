@@ -5,10 +5,13 @@ rules:
       ROLE_GUESTS scope declares no abuse limit. Without one the shared api
       hook applies no limit. Set abuse: &[Limit::attempts(...)] in the route's
       Labels, or narrow the scope. Routes served by PHP (serve: Php) are left
-      to guest-write-without-abuse-limit. Allowlisted: VCS provider webhook
-      receivers (/v1/vcs/*/events), which verify a provider signature,
-      actions that call require_server(context), which refuses guests, and
-      the OAuth2 callback whose action only forwards to the redirect.
+      to guest-write-without-abuse-limit. Allowlisted by path: VCS provider
+      webhook receivers (/v1/vcs/*/events), which verify a provider
+      signature, the Users session routes
+      (/v1/users/:userId/sessions), whose actions refuse guests, and function
+      executions (/v1/functions/:functionId/executions), which are gated by
+      the function's execute permission and have had no limit since 2023.
+      Also the OAuth2 callback whose action only forwards to the redirect.
     languages: [rust]
     severity: WARNING
     metadata:
@@ -45,12 +48,4 @@ rules:
           regex: (?s).*\bscopes:\s*(?:(?:\w+::)*(?:PUBLIC|SESSIONS_WRITE|(?:DOCUMENTS|ROWS|FILES)_(?:READ|WRITE)|EXECUTIONS_WRITE)\s*,|&\[[^\]]*"(?:public|graphql|sessions\.write|(?:documentsdb\.|vectorsdb\.)?documents\.(?:read|write)|rows\.(?:read|write)|files\.(?:read|write)|executions\.write)")
       - metavariable-regex:
           metavariable: $ROUTE
-          regex: (?s)^(?!.*\babuse:)(?!.*\blabels:\s*(?!(?:\w+::)*Labels\b)[\w:]+\s*,)(?!.*"/v1/vcs/[a-z]+/events")
-      - pattern-not-inside: |
-          const $NAME: Route = $ROUTE;
-          ...
-          async fn $ACTION(...) -> $REPLY {
-            ...
-            require_server(...)?;
-            ...
-          }
+          regex: (?s)^(?!.*\babuse:)(?!.*\blabels:\s*(?!(?:\w+::)*Labels\b)[\w:]+\s*,)(?!.*"/v1/(?:vcs/[a-z]+/events|users/:userId/sessions(?:/:sessionId)?|functions/:functionId/executions(?:/:executionId)?)")

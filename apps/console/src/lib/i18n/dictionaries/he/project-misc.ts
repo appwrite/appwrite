@@ -2036,14 +2036,11 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Name after TF_VAR_ must match the variable (usually lowercase). .env files are not loaded.':
     'השם אחרי TF_VAR_ חייב להתאים למשתנה (בדרך כלל באותיות קטנות). קובצי .env אינם נטענים.',
   // Terraform provider promo under the header's Connect button
-  'Manage Appwrite with Terraform':
-    'ניהול Appwrite עם Terraform',
+  'Manage Appwrite with Terraform': 'ניהול Appwrite עם Terraform',
   'You can now use our Terraform provider to manage this project as code. Define databases, storage, functions, and sites in .tf files.':
     'עכשיו אפשר להשתמש בספק ה-Terraform שלנו כדי לנהל את הפרויקט הזה כקוד. הגדירו מסדי נתונים, אחסון, פונקציות ואתרים בקובצי Terraform.',
-  'Set up Terraform':
-    'הגדרת Terraform',
-  'Read docs':
-    'קריאת התיעוד',
+  'Set up Terraform': 'הגדרת Terraform',
+  'Read docs': 'קריאת התיעוד',
   'Terraform loads terraform.tfvars next to your .tf files automatically. Gitignore *.tfvars.':
     'Terraform טוען את terraform.tfvars ליד קובצי ה-.tf אוטומטית. הוסיפו *.tfvars ל-.gitignore.',
   'Pass your API key with TF_VAR_appwrite_api_key or the terraform.tfvars example. Never commit secrets to Git.':
@@ -2217,8 +2214,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'By status': 'לפי סטטוס',
   'By model': 'לפי מודל',
   "Couldn't load AI usage": 'לא ניתן היה לטעון נתוני שימוש של AI',
-  'AI requests and the tokens they used, with breakdowns by status and by model.':
-    'בקשות AI והטוקנים שהן צרכו, עם פירוט לפי סטטוס ולפי מודל.',
+  'What AI requests cost and the tokens they used, with breakdowns by model and by status.':
+    'עלות בקשות ה-AI והטוקנים שבהם השתמשו, עם פילוח לפי מודל ולפי סטטוס.',
   'AI requests made during the selected period. Every request counts, including the ones that failed.':
     'בקשות AI שבוצעו במהלך התקופה שנבחרה. כל בקשה נספרת, גם בקשות שנכשלו.',
   'AI requests during the selected period, by the HTTP status they ended with.':
@@ -2808,6 +2805,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Failed to disconnect installation': 'ניתוק ההתקנה נכשל',
   'Failed to load DNS instructions. Please try again.':
     'טעינת הוראות ה-DNS נכשלה. נסו שוב.',
+  'The resource counts could not be loaded. You can still start the migration.':
+    'לא ניתן היה לטעון את ספירת המשאבים. עדיין אפשר להתחיל את המיגרציה.',
   'Failed to load report': 'טעינת הדוח נכשלה',
   'Failed to retry verification': 'ניסיון האימות מחדש נכשל',
   'Failed to rotate secret': 'החלפת הסוד נכשלה',
@@ -4633,6 +4632,40 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Target is in a denied network': 'היעד נמצא ברשת חסומה',
   'Timed out': 'הזמן הקצוב פג',
   'A rule matched': 'אחד הכללים התקיים',
+  'Returned {code}': 'הוחזר {code}',
+  'Returned {code}, expected {expected}': 'הוחזר {code}, הצפוי היה {expected}',
+  'Unexpected status code, expected {expected}':
+    'קוד סטטוס לא צפוי, הצפוי היה {expected}',
+  'Unexpected answer, expected {expected}':
+    'תשובה לא צפויה, הצפויה הייתה {expected}',
+  'Look for this request in your logs at the time of the check.':
+    'חפשו את הבקשה הזו בלוגים שלכם בזמן הבדיקה.',
+  'The request was refused. Check whether a firewall, rate limit or login blocks requests with the user agent Appwrite-Monitors/1.0.':
+    'הבקשה סורבה. בדקו אם חומת אש, מגבלת קצב או דרישת התחברות חוסמות בקשות עם סוכן המשתמש Appwrite-Monitors/1.0.',
+  'The server reported an error. Look for this request in your logs at the time of the check.':
+    'השרת דיווח על שגיאה. חפשו את הבקשה הזו בלוגים שלכם בזמן הבדיקה.',
+  'Check that the URL and method are still right and that the page still exists.':
+    'בדקו שהכתובת והשיטה עדיין נכונות ושהדף עדיין קיים.',
+  'If this status is fine, add it to the statuses the monitor expects.':
+    'אם הסטטוס הזה תקין, הוסיפו אותו לסטטוסים שהמוניטור מצפה להם.',
+  "Check that the domain's DNS record exists and its nameservers answer.":
+    'בדקו שרשומת ה-DNS של הדומיין קיימת וששרתי השמות שלו עונים.',
+  'Compare the DNS record with the answer the monitor expects. A recent change can take time to spread.':
+    'השוו את רשומת ה-DNS לתשובה שהמוניטור מצפה לה. ייתכן ששינוי אחרון עדיין לא התפשט.',
+  'Check that the server is running and that its firewall allows connections on this port.':
+    'בדקו שהשרת פועל ושחומת האש שלו מאפשרת חיבורים בפורט הזה.',
+  'Check that the certificate is valid and covers this hostname.':
+    'בדקו שהאישור תקף ומכסה את שם המארח הזה.',
+  'Renew the certificate, or check why its automatic renewal has not run.':
+    'חדשו את האישור, או בדקו מדוע החידוש האוטומטי שלו לא פעל.',
+  "Look for this session in the mail server's logs at the time of the check.":
+    'חפשו את הסשן הזה בלוגים של שרת הדואר בזמן הבדיקה.',
+  'Monitors cannot reach private or reserved addresses. Use a public address.':
+    'מוניטורים אינם יכולים להגיע לכתובות פרטיות או שמורות. השתמשו בכתובת ציבורית.',
+  "The target did not finish answering within the monitor's timeout. Look for slow requests at the time of the check.":
+    'היעד לא סיים לענות בתוך הזמן הקצוב של המוניטור. חפשו בקשות איטיות בזמן הבדיקה.',
+  "Compare the check with the rules in the monitor's settings.":
+    'השוו את הבדיקה לכללים שבהגדרות המוניטור.',
   '30 seconds': '30 שניות',
   '1 minute': 'דקה',
   '5 seconds': '5 שניות',
@@ -4640,6 +4673,16 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'From the port': 'לפי הפורט',
   'Upgrade with STARTTLS': 'שדרוג עם STARTTLS',
   'Implicit TLS': 'TLS מובנה',
+  'Days older than 180 days show daily totals':
+    'ימים שלפני יותר מ-180 יום מוצגים כסיכומים יומיים',
+  'Imported data is only available by day':
+    'נתונים מיובאים זמינים רק לפי יום',
+  "Imported data isn't included with these filters":
+    'נתונים מיובאים לא נכללים עם המסננים האלה',
+  'This view covers the last 180 days only':
+    'התצוגה הזו כוללת רק את 180 הימים האחרונים',
+  'Hourly charts and some filters need event detail, which is kept for 180 days.':
+    'תרשימים לפי שעה וחלק מהמסננים צריכים את פרטי האירועים, שנשמרים 180 יום.',
   'Add note': 'הוספת הערה',
   'Edit note': 'עריכת הערה',
   'Delete note': 'מחיקת הערה',
@@ -4941,9 +4984,12 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Project created': 'הפרויקט נוצר',
   'Hide for 24 hours': 'הסתרה ל-24 שעות',
   'First request received.': 'הבקשה הראשונה התקבלה.',
-  'Prompt copied. Paste it into your coding agent.': 'הפרומפט הועתק. הדביקו אותו בסוכן הקוד שלכם.',
-  'Your app reached Appwrite through the SDK.': 'האפליקציה שלכם התחברה ל-Appwrite דרך ה-SDK.',
-  'Your coding agent reached Appwrite through MCP.': 'סוכן הקוד שלכם התחבר ל-Appwrite דרך MCP.',
+  'Prompt copied. Paste it into your coding agent.':
+    'הפרומפט הועתק. הדביקו אותו בסוכן הקוד שלכם.',
+  'Your app reached Appwrite through the SDK.':
+    'האפליקציה שלכם התחברה ל-Appwrite דרך ה-SDK.',
+  'Your coding agent reached Appwrite through MCP.':
+    'סוכן הקוד שלכם התחבר ל-Appwrite דרך MCP.',
   '{amount} in credits pending.': '{amount} בקרדיטים ממתינים לכם.',
   '{amount} in credits added to your organization.':
     '{amount} בקרדיטים נוספו לארגון שלכם.',
@@ -4952,7 +4998,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Connect with an SDK': 'חיבור עם SDK',
   'Connect with MCP': 'חיבור עם MCP',
   'Copy MCP prompt': 'העתקת פרומפט ל-MCP',
-  'Your agent is connected to Appwrite MCP. Paste this prompt into it to build your first app.': 'הסוכן שלכם מחובר ל-Appwrite MCP. הדביקו בו את הפרומפט הזה כדי לבנות את האפליקציה הראשונה שלכם.',
+  'Your agent is connected to Appwrite MCP. Paste this prompt into it to build your first app.':
+    'הסוכן שלכם מחובר ל-Appwrite MCP. הדביקו בו את הפרומפט הזה כדי לבנות את האפליקציה הראשונה שלכם.',
   // Monitors: Uptime
   'How reliable your endpoints were: uptime against your target, the downtime it still allows, and how fast incidents were resolved.':
     'עד כמה נקודות הקצה שלכם היו אמינות: זמינות מול היעד, זמן ההשבתה שעוד מותר, וכמה מהר נפתרו תקריות.',

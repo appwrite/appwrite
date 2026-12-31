@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Query } from '@appwrite.io/console'
 import { useSyncStateFromServer } from '@/hooks/use-sync-state-from-server'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { DomainInput } from '@/components/global/shared/DomainInput'
+import { UpgradePlanLink } from '@/components/global/shared/UpgradePlanLink'
 import {
   buildFunctionUpdateParams,
   createSmtpDomainRule,
@@ -16,14 +18,17 @@ import {
 } from '@/lib/react-query/hooks'
 import { useConsoleVariables } from '@/lib/react-query/hooks/console-variables'
 import { sdk } from '@/lib/appwrite/sdk'
+import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Mail } from 'lucide-react'
+import { AlertCircle, Mail } from 'lucide-react'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
 import {
   functionEmailAddress,
+  isFunctionEmailAllowed,
   isFunctionEmailEnabled,
+  isFunctionEmailRefused,
   suggestFunctionEmailLabel,
   type FunctionWithEmail,
 } from '@/lib/function-email'
@@ -45,6 +50,9 @@ interface FunctionEmailCardProps {
   functionId: string | null | undefined
   region: string | undefined
   func: FunctionWithEmail
+  /** Organization plan, undefined until it loads. */
+  plan: object | null | undefined
+  orgId?: string | null
   disabled?: boolean
 }
 
@@ -56,18 +64,30 @@ interface FunctionEmailCardProps {
  * the function name with a random part like Function and Site domains, and
  * saves it together with the trigger. Custom domains are added on the
  * Domains tab.
+ *
+ * On a plan without email triggers the trigger cannot be turned on. One that
+ * was on before a downgrade can still be turned off.
  */
 export function FunctionEmailCard({
   projectId,
   functionId,
   region,
   func,
+  plan,
+  orgId,
   disabled = false,
 }: FunctionEmailCardProps) {
   const t = useT()
   const queryClient = useQueryClient()
   const { emailDomain } = useConsoleVariables(region)
   const savedEnabled = isFunctionEmailEnabled(func)
+  const emailAllowed = isFunctionEmailAllowed(
+    plan,
+    getActiveProfileFeatures().billing,
+  )
+  const emailRefused = isFunctionEmailRefused(plan)
+  // A trigger that is already on stays in reach, so it can be turned off.
+  const enableLocked = !emailAllowed && !savedEnabled
   const [emailEnabled, setEmailEnabled] = useSyncStateFromServer(savedEnabled)
 
   const {
@@ -105,7 +125,7 @@ export function FunctionEmailCard({
     if (domain === '' && suggestion !== '') setDomain(suggestion)
   }, [domain, suggestion])
 
-  const createsAddress = emailEnabled && needsAddress
+  const createsAddress = emailEnabled && emailAllowed && needsAddress
 
   const updateMutation = useMutation({
     mutationKey: functionEmailMutationKey(functionId),
@@ -126,7 +146,7 @@ export function FunctionEmailCard({
       }
       // Cloud only stores an email domain for a function that takes mail,
       // so the trigger is saved first.
-      if (nextEnabled && needsAddress) {
+      if (nextEnabled && emailAllowed && needsAddress) {
         // The list may have changed in another tab since it loaded.
         const current = await queryClient.fetchQuery({
           ...functionDomainsQueryOptions(
@@ -200,7 +220,7 @@ export function FunctionEmailCard({
               {t('Email trigger')}
             </Label>
             <p className="text-[12px] text-muted-foreground mt-1">
-              {emailEnabled
+              {emailEnabled && !emailRefused
                 ? t('Inbound mail for this function is accepted.')
                 : t('Inbound mail for this function is rejected.')}
             </p>
@@ -209,10 +229,39 @@ export function FunctionEmailCard({
             id="function-email-enabled"
             checked={emailEnabled}
             onCheckedChange={setEmailEnabled}
-            disabled={pending}
+            disabled={pending || enableLocked}
             className="shrink-0"
           />
         </div>
+        {savedEnabled && emailRefused ? (
+          <Alert
+            variant="default"
+            className="border-amber-500/30 bg-amber-500/5"
+          >
+            <AlertCircle className="h-4 w-4 text-amber-500" />
+            <AlertTitle className="text-[13px] font-medium text-amber-600 dark:text-amber-400">
+              {t('Email triggers are not available on your plan')}
+            </AlertTitle>
+            <AlertDescription className="text-[12px] text-amber-600/80 dark:text-amber-400/80">
+              <p>
+                {t(
+                  'Mail to this function is not delivered, even though its email trigger is on.',
+                )}{' '}
+                <UpgradePlanLink
+                  orgId={orgId}
+                  analytics="function-email-locked-upgrade"
+                />{' '}
+                {t('to receive mail again.')}
+              </p>
+            </AlertDescription>
+          </Alert>
+        ) : plan && enableLocked ? (
+          <p className="text-[12px] text-muted-foreground">
+            {t('Email triggers are available on Pro and higher plans.')}{' '}
+            <UpgradePlanLink orgId={orgId} analytics="function-email-upgrade" />{' '}
+            {t('to use email triggers.')}
+          </p>
+        ) : null}
         {addresses.length > 0 ? (
           <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/30 px-3 py-3">
             <Mail className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
@@ -242,7 +291,7 @@ export function FunctionEmailCard({
                 <code className="font-mono">orders@{addresses[0].domain}</code>{' '}
                 {t('reaches this function too.')}
               </p>
-              {!emailEnabled ? (
+              {emailRefused ? null : !emailEnabled ? (
                 <p className="text-[12px] text-muted-foreground">
                   {t(
                     'Enable the email trigger to receive mail at these addresses.',
@@ -274,7 +323,7 @@ export function FunctionEmailCard({
             </p>
           </div>
         ) : null}
-        {projectId && functionId ? (
+        {projectId && functionId && !emailRefused ? (
           <p className="text-[12px] text-muted-foreground">
             <Link
               to="/projects/$projectId/functions/$functionId/domains"

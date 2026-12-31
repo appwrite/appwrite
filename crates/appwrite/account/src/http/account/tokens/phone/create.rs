@@ -36,7 +36,7 @@ pub const ROUTE: Route = route!(
     scopes: SESSIONS_WRITE,
     audit: audit("session.create", ""),
     groups: GROUPS_AUTH,
-    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::Phone), ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::Phone), audit_method: "phone", ..Labels::NONE },
     dry_run: true,
     summary: "Create phone token",
     description: "/docs/references/account/create-token-phone.md",
@@ -101,8 +101,13 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let Some(stored) = stored else {
         return Err(Error::new(ErrorType::UserPhoneNotFound));
     };
-    if let Some(sms) = sms {
-        context.enqueue(&context.config().queue_messaging, &sms).await;
+    if let Some(sms) = sms
+        && let Err(e) = context.enqueue_required(&context.config().queue_messaging, &sms).await
+    {
+        // A code that could not be sent is not kept.
+        unchecked.skip(db.delete_document("tokens", stored.id())).await?;
+        db.purge_cached_document("users", recipient.id()).await?;
+        return Err(e);
     }
     db.purge_cached_document("users", recipient.id()).await?;
     if send {

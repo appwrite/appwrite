@@ -77,14 +77,19 @@ pub(crate) fn is_path_segment(value: &str) -> bool {
     !matches!(value, "" | "." | "..")
 }
 
-/// A repository id, or one part of it, as a single segment of a request path.
+/// A value as a single segment of a request path. `what` names it when it cannot be one.
 ///
 /// PHP: `Git::encodeRepositoryId()`.
-pub(crate) fn encode_repository_id(id: &str) -> Result<String> {
-    if !is_path_segment(id) {
-        return Err(Error::RepositoryNotFound("Repository not found".into()));
+pub(crate) fn encode_segment(value: &str, what: &str) -> Result<String> {
+    if !is_path_segment(value) {
+        return Err(Error::RepositoryNotFound(format!("{what} not found")));
     }
-    Ok(crate::php::rawurlencode(id))
+    Ok(php::rawurlencode(value))
+}
+
+/// `<owner>/<repository>` for a request path, each an own segment.
+pub(crate) fn encode_repository(owner: &str, repository_name: &str) -> Result<String> {
+    Ok(format!("{}/{}", encode_segment(owner, "Repository")?, encode_segment(repository_name, "Repository")?))
 }
 
 /// A branch, tag or commit for a request path. The slashes of a nested name stay.
@@ -94,7 +99,7 @@ pub(crate) fn encode_reference(reference: &str) -> Result<String> {
     if reference.split('/').any(|segment| matches!(segment, "." | "..")) {
         return Err(Error::RepositoryNotFound("Reference not found".into()));
     }
-    Ok(encode_path(reference))
+    Ok(encode_segments(reference))
 }
 
 /// A file or directory for a request path, each segment encoded.
@@ -105,10 +110,9 @@ pub(crate) fn encode_repository_path(path: &str) -> Result<String> {
     if path.split('/').any(|segment| segment == "..") {
         return Err(Error::file_not_found());
     }
-    Ok(encode_path(&path))
+    Ok(encode_segments(&path))
 }
 
-/// A path or ref for a URL: each segment is encoded, so a space, `#` or `?` in one stays part of it.
-pub(crate) fn encode_path(path: &str) -> String {
-    path.split('/').map(crate::php::rawurlencode).collect::<Vec<_>>().join("/")
+fn encode_segments(path: &str) -> String {
+    path.split('/').map(php::rawurlencode).collect::<Vec<_>>().join("/")
 }

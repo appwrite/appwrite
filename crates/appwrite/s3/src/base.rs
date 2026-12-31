@@ -24,6 +24,7 @@ use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::database::unique_id;
 use appwrite_core::event::{self, BucketContext};
 use appwrite_core::platform::{Context, Emission};
+use appwrite_core::resend::Resend;
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType};
 use appwrite_storage::schema::{self, bucket as bucket_attr, file as file_attr};
@@ -634,7 +635,7 @@ pub fn multipart_lock_key(project_id: &str, upload_id: &str) -> String {
 }
 
 struct LockReleaseGuard {
-    lock: Option<Distributed>,
+    lock: Option<Distributed<Resend>>,
     key: String,
 }
 
@@ -663,7 +664,7 @@ where
     F: FnOnce() -> Fut,
     Fut: Future<Output = S3Result<T>>,
 {
-    let lock = Distributed::new(state.lock.redis().clone(), key, ttl);
+    let lock = Distributed::new(state.lock.leases(), key, ttl);
     match lock.acquire(Wait::from_secs_f64(timeout)).await {
         Ok(true) => {}
         Ok(false) => return Err(S3Error::Contention),

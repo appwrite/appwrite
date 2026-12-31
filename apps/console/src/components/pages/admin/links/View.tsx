@@ -30,6 +30,9 @@ const GROUPS = [
     label: 'Users',
     links: [
       { label: 'Block a user', path: '/admin/users/<userId>?action=block&reason=<reason>' },
+      { label: 'Delete a leaked password and sign out', path: '/admin/users/<userId>?action=password&reason=<reason>' },
+      { label: 'Delete several leaked passwords and sign out', path: '/admin/blocks?action=password&users=<userId>,<userId>&reason=<reason>' },
+      { label: 'Sign out everywhere', path: '/admin/users/<userId>?action=sessions&reason=<reason>' },
     ],
   },
   {
@@ -40,6 +43,7 @@ const GROUPS = [
       { label: 'Grant credits', path: '/admin/organizations/<organizationId>?action=credit&amount=50&reason=<reason>' },
       { label: 'Change plan', path: '/admin/organizations/<organizationId>?action=plan&billingPlan=tier-1' },
       { label: 'Refund an invoice', path: '/admin/organizations/<organizationId>?action=refund&invoiceId=<invoiceId>' },
+      { label: 'Cancel an unpaid invoice', path: '/admin/organizations/<organizationId>?action=cancel&invoiceId=<invoiceId>&reason=<reason>' },
     ],
   },
   {

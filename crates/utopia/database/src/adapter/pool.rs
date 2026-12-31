@@ -248,6 +248,7 @@ fn pool_error(error: utopia_pools::Error) -> Error {
         utopia_pools::Error::Exhausted(message) => {
             Error::new(Kind::Exception, message).with_string_code(EXHAUSTED_STATE.as_bytes())
         }
+        utopia_pools::Error::CutShort(message) => super::cut_short(message),
         other => Error::new(Kind::Exception, other.to_string()),
     }
 }
@@ -305,7 +306,7 @@ pub const EXHAUSTED_STATE: &str = "exhausted";
 /// `Pool '...' could not provide a connection ...` `\Exception`, which Cloud's
 /// `Failure::isRefusal()` tells apart by its message.
 pub fn is_exhausted(error: &Error) -> bool {
-    error.kind() == Kind::Exception && error.state() == Some(EXHAUSTED_STATE)
+    error.kind() == Kind::Exception && error.state() == Some(EXHAUSTED_STATE) || super::is_cut_short(error)
 }
 
 /// The message of a call to a feature the pooled adapter lacks
@@ -1334,6 +1335,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
             return pinned.engine_name();
         }
         lock(&self.last).as_ref().map_or("pool", |last| last.engine_name())
+    }
+
+    fn read_pool_identity(&self) -> Option<usize> {
+        Some(self.read_pool().identity())
     }
 
     fn spare_connections(&self) -> Option<Spare> {

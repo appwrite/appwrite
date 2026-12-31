@@ -1,6 +1,5 @@
 //! Core library for `worker-builds`.
 
-pub mod comment;
 pub mod config;
 pub mod entire;
 pub mod git_action;

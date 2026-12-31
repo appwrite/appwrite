@@ -1523,14 +1523,11 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Name after TF_VAR_ must match the variable (usually lowercase). .env files are not loaded.':
     'TF_VAR_ の後ろの名前は変数と一致させる必要があります (通常は小文字)。.env ファイルは読み込まれません。',
   // Terraform provider promo under the header's Connect button
-  'Manage Appwrite with Terraform':
-    'Terraform で Appwrite を管理',
+  'Manage Appwrite with Terraform': 'Terraform で Appwrite を管理',
   'You can now use our Terraform provider to manage this project as code. Define databases, storage, functions, and sites in .tf files.':
     'Terraform プロバイダーで、このプロジェクトをコードとして管理できるようになりました。データベース、ストレージ、Functions、サイトを .tf ファイルで定義できます。',
-  'Set up Terraform':
-    'Terraform をセットアップ',
-  'Read docs':
-    'ドキュメントを読む',
+  'Set up Terraform': 'Terraform をセットアップ',
+  'Read docs': 'ドキュメントを読む',
   'Terraform loads terraform.tfvars next to your .tf files automatically. Gitignore *.tfvars.':
     'Terraform は .tf ファイルの隣の terraform.tfvars を自動で読み込みます。*.tfvars を .gitignore に追加してください。',
   'Pass your API key with TF_VAR_appwrite_api_key or the terraform.tfvars example. Never commit secrets to Git.':
@@ -1704,8 +1701,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'By status': 'ステータス別',
   'By model': 'モデル別',
   "Couldn't load AI usage": 'AI 使用量を読み込めませんでした',
-  'AI requests and the tokens they used, with breakdowns by status and by model.':
-    'AI リクエストと使用されたトークン、およびステータス別とモデル別の内訳。',
+  'What AI requests cost and the tokens they used, with breakdowns by model and by status.':
+    'AI リクエストのコストと使用トークン数。モデル別とステータス別の内訳を表示します。',
   'AI requests made during the selected period. Every request counts, including the ones that failed.':
     '選択期間中に行われた AI リクエスト。失敗したものも含め、すべてのリクエストがカウントされます。',
   'AI requests during the selected period, by the HTTP status they ended with.':
@@ -2314,6 +2311,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Failed to disconnect installation': 'インストールの切断に失敗しました',
   'Failed to load DNS instructions. Please try again.':
     'DNS 手順の読み込みに失敗しました。再試行してください。',
+  'The resource counts could not be loaded. You can still start the migration.':
+    'リソース数を読み込めませんでした。移行はこのまま開始できます。',
   'Failed to load report': 'レポートの読み込みに失敗しました',
   'Failed to retry verification': '検証の再試行に失敗しました',
   'Failed to rotate secret': 'シークレットのローテーションに失敗しました',
@@ -4729,6 +4728,40 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Target is in a denied network': '対象が拒否されたネットワーク内にあります',
   'Timed out': 'タイムアウトしました',
   'A rule matched': 'ルールに一致しました',
+  'Returned {code}': '{code} が返されました',
+  'Returned {code}, expected {expected}':
+    '{code} が返されました (想定: {expected})',
+  'Unexpected status code, expected {expected}':
+    '想定外のステータスコード (想定: {expected})',
+  'Unexpected answer, expected {expected}': '想定外の応答 (想定: {expected})',
+  'Look for this request in your logs at the time of the check.':
+    'チェック時刻のログで、このリクエストを確認してください。',
+  'The request was refused. Check whether a firewall, rate limit or login blocks requests with the user agent Appwrite-Monitors/1.0.':
+    'リクエストが拒否されました。ファイアウォール、レート制限、ログインが、ユーザーエージェント Appwrite-Monitors/1.0 のリクエストをブロックしていないか確認してください。',
+  'The server reported an error. Look for this request in your logs at the time of the check.':
+    'サーバーがエラーを返しました。チェック時刻のログで、このリクエストを確認してください。',
+  'Check that the URL and method are still right and that the page still exists.':
+    'URL とメソッドが正しいか、ページがまだ存在するか確認してください。',
+  'If this status is fine, add it to the statuses the monitor expects.':
+    'このステータスで問題なければ、モニターが想定するステータスに追加してください。',
+  "Check that the domain's DNS record exists and its nameservers answer.":
+    'ドメインの DNS レコードが存在し、ネームサーバーが応答しているか確認してください。',
+  'Compare the DNS record with the answer the monitor expects. A recent change can take time to spread.':
+    'DNS レコードと、モニターが想定する応答を比べてください。最近の変更は反映に時間がかかることがあります。',
+  'Check that the server is running and that its firewall allows connections on this port.':
+    'サーバーが稼働しており、ファイアウォールがこのポートへの接続を許可しているか確認してください。',
+  'Check that the certificate is valid and covers this hostname.':
+    '証明書が有効で、このホスト名を対象としているか確認してください。',
+  'Renew the certificate, or check why its automatic renewal has not run.':
+    '証明書を更新するか、自動更新が実行されていない理由を確認してください。',
+  "Look for this session in the mail server's logs at the time of the check.":
+    'チェック時刻のメールサーバーのログで、このセッションを確認してください。',
+  'Monitors cannot reach private or reserved addresses. Use a public address.':
+    'モニターはプライベートアドレスや予約済みアドレスに接続できません。パブリックアドレスを使用してください。',
+  "The target did not finish answering within the monitor's timeout. Look for slow requests at the time of the check.":
+    '対象がモニターのタイムアウト内に応答を完了しませんでした。チェック時刻の遅いリクエストを確認してください。',
+  "Compare the check with the rules in the monitor's settings.":
+    'チェック結果と、モニターの設定にあるルールを比べてください。',
   '30 seconds': '30 秒',
   '1 minute': '1 分',
   '5 seconds': '5 秒',
@@ -4736,6 +4769,16 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'From the port': 'ポートから判断',
   'Upgrade with STARTTLS': 'STARTTLS でアップグレード',
   'Implicit TLS': '暗黙的 TLS',
+  'Days older than 180 days show daily totals':
+    '180 日より前の日は日次の集計で表示されます',
+  'Imported data is only available by day':
+    'インポートしたデータは日単位でのみ表示できます',
+  "Imported data isn't included with these filters":
+    'これらのフィルターではインポートしたデータは含まれません',
+  'This view covers the last 180 days only':
+    'この表示は直近 180 日間のみが対象です',
+  'Hourly charts and some filters need event detail, which is kept for 180 days.':
+    '時間単位のグラフと一部のフィルターにはイベントの詳細が必要で、詳細は 180 日間保持されます。',
   'Add note': 'メモを追加',
   'Edit note': 'メモを編集',
   'Delete note': 'メモを削除',
@@ -5044,9 +5087,12 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Project created': 'プロジェクト作成:',
   'Hide for 24 hours': '24時間非表示',
   'First request received.': '最初のリクエストを受信しました。',
-  'Prompt copied. Paste it into your coding agent.': 'プロンプトをコピーしました。コーディングエージェントに貼り付けてください。',
-  'Your app reached Appwrite through the SDK.': 'アプリが SDK 経由で Appwrite に接続しました。',
-  'Your coding agent reached Appwrite through MCP.': 'コーディングエージェントが MCP 経由で Appwrite に接続しました。',
+  'Prompt copied. Paste it into your coding agent.':
+    'プロンプトをコピーしました。コーディングエージェントに貼り付けてください。',
+  'Your app reached Appwrite through the SDK.':
+    'アプリが SDK 経由で Appwrite に接続しました。',
+  'Your coding agent reached Appwrite through MCP.':
+    'コーディングエージェントが MCP 経由で Appwrite に接続しました。',
   '{amount} in credits pending.': '{amount} のクレジットが保留中です。',
   '{amount} in credits added to your organization.':
     '{amount} のクレジットが組織に追加されました。',
@@ -5055,11 +5101,13 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Connect with an SDK': 'SDK で接続',
   'Connect with MCP': 'MCP で接続',
   'Copy MCP prompt': 'MCP 用プロンプトをコピー',
-  'Your agent is connected to Appwrite MCP. Paste this prompt into it to build your first app.': 'エージェントは Appwrite MCP に接続済みです。このプロンプトを貼り付けて、最初のアプリを作成しましょう。',
+  'Your agent is connected to Appwrite MCP. Paste this prompt into it to build your first app.':
+    'エージェントは Appwrite MCP に接続済みです。このプロンプトを貼り付けて、最初のアプリを作成しましょう。',
   // Monitors: Uptime
   'How reliable your endpoints were: uptime against your target, the downtime it still allows, and how fast incidents were resolved.':
     'エンドポイントの信頼性: 目標に対する稼働率、残りの許容ダウンタイム、インシデントが解決されるまでの速さ。',
-  'See how reliable your endpoints are': 'エンドポイントの信頼性を確認しましょう',
+  'See how reliable your endpoints are':
+    'エンドポイントの信頼性を確認しましょう',
   'Add an HTTP, DNS, TCP or SMTP check. Its uptime, incidents and error budget show up here as soon as it runs.':
     'HTTP、DNS、TCP、SMTP のチェックを追加してください。実行が始まると、稼働率、インシデント、エラーバジェットがここに表示されます。',
   'Create endpoint check': 'エンドポイントチェックを作成',

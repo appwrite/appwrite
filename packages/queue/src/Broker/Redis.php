@@ -52,9 +52,6 @@ class Redis implements Synchronous, Consumer
         private readonly Connection $receive,
         // Acks and publishing; wrap in Locking when shared by coroutines.
         private readonly Connection $commands,
-        // How an envelope is written and read; Json is what every release so
-        // far has put on the list. See Codec\Compat before changing it on a
-        // queue that already holds messages.
         private readonly Codec $codec = new Json(),
         // Minimum publish age for recovery without a live heartbeat.
         // Keep conservative until all workers and adapters heartbeat.
@@ -432,7 +429,10 @@ class Redis implements Synchronous, Consumer
         $processed = 0;
         $failed = "{$queue->namespace}.failed.{$queue->name}";
 
-        while ($limit === null || $processed < $limit) {
+        // A requeued job can fail again while the sweep runs; it waits for the next one.
+        $remaining = $this->commands->listSize($failed);
+
+        while ($remaining-- > 0 && ($limit === null || $processed < $limit)) {
             $pid = $this->commands->listRange($failed, 1, -1)[0] ?? null;
 
             // No more jobs to retry
@@ -451,8 +451,8 @@ class Redis implements Synchronous, Consumer
                 continue;
             }
 
-            // Wrapped around to a job this sweep already requeued: stop.
-            if ($job->getTimestamp() >= $start) {
+            // Published after this sweep began, as by another sweep running beside it: stop.
+            if ($job->getTimestamp() > $start) {
                 break;
             }
 

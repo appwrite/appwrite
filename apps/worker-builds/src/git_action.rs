@@ -1,13 +1,13 @@
 //! Ports `Appwrite\Deployment\GitAction::run()` for failure reporting back to VCS providers:
 //! commit check, VCS deployment status, and locked PR comment table update.
 
-use std::time::Duration;
-
+use appwrite_compute::comment::{Build, Comment};
+use appwrite_compute::locks::Lock;
+use appwrite_core::config::Config as CoreConfig;
 use appwrite_core::database::documents::Attributes;
 use serde_json::json;
-use utopia_database::{Database, Document, Query, Value};
+use utopia_database::{Database, Query};
 
-use crate::comment::{Comment, CommentBuild};
 use crate::config::Config;
 use crate::payload::{DeploymentPayload, PlatformPayload, ProjectPayload, ResourcePayload};
 use crate::vcs::ProviderAdapter;
@@ -123,32 +123,21 @@ pub async fn report_failure(failed: FailedDeployment<'_>) -> Result<(), String> 
         .map_err(|e| e.to_string())?;
     }
 
-    // 3. PR comment (serialized via vcsCommentLocks document)
-    if deployment.provider_comment_id.is_empty() {
+    // 3. PR comment. The builds of one pull request share it, so it is changed under a lock.
+    let comment_id = &deployment.provider_comment_id;
+    if comment_id.is_empty() {
         return Ok(());
     }
-    let comment_id = &deployment.provider_comment_id;
-    let mut attempts = 0;
-    loop {
-        let mut lock_doc = Document::empty();
-        let _ = lock_doc.set("$id", Value::from(comment_id.as_str()));
-        match db_for_platform.create_document("vcsCommentLocks", lock_doc).await {
-            Ok(_) => break,
-            Err(err) => {
-                attempts += 1;
-                if attempts >= 9 {
-                    return Err(format!("Failed acquiring vcsCommentLocks/{comment_id}: {err}"));
-                }
-                tokio::time::sleep(Duration::from_secs(1)).await;
-            }
-        }
-    }
-
+    // The console the comment links to is the one the build's message names.
+    let mut links = CoreConfig::from_env();
+    links.platform = json!({ "consoleUrl": platform.console_url, "consoleHostname": platform.console_hostname });
+    let lock = Lock::acquire(db_for_platform, comment_id)
+        .await
+        .map_err(|e| format!("Failed acquiring vcsCommentLocks/{comment_id}: {e}"))?;
     let result = async {
         let existing = vcs.comment(owner, repository_name, comment_id).await.map_err(|e| e.to_string())?;
-        let mut comment = Comment::new(platform.clone(), config.protocol(), vcs.supports_comment_images());
-        comment.parse(&existing);
-        comment.add_build(&CommentBuild {
+        let mut comment = Comment::parse(&existing);
+        comment.add(&Build {
             project_name: project.name.clone(),
             project_id: project.id.clone(),
             region: if project.region.is_empty() { "default".to_owned() } else { project.region.clone() },
@@ -161,12 +150,15 @@ pub async fn report_failure(failed: FailedDeployment<'_>) -> Result<(), String> 
             preview_url: preview_url.clone(),
             commit_hash: commit_hash.to_owned(),
         });
-        vcs.update_comment(owner, repository_name, comment_id, &comment.generate()).await.map_err(|e| e.to_string())?;
+        let body = comment.render(&links, vcs.supports_comment_images())?;
+        if !lock.is_held(db_for_platform, comment_id).await.map_err(|e| e.to_string())? {
+            return Err("The pull request comment lock was taken over".to_owned());
+        }
+        vcs.update_comment(owner, repository_name, comment_id, &body).await.map_err(|e| e.to_string())?;
         Ok(())
     }
     .await;
-
-    let _ = db_for_platform.delete_document("vcsCommentLocks", comment_id).await;
+    lock.release(db_for_platform).await;
     result
 }
 

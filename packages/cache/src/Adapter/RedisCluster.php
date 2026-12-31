@@ -7,7 +7,7 @@ use RedisCluster as Client;
 use Throwable;
 use Utopia\Cache\Adapter;
 use Utopia\Cache\Codec;
-use Utopia\Cache\Codec\Json;
+use Utopia\Cache\Codec\MessagePack;
 use Utopia\Cache\Envelope;
 use Utopia\Cache\Feature\Batchable;
 use Utopia\Cache\Feature\Retryable;
@@ -23,9 +23,9 @@ class RedisCluster implements Adapter, Batchable, Retryable
     /**
      * @param  array<string>  $seeds
      * @param  string|array<string>|null  $auth  Password string or ['username', 'password'] array for ACL
-     * @param  Codec  $codec how values are stored; Json is the wire format every release so far has written
+     * @param  Codec  $codec how values are stored
      */
-    public function __construct(protected Client $redis, protected array $seeds, protected ?string $name = null, private readonly float $timeout = 1.5, private readonly float $readTimeout = 1.5, private readonly bool $persistent = false, private readonly string|array|null $auth = null, Codec $codec = new Json())
+    public function __construct(protected Client $redis, protected array $seeds, protected ?string $name = null, private readonly float $timeout = 1.5, private readonly float $readTimeout = 1.5, private readonly bool $persistent = false, private readonly string|array|null $auth = null, Codec $codec = new MessagePack())
     {
         $this->envelope = new Envelope($codec);
     }

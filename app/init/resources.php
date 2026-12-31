@@ -2,6 +2,7 @@
 
 use Appwrite\Certificates\Certificates;
 use Appwrite\Database\Factory as DatabaseFactory;
+use Appwrite\Encryption\CachePurge;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Event;
@@ -15,7 +16,6 @@ use Appwrite\Event\Publisher\Execution as ExecutionPublisher;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Event\Publisher\Jobs as JobsPublisher;
 use Appwrite\Event\Publisher\Mail as MailPublisher;
-use Appwrite\Event\Publisher\Maintenance as MaintenancePublisher;
 use Appwrite\Event\Publisher\Messaging as MessagingPublisher;
 use Appwrite\Event\Publisher\Migration as MigrationPublisher;
 use Appwrite\Event\Publisher\Notification as NotificationPublisher;
@@ -34,7 +34,6 @@ use Appwrite\Messaging\PushService;
 use Appwrite\Network\Validator\DeploymentHostname;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Network\Validator\PublicURL;
-use Appwrite\Platform\Modules\Videos\SegmentCache;
 use Appwrite\PubSub\Adapter\Pool as PubSubPool;
 use Appwrite\Storage\Uploads;
 use Appwrite\Usage\Connection as UsageConnection;
@@ -75,7 +74,6 @@ use Utopia\Storage\Device;
 use Utopia\Storage\Device\AWS;
 use Utopia\Storage\Device\Backblaze;
 use Utopia\Storage\Device\DOSpaces;
-use Utopia\Storage\Device\Fallback;
 use Utopia\Storage\Device\Linode;
 use Utopia\Storage\Device\Local;
 use Utopia\Storage\Device\S3;
@@ -126,14 +124,6 @@ $container->set('clientForWebhooks', fn () => new Client(new CurlAdapter(options
         \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_ALLOWED_INTERNAL_ADDRESSES', '')))),
     )
 )), []);
-$container->set('clientForAvatars', fn () => (new Client(new CurlAdapter(options: [
-    \CURLOPT_MAXFILESIZE_LARGE => APP_STORAGE_READ_BUFFER,
-]), new PublicInternet(
-    ...\array_map(
-        fn (string $range) => new IPRange($range),
-        \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_ALLOWED_INTERNAL_ADDRESSES', '')))),
-    )
-)))->withConnectTimeout(5)->withTimeout(15), []);
 
 // Checked before connecting, for hosts a request accepts. Resolves through _APP_DNS_EXTERNAL,
 // falling back to _APP_DNS, never the container's own resolver.
@@ -368,11 +358,6 @@ $container->set('publisherForDeletes', fn (Publisher $publisher) => new DeletePu
     new Queue(System::getEnv('_APP_DELETE_QUEUE_NAME', Event::DELETE_QUEUE_NAME))
 ), ['publisher']);
 
-$container->set('publisherForMaintenance', fn (Publisher $publisher) => new MaintenancePublisher(
-    $publisher,
-    new Queue(System::getEnv('_APP_MAINTENANCE_QUEUE_NAME', Event::MAINTENANCE_QUEUE_NAME))
-), ['publisher']);
-
 $container->set('publisherForMails', fn (Publisher $publisher) => new MailPublisher(
     $publisher,
     new Queue(System::getEnv('_APP_MAILS_QUEUE_NAME', Event::MAILS_QUEUE_NAME))
@@ -408,16 +393,28 @@ $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $datab
 // Each project's data keys, wrapped with _APP_OPENSSL_KEY_V3
 $container->set('projectKeys', fn (Database $dbForPlatform) => new Keys($dbForPlatform, new Env()), ['dbForPlatform']);
 
+// phpredis connects on the first command, so nothing connects unless the purge runs
+$container->set('cachePurge', function (): CachePurge {
+    $password = System::getEnv('_APP_REDIS_PASS', '');
+    $timeout = (float) System::getEnv('_APP_REDIS_TIMEOUT', 3);
+    // Some services cache on the server _APP_CONNECTIONS_CACHE names. Given no server, the purge fails instead of missing it
+    $servers = System::getEnv('_APP_CONNECTIONS_CACHE', '') !== '' ? [] : [new \Redis([
+        'host' => System::getEnv('_APP_REDIS_HOST', 'redis'),
+        'port' => (int) System::getEnv('_APP_REDIS_PORT', '6379'),
+        'connectTimeout' => $timeout,
+        'readTimeout' => $timeout,
+        ...($password === '' ? [] : ['auth' => \array_values(\array_filter([System::getEnv('_APP_REDIS_USER', ''), $password]))]),
+    ])];
+
+    return new CachePurge($servers, Config::getParam('collections', []), ['', System::getEnv('_APP_CACHE_NAMESPACE', '')]);
+}, []);
+
 $container->set('cache', function (Registry $register, Telemetry $telemetry) {
     $cache = $register->get('cache', fresh: true);
     $cache->setTelemetry($telemetry);
 
     return $cache;
 }, ['register', 'telemetry']);
-
-// Cloud replaces this with a Fastly purge of the video Surrogate-Key.
-// Self-hosted has no CDN in front of playback, so the default does nothing.
-$container->set('purgeVideoSegmentCache', fn () => new SegmentCache());
 
 
 $container->set('locks', fn (Group $pools) => new Locks($pools), ['pools']);
@@ -441,8 +438,7 @@ function getDevice(string $root, string $connection = '', (ClientInterface&Strea
     $hasS3Configuration = $s3AccessKey !== '' && $s3AccessSecret !== '' && $s3Bucket !== '';
 
     // Function and site code can have a connection of its own, apart from every other file.
-    $isCode = $connection === '' && \array_any([APP_STORAGE_FUNCTIONS, APP_STORAGE_SITES, APP_STORAGE_BUILDS], fn (string $folder): bool => \str_starts_with($root . '/', $folder . '/'));
-    if ($isCode) {
+    if ($connection === '' && \array_any([APP_STORAGE_FUNCTIONS, APP_STORAGE_SITES, APP_STORAGE_BUILDS], fn (string $folder): bool => \str_starts_with($root . '/', $folder . '/'))) {
         $connection = System::getEnv('_APP_CONNECTIONS_STORAGE_CODE', '');
     }
 
@@ -503,7 +499,7 @@ function getDevice(string $root, string $connection = '', (ClientInterface&Strea
                 // A configured bucket may carry a key prefix (`bucket/prefix`); the bucket is its first segment.
                 $bucketName = \explode('/', \trim($bucket, '/'))[0];
 
-                $storage = new S3(
+                return new S3(
                     $bucketRoot,
                     $accessKey,
                     $accessSecret,
@@ -518,41 +514,20 @@ function getDevice(string $root, string $connection = '', (ClientInterface&Strea
                         default => null,
                     },
                 );
-                break;
             }
 
-            $storage = new AWS($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
-            break;
+            return new AWS($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
         case DeviceType::DoSpaces:
-            $storage = new DOSpaces($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
-            break;
+            return new DOSpaces($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
         case DeviceType::Backblaze:
-            $storage = new Backblaze($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
-            break;
+            return new Backblaze($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
         case DeviceType::Linode:
-            $storage = new Linode($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
-            break;
+            return new Linode($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
         case DeviceType::Wasabi:
-            $storage = new Wasabi($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
-            break;
+            return new Wasabi($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
         case DeviceType::Local:
-            $storage = new Local($root);
-            break;
+            return new Local($root);
     }
-
-    // While code moves to another bucket, what the one in use does not have is looked up in the other.
-    $fallback = $isCode ? System::getEnv('_APP_CONNECTIONS_STORAGE_CODE_FALLBACK', '') : '';
-    if ($fallback === '') {
-        return $storage;
-    }
-
-    $fallback = getDevice($root, $fallback, $client);
-    // Builds write to the local device themselves, so its files are only read through checks a fallback would skip.
-    if ($storage instanceof Local || $fallback instanceof Local) {
-        throw new \Exception('_APP_CONNECTIONS_STORAGE_CODE_FALLBACK cannot be used with local storage');
-    }
-
-    return new Fallback($storage, $fallback);
 }
 
 // Read by the response cache only. Reused connections keep a read near the cost of a

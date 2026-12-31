@@ -15,6 +15,7 @@ import { analyticsAttrs } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
 import { DisabledTooltip } from '../_components/DisabledTooltip'
 import {
+  GenerationCost,
   GenerationStatusBadge,
   GenerationType,
 } from '../_components/GenerationCells'
@@ -121,6 +122,9 @@ export function RecentGenerationsCard({
               <TableHead className={`${HEAD_CLASS} px-4`}>
                 {t('Status')}
               </TableHead>
+              <TableHead className={`${HEAD_CLASS} px-4`}>
+                {t('Cost')}
+              </TableHead>
               <TableHead
                 className={`${HEAD_CLASS} hidden pe-6 ps-4 text-end sm:table-cell`}
               >
@@ -160,6 +164,9 @@ export function RecentGenerationsCard({
                 </TableCell>
                 <TableCell className="px-4 py-3">
                   <GenerationStatusBadge status={generation.status} />
+                </TableCell>
+                <TableCell className="whitespace-nowrap px-4 py-3 font-mono text-[12px] tabular-nums text-foreground">
+                  <GenerationCost generation={generation} />
                 </TableCell>
                 <TableCell className="hidden py-3 pe-6 ps-4 text-end sm:table-cell">
                   <DateTooltip

@@ -20,6 +20,29 @@ use utopia_http::{Body, Request, ServerOptions};
 // Linked for `mi_option_set`: the binary makes it the global allocator.
 use mimalloc as _;
 
+/// `memory_get_peak_usage()`, which downloads send as `X-Peak`: here the process's peak resident
+/// memory, in bytes.
+pub fn peak() -> i64 {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: `getrusage` fills the struct it is given, which is zeroed and sized for it.
+    let usage = unsafe {
+        if libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) != 0 {
+            return 0;
+        }
+        usage.assume_init()
+    };
+    let rss = (usage.ru_maxrss as i64).max(0);
+    // macOS reports `ru_maxrss` in bytes; Linux reports KiB.
+    #[cfg(target_os = "macos")]
+    {
+        rss
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        rss.saturating_mul(1024)
+    }
+}
+
 /// mysql_async's shared packet buffers (`MYSQL_ASYNC_BUFFER_POOL_CAP` and
 /// `MYSQL_ASYNC_BUFFER_SIZE_CAP`, read once when the first connection opens):
 /// how many it keeps for reuse, and the size each is shrunk to when handed back.
@@ -67,9 +90,30 @@ fn tune_allocator() {
     }
 }
 
+/// Open files the process asks for, where the host allows it.
+const OPEN_FILES: u64 = 65_536;
+
+/// Raises the soft limit on open files towards the hard one, up to [`OPEN_FILES`], and logs what
+/// is in force. A container may start with 1,024, and each request that waits for another service
+/// holds two connections. A process that may not raise it runs with the limit it has.
+fn raise_open_files() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    let limit = getrlimit(Resource::Nofile);
+    // `None` is no limit.
+    let wanted = limit.maximum.map_or(OPEN_FILES, |hard| hard.min(OPEN_FILES));
+    if limit.current.is_some_and(|soft| soft < wanted)
+        && let Err(error) = setrlimit(Resource::Nofile, Rlimit { current: Some(wanted), ..limit })
+    {
+        tracing::warn!(%error, "the limit on open files could not be raised");
+    }
+    let soft = getrlimit(Resource::Nofile).current;
+    tracing::info!(before = ?limit.current, soft = ?soft, hard = ?limit.maximum, "open files");
+}
+
 /// Sets the process up, first thing in `main`: mysql_async's buffer caps, the allocator's
-/// options (the binary's global allocator is mimalloc), logging at `_APP_RUST_LOG` (`info`),
-/// and error reporting ([`crate::span::install`]).
+/// options (the binary's global allocator is mimalloc), logging at `_APP_RUST_LOG` (`info`) in
+/// the format of `_APP_RUST_LOG_FORMAT` (`text`, or `json`), error reporting
+/// ([`crate::span::install`]) and the limit on open files.
 ///
 /// # Safety
 ///
@@ -78,12 +122,25 @@ pub unsafe fn init() {
     // SAFETY: the caller's.
     unsafe { cap_mysql_buffers() };
     tune_allocator();
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("_APP_RUST_LOG").unwrap_or_else(|_| "info".into()))
-        .with_target(false)
-        .with_ansi(false)
-        .init();
+    let filter = || tracing_subscriber::EnvFilter::try_from_env("_APP_RUST_LOG").unwrap_or_else(|_| "info".into());
+    match crate::config::LogFormat::from_env() {
+        crate::config::LogFormat::Text => {
+            tracing_subscriber::fmt().with_env_filter(filter()).with_target(false).with_ansi(false).init()
+        }
+        // One object a line: the event's fields at the top level, and the request's span
+        // (`request.id`, `project.id`) under `span`.
+        crate::config::LogFormat::Json => tracing_subscriber::fmt()
+            .json()
+            .flatten_event(true)
+            .with_current_span(true)
+            .with_span_list(false)
+            .with_env_filter(filter())
+            .with_target(false)
+            .with_ansi(false)
+            .init(),
+    }
     crate::span::install();
+    raise_open_files();
 }
 
 /// The runtime the API runs on: `workers` threads, and four blocking threads for each (at

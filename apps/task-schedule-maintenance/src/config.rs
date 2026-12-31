@@ -12,9 +12,16 @@ pub struct Config {
     #[config]
     pub queue: Queue,
     #[config]
+    pub deletes: Deletes,
+    #[config]
+    pub database: Database,
+    #[config]
     pub lock: Lock,
     #[config]
     pub redis: Redis,
+    /// Seconds in which every active project is maintained once: a day.
+    #[key(env = "_APP_MAINTENANCE_INTERVAL", path = "maintenance.interval", Range::new(1, i64::MAX), default = 86_400)]
+    pub active_period: i64,
     /// Seconds in which every inactive project is maintained once: a week.
     #[key(
         env = "_APP_MAINTENANCE_INACTIVE_INTERVAL",
@@ -42,7 +49,41 @@ pub struct Queue {
     pub fallback: Option<Secret<String>>,
 }
 
-/// Where the scheduler's claim is kept.
+/// The queue active projects' maintenance is published to.
+#[derive(utopia_config::Config, Debug)]
+pub struct Deletes {
+    #[key(env = "_APP_DELETE_QUEUE_NAME", path = "deletes.name", Text::new(256), default = "v1-deletes")]
+    pub name: String,
+    /// The queue's `nats://` or `redis://` DSN, or the name of a connection in `_APP_CONNECTIONS_QUEUE`.
+    #[key(env = "_APP_CONNECTIONS_QUEUE_DELETES", path = "deletes.dsn")]
+    pub dsn: Option<Secret<String>>,
+}
+
+/// The platform database, whose projects the active cohort is read from.
+#[derive(utopia_config::Config, Debug)]
+pub struct Database {
+    /// The platform database's DSN, bare or as `name=dsn`.
+    #[key(env = "_APP_CONNECTIONS_DB_CONSOLE", path = "connections.console")]
+    pub dsn: Option<Secret<String>>,
+    /// The prefix of the platform's tables, `_console` unless set.
+    #[key(env = "_APP_DATABASE_PLATFORM_NAMESPACE", path = "database.namespace", default = "")]
+    pub namespace: String,
+    #[key(env = "_APP_DB_ADAPTER", path = "database.adapter", default = "postgresql")]
+    pub adapter: String,
+    #[key(env = "_APP_DB_HOST", path = "database.host", default = "postgresql")]
+    pub host: String,
+    #[key(env = "_APP_DB_PORT", path = "database.port", Range::new(1, 65535), default = 5432)]
+    pub port: u64,
+    #[key(env = "_APP_DB_USER", path = "database.user", default = "")]
+    pub user: String,
+    /// It has no place in a file.
+    #[key(env = "_APP_DB_PASS", default = "")]
+    pub pass: Secret<String>,
+    #[key(env = "_APP_DB_SCHEMA", path = "database.schema", default = "appwrite")]
+    pub schema: String,
+}
+
+/// Where the scheduler's claims are kept.
 #[derive(utopia_config::Config, Debug)]
 pub struct Lock {
     /// The `redis://` DSN of the lock connection, bare or as `name=dsn`.
@@ -56,12 +97,22 @@ impl Config {
         self.worker.region.as_deref().filter(|region| !region.is_empty()).unwrap_or("default")
     }
 
-    /// Queue DSN, as Appwrite Cloud resolves the maintenance publisher's: `_APP_CONNECTIONS_QUEUE_MAINTENANCE`
+    /// The maintenance queue's DSN.
+    pub fn queue_dsn(&self) -> Result<String, String> {
+        self.connection(self.queue.dsn.as_ref())
+    }
+
+    /// The deletes queue's DSN.
+    pub fn deletes_dsn(&self) -> Result<String, String> {
+        self.connection(self.deletes.dsn.as_ref())
+    }
+
+    /// A queue's DSN, as Appwrite Cloud resolves a publisher's: `own` (`_APP_CONNECTIONS_QUEUE_<QUEUE>`)
     /// when it holds a DSN, else the connection it names (`queue` when empty) in
     /// `_APP_CONNECTIONS_QUEUE`, otherwise the `_APP_REDIS_*` server. A name the list does not hold
-    /// is an error, as it is in PHP: another connection would take the slots where no worker reads.
-    pub fn queue_dsn(&self) -> Result<String, String> {
-        let own = self.queue.dsn.as_ref().map_or("", |dsn| utopia_dsn::list::unnamed(dsn.expose()));
+    /// is an error, as it is in PHP: another connection would take the messages where no worker reads.
+    fn connection(&self, own: Option<&Secret<String>>) -> Result<String, String> {
+        let own = own.map_or("", |dsn| utopia_dsn::list::unnamed(dsn.expose()));
         if own.contains("://") {
             return Ok(own.to_owned());
         }
@@ -75,6 +126,24 @@ impl Config {
             "" => self.redis.dsn(),
             dsn => dsn.to_owned(),
         })
+    }
+
+    /// The platform database's DSN: the last entry of `_APP_CONNECTIONS_DB_CONSOLE`, as PHP registers
+    /// it, otherwise the `_APP_DB_*` server.
+    pub fn database_dsn(&self) -> String {
+        if let Some(dsn) = self.database.dsn.as_ref().and_then(|list| utopia_dsn::list::last(list.expose())) {
+            return dsn.to_owned();
+        }
+        let Database { adapter, host, port, user, pass, schema, .. } = &self.database;
+        format!("{}://{}{host}:{port}/{schema}", adapter.trim(), userinfo(user, pass.expose()))
+    }
+
+    /// The prefix of the platform's tables.
+    pub fn namespace(&self) -> &str {
+        match self.database.namespace.trim() {
+            "" => "_console",
+            namespace => namespace,
+        }
     }
 
     /// The Redis the claim lives in, the one the PHP schedulers' `lock` pool connects to: the last
@@ -132,15 +201,17 @@ impl Redis {
         if host.is_empty() {
             return String::new();
         }
-        let encode = |value: &str| php_std::encoding::rawurlencode(value.as_bytes());
-        let user = self.user.trim();
-        let pass = self.pass.expose();
-        match (user.is_empty(), pass.is_empty()) {
-            (true, true) => format!("redis://{host}:{}", self.port),
-            (true, false) => format!("redis://:{}@{host}:{}", encode(pass), self.port),
-            (false, true) => format!("redis://{}@{host}:{}", encode(user), self.port),
-            (false, false) => format!("redis://{}:{}@{host}:{}", encode(user), encode(pass), self.port),
-        }
+        format!("redis://{}{host}:{}", userinfo(self.user.trim(), self.pass.expose()), self.port)
+    }
+}
+
+/// The credentials of a DSN, up to and with the `@`. Nothing without any.
+fn userinfo(user: &str, pass: &str) -> String {
+    let encode = |value: &str| php_std::encoding::rawurlencode(value.as_bytes());
+    match (user, pass) {
+        ("", "") => String::new(),
+        (user, "") => format!("{}@", encode(user)),
+        (user, pass) => format!("{}:{}@", encode(user), encode(pass)),
     }
 }
 
@@ -161,10 +232,43 @@ mod tests {
         let config = load([("", ""); 0]);
 
         assert_eq!(config.queue.name, "v1-maintenance");
-        assert_eq!(config.period, 604_800);
+        assert_eq!(config.deletes.name, "v1-deletes");
+        assert_eq!((config.active_period, config.period), (86_400, 604_800));
         assert_eq!(config.region(), "default");
         assert_eq!(config.queue_dsn().unwrap(), "redis://redis:6379");
+        assert_eq!(config.deletes_dsn().unwrap(), "redis://redis:6379");
         assert_eq!(config.lock_redis().unwrap().url, "redis://redis:6379");
+        assert_eq!(config.database_dsn(), "postgresql://postgresql:5432/appwrite");
+        assert_eq!(config.namespace(), "_console");
+    }
+
+    #[test]
+    fn the_platform_database_is_the_last_console_connection_or_the_installs_server() {
+        let own = load([
+            ("_APP_DB_ADAPTER", "mariadb"),
+            ("_APP_DB_HOST", "mariadb"),
+            ("_APP_DB_PORT", "3306"),
+            ("_APP_DB_USER", "user"),
+            ("_APP_DB_PASS", "p@ss"),
+        ]);
+        assert_eq!(own.database_dsn(), "mariadb://user:p%40ss@mariadb:3306/appwrite");
+
+        let list = "console=mysql://a:b@first:3306/appwrite,console=mysql://a:b@last:3306/appwrite";
+        let named = load([("_APP_CONNECTIONS_DB_CONSOLE", list)]);
+        assert_eq!(named.database_dsn(), "mysql://a:b@last:3306/appwrite");
+
+        let set = load([("_APP_DATABASE_PLATFORM_NAMESPACE", "_other")]);
+        assert_eq!(set.namespace(), "_other");
+    }
+
+    #[test]
+    fn each_queue_has_its_own_connection() {
+        let config = load([
+            ("_APP_CONNECTIONS_QUEUE", "queue=redis://shared:6379,big=nats://big:4222"),
+            ("_APP_CONNECTIONS_QUEUE_DELETES", "big"),
+        ]);
+        assert_eq!(config.queue_dsn().unwrap(), "redis://shared:6379");
+        assert_eq!(config.deletes_dsn().unwrap(), "nats://big:4222");
     }
 
     #[test]
@@ -224,9 +328,11 @@ mod tests {
 
     #[test]
     fn a_period_under_a_second_is_refused() {
-        for period in ["0", "-5", "soon"] {
-            let errors = Config::load(&[&Environment::from_iter([("_APP_MAINTENANCE_INACTIVE_INTERVAL", period)])]);
-            assert!(errors.unwrap_err().to_string().contains("_APP_MAINTENANCE_INACTIVE_INTERVAL"), "{period}");
+        for name in ["_APP_MAINTENANCE_INTERVAL", "_APP_MAINTENANCE_INACTIVE_INTERVAL"] {
+            for period in ["0", "-5", "soon"] {
+                let errors = Config::load(&[&Environment::from_iter([(name, period)])]);
+                assert!(errors.unwrap_err().to_string().contains(name), "{name}={period}");
+            }
         }
     }
 

@@ -5,6 +5,7 @@ namespace Tests\E2E\Services\Migrations;
 use Appwrite\Tests\Retry;
 use CURLFile;
 use PHPUnit\Framework\Attributes\Depends;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Services\Functions\FunctionsBase;
@@ -34,7 +35,7 @@ trait MigrationsBase
     use RealtimeBase;
 
     /**
-     * Reads of migrations go straight to Rust when the Rust endpoint is set.
+     * Selected migration requests go straight to Rust when the Rust endpoint is set.
      *
      * @param array<string, mixed> $headers
      * @param array<string, mixed> $params
@@ -50,12 +51,10 @@ trait MigrationsBase
         $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
         // A declined request must fail here instead of being served by the PHP fallback.
         $headers['x-appwrite-fallback'] = '1';
-        $this->client->setEndpoint($rust);
-        try {
-            return $this->client->call($method, $path, $headers, $params);
-        } finally {
-            $this->client->setEndpoint($this->endpoint);
-        }
+        $client = clone $this->client;
+        $client->setEndpoint($rust);
+
+        return $client->call($method, $path, $headers, $params);
     }
 
     /**
@@ -227,7 +226,7 @@ trait MigrationsBase
 
     public function performMigrationSync(array $body): array
     {
-        $migration = $this->client->call(Client::METHOD_POST, '/migrations/appwrite', [
+        $migration = $this->callMigrations(Client::METHOD_POST, '/migrations/appwrite', [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getDestinationProject()['$id'],
             'x-appwrite-key' => $this->getDestinationProject()['apiKey'],
@@ -267,7 +266,7 @@ trait MigrationsBase
 
     public function performMigrationExpectingFailure(array $body): array
     {
-        $migration = $this->client->call(Client::METHOD_POST, '/migrations/appwrite', [
+        $migration = $this->callMigrations(Client::METHOD_POST, '/migrations/appwrite', [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getDestinationProject()['$id'],
             'x-appwrite-key' => $this->getDestinationProject()['apiKey'],
@@ -324,7 +323,7 @@ trait MigrationsBase
         $before = $countMigrations();
 
         // The cloud metadata address: link-local, and outside the dev allowlist
-        $response = $this->client->call(Client::METHOD_POST, '/migrations/appwrite', $headers, [
+        $response = $this->callMigrations(Client::METHOD_POST, '/migrations/appwrite', $headers, [
             'resources' => Appwrite::getSupportedResources(),
             'endpoint' => 'http://169.254.169.254/v1',
             'projectId' => 'any',
@@ -334,7 +333,7 @@ trait MigrationsBase
         $this->assertEquals('general_argument_invalid', $response['body']['type']);
         $this->assertStringContainsString('169.254.169.254', $response['body']['message']);
 
-        $response = $this->client->call(Client::METHOD_POST, '/migrations/supabase', $headers, [
+        $response = $this->callMigrations(Client::METHOD_POST, '/migrations/supabase', $headers, [
             'resources' => Supabase::getSupportedResources(),
             'endpoint' => 'https://example.com',
             'apiKey' => 'any',
@@ -347,7 +346,7 @@ trait MigrationsBase
         // The refusal names the database host, not the (public) endpoint
         $this->assertStringContainsString('169.254.169.254', $response['body']['message']);
 
-        $response = $this->client->call(Client::METHOD_GET, '/migrations/supabase/report', $headers, [
+        $response = $this->callMigrations(Client::METHOD_GET, '/migrations/supabase/report', $headers, [
             'resources' => Supabase::getSupportedResources(),
             'endpoint' => 'https://example.com',
             'apiKey' => 'any',
@@ -357,6 +356,13 @@ trait MigrationsBase
         ]);
         $this->assertEquals(400, $response['headers']['status-code']);
         $this->assertStringContainsString('169.254.169.254', $response['body']['message']);
+
+        $response = $this->callMigrations(Client::METHOD_POST, '/migrations/firebase', $headers, [
+            'resources' => ['user'],
+            'serviceAccount' => '{}',
+        ]);
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('migration_provider_error', $response['body']['type']);
 
         $this->assertSame($before, $countMigrations());
     }
@@ -444,6 +450,7 @@ trait MigrationsBase
             ]);
             $this->assertSame(200, $report['headers']['status-code'], \json_encode($report['body']));
             $this->assertGreaterThanOrEqual(1, $report['body'][Resource::TYPE_USER]);
+            $this->assertSame([], $report['body']['incomplete']);
 
             $migration = $this->performMigrationSync([
                 'resources' => [Resource::TYPE_USER],
@@ -501,12 +508,12 @@ trait MigrationsBase
         foreach ($invalid as [$param, $value]) {
             $params = \array_merge($valid, [$param => $value]);
 
-            $response = $this->client->call(Client::METHOD_POST, '/migrations/nhost', $headers, $params);
+            $response = $this->callMigrations(Client::METHOD_POST, '/migrations/nhost', $headers, $params);
             $this->assertSame(400, $response['headers']['status-code'], "create with {$param} {$value}");
             $this->assertSame('general_argument_invalid', $response['body']['type']);
             $this->assertStringContainsString($param, $response['body']['message']);
 
-            $response = $this->client->call(Client::METHOD_GET, '/migrations/nhost/report', $headers, $params);
+            $response = $this->callMigrations(Client::METHOD_GET, '/migrations/nhost/report', $headers, $params);
             $this->assertSame(400, $response['headers']['status-code'], "report with {$param} {$value}");
             $this->assertSame('general_argument_invalid', $response['body']['type']);
             $this->assertStringContainsString($param, $response['body']['message']);
@@ -571,6 +578,18 @@ trait MigrationsBase
 
         $webhookCounts = $response['statusCounters'][Resource::TYPE_WEBHOOK];
         $this->assertEquals(0, $webhookCounts['error']);
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getDestinationProject()['$id'],
+            'x-appwrite-key' => $this->getDestinationProject()['apiKey'],
+        ];
+        $path = '/migrations/' . $response['$id'];
+        $deleted = $this->callMigrations(Client::METHOD_DELETE, $path, $headers);
+        $this->assertSame(204, $deleted['headers']['status-code']);
+        $missing = $this->callMigrations(Client::METHOD_DELETE, $path, $headers);
+        $this->assertSame(404, $missing['headers']['status-code']);
+        $this->assertSame('migration_not_found', $missing['body']['type']);
     }
 
     /**
@@ -947,7 +966,7 @@ trait MigrationsBase
         /**
          * Test for FAILURE
          */
-        $migration = $this->client->call(Client::METHOD_POST, '/migrations/appwrite', [
+        $migration = $this->callMigrations(Client::METHOD_POST, '/migrations/appwrite', [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['migrations.write']),
@@ -956,7 +975,7 @@ trait MigrationsBase
         $this->assertSame(401, $migration['headers']['status-code']);
         $this->assertSame('general_unauthorized_scope', $migration['body']['type']);
 
-        $migration = $this->client->call(Client::METHOD_POST, '/migrations/appwrite', [
+        $migration = $this->callMigrations(Client::METHOD_POST, '/migrations/appwrite', [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['migrations.write', 'users.write']),
@@ -965,7 +984,7 @@ trait MigrationsBase
         $this->assertSame(401, $migration['headers']['status-code']);
         $this->assertSame('general_unauthorized_scope', $migration['body']['type']);
 
-        $migration = $this->client->call(Client::METHOD_POST, '/migrations/appwrite', [
+        $migration = $this->callMigrations(Client::METHOD_POST, '/migrations/appwrite', [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['migrations.write', 'collections.write', 'documents.write']),
@@ -980,7 +999,7 @@ trait MigrationsBase
         /**
          * Test for SUCCESS
          */
-        $migration = $this->client->call(Client::METHOD_POST, '/migrations/appwrite', [
+        $migration = $this->callMigrations(Client::METHOD_POST, '/migrations/appwrite', [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['migrations.write', 'users.write', 'teams.write']),
@@ -994,7 +1013,7 @@ trait MigrationsBase
 
     public function testAppwriteMigrationRetryByKeyIsCappedToKeyScopes(): void
     {
-        $migration = $this->client->call(Client::METHOD_POST, '/migrations/appwrite', array_merge([
+        $migration = $this->callMigrations(Client::METHOD_POST, '/migrations/appwrite', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
@@ -1023,7 +1042,7 @@ trait MigrationsBase
         /**
          * Test for FAILURE
          */
-        $retry = $this->client->call(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
+        $retry = $this->callMigrations(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['migrations.write']),
@@ -1035,13 +1054,36 @@ trait MigrationsBase
         /**
          * Test for SUCCESS
          */
-        $retry = $this->client->call(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getNewKey(['migrations.write', 'users.write']),
-        ]);
+        $realtime = $this->getWebsocket(['console'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ], 'console');
 
-        $this->assertSame(204, $retry['headers']['status-code']);
+        try {
+            $connected = json_decode($realtime->receive(), true);
+            $this->assertSame('connected', $connected['type'] ?? null);
+            $this->assertContains('console', $connected['data']['channels'] ?? []);
+
+            $retry = $this->callMigrations(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getNewKey(['migrations.write', 'users.write']),
+            ]);
+
+            $this->assertSame(204, $retry['headers']['status-code']);
+
+            $this->assertEventually(function () use ($realtime, $migrationId) {
+                $message = json_decode($realtime->receive(), true);
+                $this->assertTrue(
+                    ($message['type'] ?? null) === 'event'
+                    && in_array("migrations.{$migrationId}.retry", $message['data']['events'] ?? [], true)
+                    && in_array('projects.' . $this->getProject()['$id'], $message['data']['channels'] ?? [], true),
+                    'Expected the retry event for this migration and project.'
+                );
+            }, 15_000, 50);
+        } finally {
+            $realtime->close();
+        }
 
         $this->assertEventually(function () use ($migrationId, $headers) {
             $response = $this->callMigrations(Client::METHOD_GET, '/migrations/' . $migrationId, $headers);
@@ -1054,7 +1096,7 @@ trait MigrationsBase
 
     public function testKeyCreatedMigrationRetryRequiresTheCreationScopes(): void
     {
-        $migration = $this->client->call(Client::METHOD_POST, '/migrations/appwrite', [
+        $migration = $this->callMigrations(Client::METHOD_POST, '/migrations/appwrite', [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['migrations.write', 'users.write']),
@@ -1084,7 +1126,7 @@ trait MigrationsBase
         /**
          * Test for FAILURE: a recorded grant does not stand in for the retrying key's own scopes
          */
-        $retry = $this->client->call(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
+        $retry = $this->callMigrations(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['migrations.write']),
@@ -1096,7 +1138,7 @@ trait MigrationsBase
         /**
          * Test for SUCCESS
          */
-        $retry = $this->client->call(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
+        $retry = $this->callMigrations(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['migrations.write', 'users.write']),
@@ -1107,7 +1149,7 @@ trait MigrationsBase
 
     public function testAppwriteMigrationRejectsApiKeyBroaderThanGrant(): void
     {
-        $migration = $this->client->call(Client::METHOD_POST, '/migrations/appwrite', [
+        $migration = $this->callMigrations(Client::METHOD_POST, '/migrations/appwrite', [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['migrations.write', 'keys.write']),
@@ -2742,6 +2784,22 @@ trait MigrationsBase
         $this->assertNotEmpty($bucket['body']['$id']);
         $this->assertEquals('Test Bucket', $bucket['body']['name']);
 
+        // One more than a list returns by default
+        $bucketIds = [$bucket['body']['$id']];
+        for ($i = 0; $i < 25; $i++) {
+            $extra = $this->client->call(Client::METHOD_POST, '/storage/buckets', [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ], [
+                'bucketId' => Id::unique(),
+                'name' => 'Extra Bucket ' . $i,
+            ]);
+
+            $this->assertSame(201, $extra['headers']['status-code']);
+            $bucketIds[] = $extra['body']['$id'];
+        }
+
         $result = $this->performMigrationSync([
             'resources' => [
                 Resource::TYPE_BUCKET
@@ -2757,7 +2815,7 @@ trait MigrationsBase
 
         $this->assertEquals(0, $result['statusCounters'][Resource::TYPE_BUCKET]['error']);
         $this->assertEquals(0, $result['statusCounters'][Resource::TYPE_BUCKET]['pending']);
-        $this->assertEquals(1, $result['statusCounters'][Resource::TYPE_BUCKET]['success']);
+        $this->assertSame(\count($bucketIds), $result['statusCounters'][Resource::TYPE_BUCKET]['success']);
         $this->assertEquals(0, $result['statusCounters'][Resource::TYPE_BUCKET]['processing']);
         $this->assertEquals(0, $result['statusCounters'][Resource::TYPE_BUCKET]['warning']);
 
@@ -2783,17 +2841,15 @@ trait MigrationsBase
         $this->assertEquals($bucket['body']['antivirus'], $response['body']['antivirus']);
 
         // Cleanup
-        $this->client->call(Client::METHOD_DELETE, '/storage/buckets/' . $bucket['body']['$id'], [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getDestinationProject()['$id'],
-            'x-appwrite-key' => $this->getDestinationProject()['apiKey'],
-        ]);
-
-        $this->client->call(Client::METHOD_DELETE, '/storage/buckets/' . $bucket['body']['$id'], [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey'],
-        ]);
+        foreach ([$this->getDestinationProject(), $this->getProject()] as $project) {
+            foreach ($bucketIds as $bucketId) {
+                $this->client->call(Client::METHOD_DELETE, '/storage/buckets/' . $bucketId, [
+                    'content-type' => 'application/json',
+                    'x-appwrite-project' => $project['$id'],
+                    'x-appwrite-key' => $project['apiKey'],
+                ]);
+            }
+        }
     }
 
     public function testAppwriteMigrationStorageFiles(): void
@@ -3152,6 +3208,18 @@ trait MigrationsBase
         ]);
         $this->assertSame(201, $variable['headers']['status-code'], 'Create site variable failed: ' . json_encode($variable['body'], JSON_PRETTY_PRINT));
 
+        // Bring both to 101 variables, one more than the source reads per page
+        foreach (['/functions/' . $functionId => 99, '/sites/' . $siteId => 100] as $path => $count) {
+            for ($i = 0; $i < $count; $i++) {
+                $variable = $this->client->call(Client::METHOD_POST, $path . '/variables', $sourceHeaders, [
+                    'variableId' => Id::unique(),
+                    'key' => 'EXTRA_' . $i,
+                    'value' => 'extra',
+                ]);
+                $this->assertSame(201, $variable['headers']['status-code']);
+            }
+        }
+
         $result = $this->performMigrationSync([
             'resources' => [
                 Resource::TYPE_FUNCTION,
@@ -3166,9 +3234,9 @@ trait MigrationsBase
 
         $this->assertSame('completed', $result['status'], 'Migration failed: ' . json_encode($result['errors'] ?? [], JSON_PRETTY_PRINT));
         $this->assertSame(1, $result['statusCounters'][Resource::TYPE_FUNCTION]['success']);
-        $this->assertSame(2, $result['statusCounters'][Resource::TYPE_ENVIRONMENT_VARIABLE]['success']);
+        $this->assertSame(101, $result['statusCounters'][Resource::TYPE_ENVIRONMENT_VARIABLE]['success']);
         $this->assertSame(1, $result['statusCounters'][Resource::TYPE_SITE]['success']);
-        $this->assertSame(1, $result['statusCounters'][Resource::TYPE_SITE_VARIABLE]['success']);
+        $this->assertSame(101, $result['statusCounters'][Resource::TYPE_SITE_VARIABLE]['success']);
 
         $function = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId, $destinationHeaders);
 
@@ -3178,7 +3246,9 @@ trait MigrationsBase
         $this->assertSame('', $function['body']['schedule']);
         $this->assertSame(7, $function['body']['deploymentRetention']);
 
-        $functionVariables = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/variables', $destinationHeaders);
+        $named = ['queries' => [Query::equal('key', ['API_TOKEN', 'REGION', 'STRIPE_KEY'])->toString()]];
+
+        $functionVariables = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/variables', $destinationHeaders, $named);
 
         $this->assertSame(200, $functionVariables['headers']['status-code']);
         $this->assertSame(['Function variable context'], \array_values(\array_unique(\array_column($functionVariables['body']['variables'], 'description'))));
@@ -3192,7 +3262,7 @@ trait MigrationsBase
         $this->assertSame('sveltekit', $site['body']['framework']);
         $this->assertSame('ssr', $site['body']['adapter']);
 
-        $siteVariables = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId . '/variables', $destinationHeaders);
+        $siteVariables = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId . '/variables', $destinationHeaders, $named);
 
         $this->assertSame(200, $siteVariables['headers']['status-code']);
         $this->assertSame(['Site variable context'], \array_column($siteVariables['body']['variables'], 'description'));
@@ -4488,6 +4558,7 @@ trait MigrationsBase
      *
      * @return array{databaseId: string, tableId: string, migrationId: string}
      */
+    #[Group('projectReads')]
     public function testCreateCSVImport(): array
     {
         // Make a database
@@ -4645,6 +4716,7 @@ trait MigrationsBase
             ], $this->getHeaders()));
 
             $this->assertEquals(200, $migration['headers']['status-code']);
+            $this->assertRustRead($migration);
             $this->assertEquals('finished', $migration['body']['stage']);
             $this->assertEquals('failed', $migration['body']['status']);
             $this->assertEquals('CSV', $migration['body']['source']);
@@ -4802,6 +4874,7 @@ trait MigrationsBase
      * @param array{databaseId: string, tableId: string, migrationId: string} $data
      */
     #[Depends('testCreateCSVImport')]
+    #[Group('projectReads')]
     public function testListMigrationsByDatabaseResource(array $data): void
     {
         $databaseId = $data['databaseId'];
@@ -4831,6 +4904,7 @@ trait MigrationsBase
         ]);
 
         $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertRustRead($response);
         $this->assertContains($data['migrationId'], array_column($response['body']['migrations'], '$id'));
 
         $migration = null;
@@ -5251,7 +5325,7 @@ trait MigrationsBase
         /**
          * Test for FAILURE
          */
-        $retry = $this->client->call(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
+        $retry = $this->callMigrations(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['migrations.write']),
@@ -5263,7 +5337,7 @@ trait MigrationsBase
         /**
          * Test for SUCCESS
          */
-        $retry = $this->client->call(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
+        $retry = $this->callMigrations(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['migrations.write', 'rows.write']),
@@ -5737,7 +5811,7 @@ trait MigrationsBase
         $this->assertEquals(10, $docs['body']['total'], 'Expected 10 documents but got ' . $docs['body']['total']);
 
         // Perform CSV export with notification enabled (uses internal bucket)
-        $migration = $this->client->call(Client::METHOD_POST, '/migrations/csv/exports', array_merge([
+        $migration = $this->callMigrations(Client::METHOD_POST, '/migrations/csv/exports', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id']
         ], $this->getHeaders()), [
@@ -6968,7 +7042,7 @@ trait MigrationsBase
             }
 
             $filename = 'vectorsdb-export-' . Id::unique();
-            $migration = $this->client->call(Client::METHOD_POST, '/migrations/csv/exports', array_merge([
+            $migration = $this->callMigrations(Client::METHOD_POST, '/migrations/csv/exports', array_merge([
                 'content-type' => 'application/json',
                 'x-appwrite-project' => $this->getProject()['$id'],
             ], $this->getHeaders()), [
@@ -8416,7 +8490,7 @@ trait MigrationsBase
         $this->assertEquals(10, $docs['body']['total'], 'Expected 10 documents but got ' . $docs['body']['total']);
 
         // Perform JSON export with notification enabled (uses internal bucket)
-        $migration = $this->client->call(Client::METHOD_POST, '/migrations/json/exports', array_merge([
+        $migration = $this->callMigrations(Client::METHOD_POST, '/migrations/json/exports', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id']
         ], $this->getHeaders()), [
@@ -8598,7 +8672,7 @@ trait MigrationsBase
         }
 
         // Trigger JSON export
-        $migration = $this->client->call(Client::METHOD_POST, '/migrations/json/exports', $headers, [
+        $migration = $this->callMigrations(Client::METHOD_POST, '/migrations/json/exports', $headers, [
             'databaseId' => $databaseId,
             'collectionId' => $collectionId,
             'filename' => 'vectorsdb-export-test',
@@ -8744,7 +8818,7 @@ trait MigrationsBase
         }
 
         // Trigger JSON export
-        $migration = $this->client->call(Client::METHOD_POST, '/migrations/json/exports', $headers, [
+        $migration = $this->callMigrations(Client::METHOD_POST, '/migrations/json/exports', $headers, [
             'databaseId' => $databaseId,
             'collectionId' => $collectionId,
             'filename' => 'documentsdb-export-test',

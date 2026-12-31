@@ -2,6 +2,7 @@
 use crate::Result;
 use crate::platform::params::{Input, Parameter};
 use crate::platform::{Context, State};
+use crate::response::Render;
 use crate::template::Template;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -80,14 +81,33 @@ impl Input for TemplateLocale {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EmailTemplate {
-    template_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    template_id: Option<String>,
     locale: String,
     message: String,
     sender_name: &'static str,
     sender_email: &'static str,
-    reply_to_email: &'static str,
-    reply_to_name: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_to_email: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_to_name: Option<&'static str>,
     subject: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    r#type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_to: Option<&'static str>,
+}
+
+impl EmailTemplate {
+    /// PHP's V23 response filter appends the old field names after the subject.
+    pub fn rendered(mut self, render: Render) -> Self {
+        if render.before(1, 9, 2) {
+            self.r#type = self.template_id.take();
+            self.reply_to = self.reply_to_email.take();
+            self.reply_to_name = None;
+        }
+        self
+    }
 }
 
 /// The built-in texts of a template in one language.
@@ -99,13 +119,15 @@ pub struct Texts {
 pub(crate) async fn render(state: &State, template_id: String, locale: String) -> Option<EmailTemplate> {
     let Texts { subject, message } = texts(state, &template_id, &locale, false).await?;
     Some(EmailTemplate {
-        template_id,
+        template_id: Some(template_id),
         locale,
         message,
         sender_name: "",
         sender_email: "",
-        reply_to_email: "",
-        reply_to_name: "",
+        reply_to_email: Some(""),
+        reply_to_name: Some(""),
+        r#type: None,
+        reply_to: None,
         subject,
     })
 }

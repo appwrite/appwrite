@@ -18,6 +18,13 @@ import {
   resolveBillingPlanRecord,
   resolveOrganizationPlanDisplayLabel,
 } from '@/lib/utils/plan-filter'
+import {
+  getMonthlyPrice,
+  getPlanInterval,
+  isAnnualPlanId,
+  pickPlansForInterval,
+  PRO_ANNUAL_PLAN_ID,
+} from '@/lib/billing/annual-plans'
 import { cn } from '@/lib/utils'
 import { getProPlanBadgeLabelForPlans } from '@/lib/pricing/start-plan'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
@@ -27,6 +34,11 @@ import {
   getUpgradePlanSelectAnalyticsAction,
 } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
+import { formatCurrency } from '../utils'
+import {
+  DEFAULT_BILLING_CURRENCY,
+  getPlanPriceIn,
+} from '@/lib/billing/currency'
 
 const ENTERPRISE_INTRO =
   'Custom plans for teams that need negotiated limits, compliance, premium support, and tailored billing.'
@@ -67,6 +79,8 @@ interface PlanSelectionProps {
   isCreateMode?: boolean
   variant?: 'card' | 'inline'
   orgId?: string
+  /** The currency to price plans in; a plan without a price in it shows USD. */
+  currency?: string
 }
 
 type PlanRecord = {
@@ -74,6 +88,8 @@ type PlanRecord = {
   name?: string
   order?: number
   price?: number
+  currency?: string
+  prices?: Record<string, number>
   /** The API returns `desc`; `description` is the older field name. */
   desc?: string
   description?: string
@@ -89,14 +105,22 @@ export function PlanSelection({
   isCreateMode = false,
   variant = 'card',
   orgId,
+  currency: offeredCurrency = DEFAULT_BILLING_CURRENCY,
 }: PlanSelectionProps) {
   const t = useT()
   const [enterpriseOpen, setEnterpriseOpen] = useState(false)
+  // A plan sold by the month and by the year is one row, paid the way the
+  // plan in question is.
   const availablePlans =
     plans && typeof plans === 'object'
-      ? (Object.entries(plans) as [string, PlanRecord | undefined][]).sort(
-          (a, b) => (a[1]?.order ?? 999) - (b[1]?.order ?? 999),
+      ? pickPlansForInterval(
+          (Object.entries(plans) as [string, PlanRecord | undefined][]).map(
+            ([id, plan]) => ({ id, plan }),
+          ),
+          getPlanInterval(selectedPlan ?? currentPlan),
         )
+          .map(({ id, plan }): [string, PlanRecord | undefined] => [id, plan])
+          .sort((a, b) => (a[1]?.order ?? 999) - (b[1]?.order ?? 999))
       : []
 
   const planCatalog = plans as Record<string, PlanRecord>
@@ -273,7 +297,8 @@ export function PlanSelection({
 
   // Pro keeps the badge wherever Start is sold: Start is the regional price of Pro, not a
   // better plan, so recommending it over Pro reads as a downgrade being pushed.
-  const recommendedPlanId = BillingPlanTier.Tier1
+  const isRecommendedPlanId = (id: string) =>
+    id === BillingPlanTier.Tier1 || id === PRO_ANNUAL_PLAN_ID
   const recommendedPlanBadgeLabel = getProPlanBadgeLabelForPlans(availablePlans)
 
   const radioGroupContent = (
@@ -303,15 +328,18 @@ export function PlanSelection({
             })
             const disabled = isDisabled(planTier)
             const isCurrent = isCurrentPlan(planTier)
-            const price = planData?.price || 0
+            const { price, currency } = getPlanPriceIn(
+              planData,
+              offeredCurrency,
+            )
             const description = planData?.desc || planData?.description
             const planDescription = hasFreePlanConflict(planTier)
               ? t(FREE_PLAN_CONFLICT_DESCRIPTION)
               : description
             const isSelected = selectedPlan === planTier
             const isRecommendedPlan =
-              (planData?.$id ?? planTier) === recommendedPlanId ||
-              planTier === recommendedPlanId
+              isRecommendedPlanId(planData?.$id ?? planTier) ||
+              isRecommendedPlanId(planTier)
 
             const handleSelect = () => {
               if (disabled) return
@@ -395,9 +423,26 @@ export function PlanSelection({
 
                     <div className="text-[13px] font-medium text-foreground">
                       {price > 0 ? (
-                        <span>${price.toFixed(2)} {t('per month')}</span>
+                        <span>
+                          {formatCurrency(
+                            getMonthlyPrice(planTier, price),
+                            currency,
+                          )}{' '}
+                          {t('per month')}
+                          {isAnnualPlanId(planTier) ? (
+                            <span className="font-normal text-muted-foreground">
+                              {' · '}
+                              {t('{price} billed annually').replace(
+                                '{price}',
+                                formatCurrency(price, currency, {
+                                  trimWholeAmounts: true,
+                                }),
+                              )}
+                            </span>
+                          ) : null}
+                        </span>
                       ) : (
-                        <span>$0.00</span>
+                        <span>{formatCurrency(0, currency)}</span>
                       )}
                     </div>
                   </div>

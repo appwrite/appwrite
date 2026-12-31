@@ -1,10 +1,10 @@
 [package]
 name = "utopia-dns"
 description = "DNS messages, zones and zone files, resolvers, a server over UDP, TCP and DNS over HTTPS, a client, a recursive lookup and record validators."
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository = "https://github.com/utopia-rs/dns"
 publish.workspace = true
 

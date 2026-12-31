@@ -14,7 +14,6 @@
 //! | [`database`]  | `Appwrite\Database`, collection documents and schemas     |
 //! | [`detector`]  | `Appwrite\Detector` (session OS, client, device)           |
 //! | [`event`]     | `Appwrite\Event` publishers                               |
-//! | [`executions`] | `Appwrite\Execution\Store` (executions in ClickHouse)   |
 //! | [`fallback`]  | (Rust only) PHP serves what Rust declines, `_APP_RUST_FALLBACK_ENDPOINT` |
 //! | [`jobs`]      | (Rust only) the work a process does after its answers     |
 //! | [`locale`]    | translations (`app/init.php` `Locale` setup, request locale) |
@@ -23,6 +22,7 @@
 //! | [`platform`]  | `Appwrite\Platform`: modules, routes, request lifecycle   |
 //! | [`process`]   | (Rust only) the process an API binary runs in: setup, runtime, server, exit |
 //! | [`profiling`] | (Rust only) CPU profiles to Pyroscope, `_APP_RUST_PROFILING_URL` |
+//! | [`request_id`] | (Rust only) the request's correlation ID, `X-Request-Id`   |
 //! | [`searches`]  | `Appwrite\Database\Searches`: searches in Appwrite's own lists |
 //! | [`shadow`]    | (Rust only) read-only shadow mode, `_APP_RUST_SHADOW`     |
 //! | [`share`]     | (Rust only) how much of a database pool one project's lists hold |
@@ -34,10 +34,13 @@
 //! [`platform::Platform`]. Appwrite Cloud extends CE by registering extra
 //! modules and implementing [`platform::Hooks`], without forking CE.
 
+pub(crate) mod answer;
 pub mod assets;
 pub mod auth;
 pub mod avatars;
 pub mod bus;
+mod cache_health;
+mod cache_socket;
 pub mod cleanups;
 pub mod compute;
 pub mod config;
@@ -48,7 +51,6 @@ pub mod detector;
 pub mod device;
 pub mod error;
 pub mod event;
-pub mod executions;
 pub mod fallback;
 pub mod geo;
 pub mod jobs;
@@ -61,12 +63,15 @@ pub mod process;
 pub mod profiling;
 pub mod queue;
 pub mod request;
+pub mod request_id;
+pub mod resend;
 pub mod response;
 pub mod response_cache;
 pub mod runtimes;
 pub mod searches;
 pub mod shadow;
 pub mod share;
+pub mod sites;
 pub mod span;
 pub mod specification;
 pub mod switches;

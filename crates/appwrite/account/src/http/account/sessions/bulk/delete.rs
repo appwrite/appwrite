@@ -3,6 +3,8 @@
 use utopia_http::Response;
 
 use appwrite_core::auth;
+use appwrite_core::database::documents::User;
+use appwrite_core::database::reported;
 use appwrite_core::params;
 use appwrite_core::platform::{ActionContext, Labels, Route};
 use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
@@ -49,11 +51,11 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let mut response = context.no_content();
     let mut ended = None;
     context.commit();
-    for session in &user.sessions {
-        if !current && Some(&session.id) == calling.as_ref() {
-            continue;
-        }
-        db.delete_document("sessions", &session.id).await?;
+    let deleted: Vec<_> =
+        user.sessions.iter().filter(|session| current || Some(&session.id) != calling.as_ref()).collect();
+    let ids: Vec<&str> = deleted.iter().map(|session| session.id.as_str()).collect();
+    User::end_sessions(&db, &user.id, &ids).await?;
+    for session in deleted {
         if current {
             context.clear_fallback_cookies(&mut response);
         }
@@ -75,7 +77,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
             context.events().deletes.push(message);
         }
     }
-    db.purge_cached_document("users", &user.id).await?;
+    reported(db.purge_cached_document("users", &user.id)).await?;
     context.mqtt_revoke(&user.id).await;
 
     match ended {

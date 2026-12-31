@@ -30,10 +30,7 @@ pub const ROUTE: Route = route!(
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { url, width, height } = params;
-    let remote = remote()?;
-    remote.check(&url).await?;
-
-    let answer = remote.get(&url).await?;
+    let answer = remote()?.get(&url).await?;
     if answer.status() != StatusCode::OK {
         return Err(Error::new(ErrorType::AvatarImageNotFound));
     }

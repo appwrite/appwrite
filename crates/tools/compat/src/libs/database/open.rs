@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use serde_json::Value as Json;
-use utopia_cache::{AnyCodec, Cache, Memory, Redis};
+use utopia_cache::{Cache, Memory, Redis};
 use utopia_database::adapter::Adapter;
 use utopia_database::adapter::memory::Memory as MemoryAdapter;
 use utopia_database::adapter::pool::{Pool as PoolAdapter, Pooled};
@@ -157,9 +157,8 @@ pub async fn redis(cx: &Ctx, service: &str) -> R<redis::aio::ConnectionManager> 
     Ok(client.get_connection_manager().await.map_err(|e| crate::adapter::Fault::new(format!("{service}: {e}")))?)
 }
 
-/// A cache by kind (`Core::cache`): `memory`, `none`, or a Redis cache with
-/// Json entries (igbinary ones with the `-igbinary` suffix). `fresh`
-/// empties a private Redis cache's database first.
+/// A cache by kind (`Core::cache`): `memory`, `none`, or a Redis cache.
+/// `fresh` empties a private Redis cache's database first.
 pub async fn cache(cx: &Ctx, kind: &str, fresh: bool) -> R<Arc<Cache>> {
     match kind {
         "memory" => return Ok(Arc::new(Cache::from_dyn(Arc::new(Memory::new())))),
@@ -167,23 +166,17 @@ pub async fn cache(cx: &Ctx, kind: &str, fresh: bool) -> R<Arc<Cache>> {
         "unreachable" => return Ok(Arc::new(Cache::from_dyn(Arc::new(super::unreachable::Unreachable)))),
         _ => {}
     }
-    let (store, codec) = match kind.strip_suffix("-igbinary") {
-        Some(store) => (store, AnyCodec::Igbinary),
-        None => (kind, AnyCodec::Json),
-    };
-    let Some((_, service)) = REDIS_CACHES.iter().find(|(name, _)| *name == store) else {
-        return fault(
-            "cache must be \"memory\", \"none\" or one of \"redis\", \"redis-mirror\", \"redis-shared\" (with \"-igbinary\" for igbinary entries)",
-        );
+    let Some((_, service)) = REDIS_CACHES.iter().find(|(name, _)| *name == kind) else {
+        return fault("cache must be \"memory\", \"none\" or one of \"redis\", \"redis-mirror\", \"redis-shared\"");
     };
     let connection = redis(cx, service).await?;
-    if fresh && store != "redis-shared" {
+    if fresh && kind != "redis-shared" {
         let _: () = redis::cmd("FLUSHDB")
             .query_async(&mut connection.clone())
             .await
             .map_err(|e| crate::adapter::Fault::new(format!("{service}: {e}")))?;
     }
-    Ok(Arc::new(Cache::from_dyn(Arc::new(Redis::with_codec(connection, codec)))))
+    Ok(Arc::new(Cache::from_dyn(Arc::new(Redis::new(connection)))))
 }
 
 /// A cache as an object (`{"$cache": true}`).

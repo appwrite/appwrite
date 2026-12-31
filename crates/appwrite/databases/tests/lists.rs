@@ -6,8 +6,11 @@ mod support;
 
 use appwrite_databases::unported::Unported;
 use serde_json::{Value as Json, json};
-use support::{ADA, BOB, Hashes, Stack, key, remove_databases, stack, stack_with_cache};
-use utopia_database::Query;
+use support::{
+    ADA, BOB, Hashes, Stack, collection_of, column, document, key, remove_databases, set_encryption_key, stack,
+    stack_with_cache,
+};
+use utopia_database::{Attribute, Query, Value};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
 const NOTES: &str = "/v1/databases/legacy/collections/notes/documents";
@@ -181,6 +184,61 @@ async fn an_aggregation_answers_aggregate_rows() {
     remove_databases("aggregate");
 }
 
+/// Each value of an encrypted column has a random IV of its own, so a list that compares or
+/// combines the stored values answers 400. One that counts them, or reads another column, is served.
+#[utopia_async::test]
+async fn aggregations_of_an_encrypted_column_are_refused() {
+    const VAULTS: &str = "/v1/databases/legacy/collections/vaults/documents";
+    set_encryption_key();
+    let stack = stack("encrypted-aggregate").await;
+    let seeded = &stack.seeded;
+    let columns = vec![
+        column(Attribute::string("label", 128), "string"),
+        column(Attribute::integer("rank"), "integer"),
+        column(Attribute::string("secret", 2048).filters(["encrypt"]), "string"),
+    ];
+    let vaults =
+        collection_of(&seeded.db, &seeded.legacy, "legacy", "vaults", &["read(\"any\")"], false, true, columns).await;
+    for (id, rank) in [("v1", 1), ("v2", 2)] {
+        let fields = [("label", Value::from("same")), ("rank", Value::Int(rank)), ("secret", Value::from("sealed"))];
+        seeded.db.create_document(&vaults, document(id, &["any"], &fields)).await.unwrap();
+    }
+
+    let aggregate = "Invalid query: Cannot aggregate encrypted attribute: secret";
+    for (queries, message) in [
+        (vec![Query::min("secret", "value")], aggregate),
+        (vec![Query::max("secret", "value")], aggregate),
+        (vec![Query::sum("secret", "value")], aggregate),
+        (vec![Query::avg("secret", "value")], aggregate),
+        (vec![Query::count_distinct("secret", "value")], aggregate),
+        (
+            vec![Query::count("*", "value"), Query::group_by(["secret"])],
+            "Invalid query: Cannot group by encrypted attribute: secret",
+        ),
+        (vec![Query::distinct(), Query::select(["secret"])], "Cannot select distinct encrypted attribute: secret"),
+    ] {
+        let answer = keyed(&stack, &with(VAULTS, &queries)).await;
+        assert_eq!(answer.status, 400, "{message}: {}", answer.raw);
+        assert_eq!(answer.kind(), "general_query_invalid", "{}", answer.raw);
+        assert_eq!(answer.body["message"], message);
+    }
+
+    for (queries, expected) in [
+        (vec![Query::count("secret", "value")], json!(2)),
+        (vec![Query::sum("rank", "value")], json!(3)),
+        (vec![Query::count("secret", "value"), Query::group_by(["label"])], json!(2)),
+    ] {
+        let answer = keyed(&stack, &with(VAULTS, &queries)).await;
+        assert_eq!(answer.status, 200, "{}", answer.raw);
+        assert_eq!(answer.body["documents"].as_array().map(Vec::len), Some(1), "{}", answer.raw);
+        assert_eq!(answer.body["documents"][0]["value"], expected, "{}", answer.raw);
+    }
+    let answer = keyed(&stack, &with(VAULTS, &[Query::distinct(), Query::select(["label"])])).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert_eq!(answer.body["documents"].as_array().map(Vec::len), Some(1), "{}", answer.raw);
+    remove_databases("encrypted-aggregate");
+}
+
 /// Parents are found as `getDocument` finds them.
 #[utopia_async::test]
 async fn parents_are_found_as_php_finds_them() {
@@ -208,11 +266,11 @@ async fn a_ttl_serves_the_list_from_the_cache() {
     assert_eq!(cached(&miss).as_deref(), Some("miss"));
     let key = cache.keys().into_iter().find(|k| k.contains(":collection:books") && !k.ends_with(":version")).unwrap();
     assert!(key.starts_with("default-cache:") && key.contains(":database:"), "{key}");
-    // `documents`, `operations`, then `total`, each under the version (none was taken yet).
+    // `documents:2`, `operations:2`, then `total`, each under the version (none was taken yet).
     let fields = cache.fields(&key);
     assert_eq!(fields.len(), 3, "{fields:?}");
-    assert!(fields[0].starts_with(':') && fields[0].ends_with(":documents"), "{fields:?}");
-    assert!(fields[1].ends_with(":operations") && fields[2].ends_with(":total"), "{fields:?}");
+    assert!(fields[0].starts_with(':') && fields[0].ends_with(":documents:2"), "{fields:?}");
+    assert!(fields[1].ends_with(":operations:2") && fields[2].ends_with(":total"), "{fields:?}");
     assert_eq!(cache.value(&key, &fields[2]), Some(php_std::Value::from("2")));
     assert_eq!(
         cache.value(&key, &fields[1]),
@@ -818,14 +876,13 @@ impl appwrite_core::platform::Hooks for Watched {
     }
 }
 
-/// A list's page and total are read at once when the pool has a connection for each, so a slow
-/// total adds nothing to a slow page; a shadow process, whose pool is short already, a pool with
-/// one connection to spare, and a list without its total read the page alone.
+/// A list reads its page and then its total, as PHP does, also when the pool has a connection for
+/// each, in a shadow process and without a total.
 #[utopia_async::test]
-async fn a_list_counts_its_total_while_it_reads_the_page() {
+async fn a_list_counts_its_total_after_it_reads_the_page() {
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
-    for (size, shadow, overlaps) in [(2, false, true), (2, true, false), (1, false, false)] {
+    for (size, shadow) in [(2, false), (2, true), (1, false)] {
         let test = format!("overlap-{size}-{shadow}");
         let pools = support::pools_of(&test, size).await;
         let seeded = support::seed(&pools).await;
@@ -846,10 +903,12 @@ async fn a_list_counts_its_total_while_it_reads_the_page() {
         let answer = support::get(&platform, BOOKS, &keyed).await;
         assert_eq!(answer.status, 200, "{}", answer.raw);
         assert!(answer.raw.starts_with(r#"{"total":2,"documents":[{"title":"Dune","#), "{}", answer.raw);
-        assert_eq!(*overlap.overlapped.lock().unwrap(), [overlaps], "size {size}, shadow {shadow}");
+        assert_eq!(*overlap.overlapped.lock().unwrap(), [false], "size {size}, shadow {shadow}");
 
-        if overlaps {
+        if size == 2 && !shadow {
             overlap.overlapped.lock().unwrap().clear();
+            // The first list's count came after its page and is still noted.
+            let _ = utopia_async::timeout(std::time::Duration::ZERO, overlap.counted.notified()).await;
             let answer = support::get(&platform, &format!("{BOOKS}?total=false"), &keyed).await;
             assert_eq!(answer.body["total"], 0, "{}", answer.raw);
             assert_eq!(ids(&answer, "documents"), ["b1", "b2"]);
@@ -897,6 +956,213 @@ impl appwrite_core::platform::Hooks for Slowed {
             Ok(opened)
         })
     }
+}
+
+/// A timeout `Hooks::query_timeout` was given: database, collection, stage, limit and number of queries.
+type Timeout = (String, String, &'static str, i64, usize);
+
+/// Times out what `times_out` does, and records what `Hooks::query_timeout` and
+/// `Hooks::after_query` are given.
+struct Stopped {
+    times_out: utopia_database::database::Hook,
+    timeouts: std::sync::Mutex<Vec<Timeout>>,
+    listed: std::sync::atomic::AtomicUsize,
+}
+
+impl appwrite_core::platform::Hooks for Stopped {
+    fn databases_db<'a>(
+        &'a self,
+        context: &'a mut appwrite_core::platform::Context,
+        database: &'a utopia_database::Document,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<Option<utopia_database::Database>>> {
+        Box::pin(async move {
+            let dsn = database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
+            let opened = context.state.databases.tenant(&dsn, &context.project, context.authorization.clone())?;
+            if let Some(db) = &opened {
+                db.add_hook(self.times_out.clone())?;
+            }
+            Ok(opened)
+        })
+    }
+
+    fn after_query(
+        &self,
+        _context: &appwrite_core::platform::Context,
+        _query: &appwrite_core::platform::ListedQuery<'_>,
+    ) {
+        self.listed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn query_timeout(
+        &self,
+        _context: &appwrite_core::platform::Context,
+        query: &appwrite_core::platform::TimedOutQuery<'_>,
+    ) {
+        let stopped = (
+            query.database.id().to_owned(),
+            query.collection.id().to_owned(),
+            query.stage,
+            query.timeout_ms,
+            query.queries.len(),
+        );
+        self.timeouts.lock().unwrap().push(stopped);
+    }
+}
+
+/// An edition is told of a list the database stopped at its time limit, with the database, the
+/// collection, the limit and the queries, and only of that: a list that finished is `after_query`'s.
+#[utopia_async::test]
+async fn an_edition_sees_a_list_the_database_stopped() {
+    let pools = support::pools("stopped").await;
+    let seeded = support::seed(&pools).await;
+    let hooks = std::sync::Arc::new(Stopped {
+        times_out: utopia_database::database::Hook::lifecycle(std::sync::Arc::new(TimesOut {
+            table: seeded.books.clone(),
+            left: 1.into(),
+        })),
+        timeouts: Default::default(),
+        listed: Default::default(),
+    });
+    let redis = support::fake_redis(support::Commands::default());
+    let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+    let platform = support::platform_with(&pools, cache, redis, None, "self-hosted", hooks.clone())
+        .await
+        .module(&appwrite_databases::Databases);
+    let key = key(&["documents.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+
+    let answer = support::get(&platform, &with(BOOKS, &[Query::limit(1)]), &keyed).await;
+    assert_eq!((answer.status, answer.kind()), (408, "database_timeout"), "{}", answer.raw);
+    // The limit is the adapter's: these SQLite files have none, so it is 0 here. `slow_answers.rs`
+    // reads one a server has.
+    assert_eq!(*hooks.timeouts.lock().unwrap(), [("legacy".to_owned(), "books".to_owned(), "page", 0, 1)]);
+    assert_eq!(hooks.listed.load(std::sync::atomic::Ordering::SeqCst), 0, "a stopped list was not read");
+
+    // The next list finishes: the edition hears of it as before, and of no timeout.
+    let answer = support::get(&platform, &with(BOOKS, &[Query::limit(1)]), &keyed).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert_eq!(hooks.timeouts.lock().unwrap().len(), 1);
+    assert_eq!(hooks.listed.load(std::sync::atomic::Ordering::SeqCst), 1);
+    remove_databases("stopped");
+}
+
+/// Times out the read of `table` in the stage it holds, once.
+struct StopsAt {
+    table: String,
+    stage: std::sync::Mutex<Option<&'static str>>,
+}
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Lifecycle for StopsAt {
+    async fn handle(&self, event: &utopia_database::event::Domain) -> utopia_database::Result<()> {
+        use utopia_database::event::Domain;
+        let (stage, table) = match event {
+            Domain::DocumentRead { collection, .. } => ("cursor", collection),
+            Domain::DocumentFound { collection, .. } => ("page", collection),
+            Domain::DocumentCounted { collection, .. } => ("count", collection),
+            _ => return Ok(()),
+        };
+        if *table == self.table && self.stage.lock().unwrap().take_if(|at| *at == stage).is_some() {
+            return Err(utopia_database::Error::new(utopia_database::Kind::Timeout, "Query timed out"));
+        }
+        Ok(())
+    }
+}
+
+/// The edition is told which read of a list the database stopped: the document its cursor names,
+/// its page or its count, whether the list is cached or not.
+#[utopia_async::test]
+async fn an_edition_sees_which_read_of_a_list_the_database_stopped() {
+    let pools = support::pools("stopped-stages").await;
+    let seeded = support::seed(&pools).await;
+    let stops = std::sync::Arc::new(StopsAt { table: seeded.books.clone(), stage: Default::default() });
+    let hooks = std::sync::Arc::new(Stopped {
+        times_out: utopia_database::database::Hook::lifecycle(stops.clone()),
+        timeouts: Default::default(),
+        listed: Default::default(),
+    });
+    let redis = support::fake_redis(support::Commands::default());
+    let cache = std::sync::Arc::new(Hashes::default());
+    let platform = support::platform_with(&pools, cache, redis, None, "self-hosted", hooks.clone())
+        .await
+        .module(&appwrite_databases::Databases);
+    let key = key(&["documents.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let after = with_json(BOOKS, &[&cursor("cursorAfter", "b1")]);
+
+    for (stage, target, queries) in [
+        ("cursor", after.clone(), 1),
+        ("page", after, 1),
+        ("count", BOOKS.to_owned(), 0),
+        ("page", format!("{BOOKS}?ttl=60"), 0),
+        ("count", format!("{BOOKS}?ttl=60"), 0),
+    ] {
+        *stops.stage.lock().unwrap() = Some(stage);
+        let answer = support::get(&platform, &target, &keyed).await;
+        assert_eq!((answer.status, answer.kind()), (408, "database_timeout"), "{stage} {target}: {}", answer.raw);
+        let told = std::mem::take(&mut *hooks.timeouts.lock().unwrap());
+        assert_eq!(told, [("legacy".to_owned(), "books".to_owned(), stage, 0, queries)], "{target}");
+        assert_eq!(hooks.listed.load(std::sync::atomic::Ordering::SeqCst), 0, "{stage} {target}");
+    }
+    remove_databases("stopped-stages");
+}
+
+/// A list over a transaction's staged rows is stopped by the database as any other, and the edition
+/// is told of it as of the others.
+#[utopia_async::test]
+async fn an_edition_sees_a_transaction_list_the_database_stopped() {
+    let pools = support::pools("stopped-in-transaction").await;
+    let seeded = support::seed(&pools).await;
+    support::transaction_collections(&seeded.db).await;
+    let hooks = std::sync::Arc::new(Stopped {
+        times_out: utopia_database::database::Hook::lifecycle(std::sync::Arc::new(TimesOut {
+            table: seeded.books.clone(),
+            left: 1.into(),
+        })),
+        timeouts: Default::default(),
+        listed: Default::default(),
+    });
+    // `b1` staged for an update, so the list reads the stored rows under the staged ones.
+    let db = &seeded.db;
+    let fields = [
+        ("status", utopia_database::Value::from("pending")),
+        ("operations", utopia_database::Value::Int(1)),
+        ("type", utopia_database::Value::from("legacy")),
+    ];
+    let transaction = db
+        .authorization()
+        .skip(db.create_document("transactions", support::document("t1", &[], &fields)))
+        .await
+        .unwrap();
+    let sequence = utopia_database::value::to_text(transaction.sequence().unwrap());
+    let log = [
+        ("transactionInternalId", utopia_database::Value::from(sequence.as_str())),
+        ("databaseInternalId", utopia_database::Value::from(seeded.legacy.as_str())),
+        ("collectionInternalId", utopia_database::Value::from(seeded.books.rsplit('_').next().unwrap())),
+        ("action", utopia_database::Value::from("update")),
+        ("data", utopia_database::Value::from(json!({"title": "Dune Messiah"}).to_string().as_str())),
+        ("documentId", utopia_database::Value::from("b1")),
+    ];
+    db.authorization().skip(db.create_document("transactionLogs", support::document("t1-0", &[], &log))).await.unwrap();
+    let redis = support::fake_redis(support::Commands::default());
+    let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+    let platform = support::platform_with(&pools, cache, redis, None, "self-hosted", hooks.clone())
+        .await
+        .module(&appwrite_databases::Databases);
+    let key = key(&["documents.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let target = format!("{BOOKS}?transactionId=t1");
+
+    let answer = support::get(&platform, &target, &keyed).await;
+    assert_eq!((answer.status, answer.kind()), (408, "database_timeout"), "{}", answer.raw);
+    assert_eq!(*hooks.timeouts.lock().unwrap(), [("legacy".to_owned(), "books".to_owned(), "transaction", 0, 0)]);
+    assert_eq!(hooks.listed.load(std::sync::atomic::Ordering::SeqCst), 0, "a stopped list was not read");
+
+    // The next list over the transaction finishes, and the edition hears of no further timeout.
+    let answer = support::get(&platform, &target, &keyed).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert_eq!(hooks.timeouts.lock().unwrap().len(), 1);
+    remove_databases("stopped-in-transaction");
 }
 
 /// Once three of a table's lists timed out, the next still answers its page and total, read one

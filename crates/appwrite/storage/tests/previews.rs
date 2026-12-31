@@ -1,6 +1,6 @@
 //! `GET .../files/:fileId/preview` as its callers see it, over images on the local device and
 //! the response cache on the filesystem: a resize rendered and recorded on a miss, the same
-//! bytes served on the hit that follows, what is refused to PHP, and PHP's errors. Each test
+//! bytes served on the hit that follows, and PHP's errors. Each test
 //! names the PHP it mirrors: `src/Appwrite/Platform/Modules/Storage/Http/Buckets/Files/Preview/Get.php`
 //! and the `api` group's cache hooks in `app/controllers/shared/api.php`.
 
@@ -96,7 +96,7 @@ async fn serving(test: &str) -> (Platform, Database) {
     put(&db, &dir, "gif", "photo.gif", "image/gif", &image(OutputFormat::Gif)).await;
     put(&db, &dir, "text", "notes.txt", "text/plain", b"not an image").await;
     put(&db, &dir, "broken", "broken.png", "image/png", &image(OutputFormat::Png)[..60]).await;
-    // Its key wrapped by the project's key, which is not served yet.
+    // Its key wrapped by a project key the platform has no row for.
     let metadata = r#"{"encryption":{"key":"a2V5","projectKey":"1:1"}}"#;
     let extra = [("metadata", Value::from(metadata)), ("openSSLCipher", Value::from("aes-256-gcm-segmented"))];
     put_with(&db, &dir, "projectkey", "photo.png", "image/png", &image(OutputFormat::Png), &extra).await;
@@ -486,23 +486,22 @@ async fn heic_and_avif_previews_render_through_libheif() {
     cleanup(test);
 }
 
-/// What this port leaves to PHP: a file whose key is wrapped by its project's key, refused with
-/// `general_not_implemented` and its reason, nothing rendered or recorded.
+/// A preview of a file whose key is wrapped by a project key is rendered here (`tests/project_keys.rs`); one
+/// whose project key has no row is a server error, nothing rendered or recorded.
 #[utopia_async::test]
-async fn a_project_keyed_file_is_refused_to_php() {
-    let (platform, db) = serving("previews-refused").await;
+async fn a_project_keyed_file_without_its_key_is_a_server_error() {
+    let (platform, db) = serving("previews-project-key").await;
     let answer = preview(&platform, "projectkey", "width=10", &[ADA]).await;
-    assert_eq!(answer.kind(), "general_not_implemented");
-    assert_eq!(answer.header("x-appwrite-unported-reason"), "projectKey");
+    assert_eq!((answer.status, answer.kind().as_str()), (500, "general_server_error"));
     settle().await;
     assert!(db.find("cache", Vec::new(), utopia_database::PermissionType::Read).await.unwrap().is_empty());
-    cleanup("previews-refused");
+    cleanup("previews-project-key");
 }
 
 /// PHP's own answers: invalid params, a damaged image and a missing file.
 #[utopia_async::test]
 async fn php_errors() {
-    let (platform, _) = serving("previews-errors").await;
+    let (platform, db) = serving("previews-errors").await;
     let wide = preview(&platform, "png", "width=4001", &[ADA]).await;
     assert_eq!((wide.status, wide.kind().as_str()), (400, "general_argument_invalid"));
     let gravity = preview(&platform, "png", "gravity=middle", &[ADA]).await;
@@ -512,7 +511,58 @@ async fn php_errors() {
     let missing = preview(&platform, "nothing", "width=10", &[ADA]).await;
     assert_eq!((missing.status, missing.kind().as_str()), (404, "storage_file_not_found"));
 
+    let sizes = Document::from_pairs([("sizeOriginal", Value::Int(1)), ("sizeActual", Value::Int(1))]).unwrap();
+    db.update_document("bucket_1", "png", sizes).await.unwrap();
+    let stale_metadata = preview(&platform, "png", "width=10", &[ADA]).await;
+    assert_eq!(stale_metadata.status, 200);
+
     cleanup("previews-errors");
+}
+
+#[utopia_async::test]
+async fn stale_source_sizes_retry_within_preview_limits() {
+    use utopia_compression::{Algorithm, Gzip, Zstd};
+
+    let test = "previews-stale-source-sizes";
+    let (platform, db) = serving(test).await;
+    let dir = directory(test);
+    let mut png = image(OutputFormat::Png);
+    // A private ancillary chunk keeps the PNG valid and crosses the initial 1 MiB allowance.
+    let mut chunk = b"prIV".to_vec();
+    chunk.resize(4 + 2 * 1024 * 1024, 0);
+    let mut crc = flate2::Crc::new();
+    crc.update(&chunk);
+    let mut padding = ((chunk.len() - 4) as u32).to_be_bytes().to_vec();
+    padding.extend_from_slice(&chunk);
+    padding.extend_from_slice(&crc.sum().to_be_bytes());
+    png.splice(png.len() - 12..png.len() - 12, padding);
+
+    for (algorithm, stored) in [
+        ("none", png.clone()),
+        ("gzip", Gzip::new().compress(&png).unwrap()),
+        ("zstd", Zstd::new().compress(&png).unwrap()),
+    ] {
+        let extra =
+            [("sizeOriginal", Value::Int(1)), ("sizeActual", Value::Int(1)), ("algorithm", Value::from(algorithm))];
+        put_with(&db, &dir, algorithm, "photo.png", "image/png", &stored, &extra).await;
+        let answer = preview(&platform, algorithm, "width=10", &[ADA]).await;
+        assert_eq!(answer.status, 200, "{algorithm}: {}", answer.kind());
+        assert_eq!(decoded(&answer.body).0, 10);
+    }
+
+    let oversized = vec![0; 20_000_001];
+    for (algorithm, stored) in
+        [("gzip", Gzip::new().compress(&oversized).unwrap()), ("zstd", Zstd::new().compress(&oversized).unwrap())]
+    {
+        let extra =
+            [("sizeOriginal", Value::Int(1)), ("sizeActual", Value::Int(1)), ("algorithm", Value::from(algorithm))];
+        let id = format!("{algorithm}-over-limit");
+        put_with(&db, &dir, &id, "photo.png", "image/png", &stored, &extra).await;
+        let answer = preview(&platform, &id, "width=10", &[ADA]).await;
+        assert_eq!((answer.status, answer.kind().as_str()), (400, "storage_invalid_file_size"), "{algorithm}");
+    }
+
+    cleanup(test);
 }
 
 #[utopia_async::test]

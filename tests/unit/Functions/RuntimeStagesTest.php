@@ -127,6 +127,84 @@ final class RuntimeStagesTest extends TestCase
         $this->assertSame('node-22', $stages->pick('node-22', $catalog, ['node-22', 'bun-1.3'], $deprecated));
     }
 
+    public function testLatestSkipsDeprecatedVersions(): void
+    {
+        $stages = RuntimeStages::fromJson('{"node-24": {"deprecatedAt": "2027-04-30"}, "node-26": {"deprecatedAt": "2029-04-30"}}');
+        $catalog = ['node-22' => ['key' => 'node'], 'node-24' => ['key' => 'node'], 'node-26' => ['key' => 'node'], 'bun-1.3' => ['key' => 'bun']];
+        $deprecated = self::at('2027-05-01');
+
+        $this->assertSame('node-26', $stages->latest('node', $catalog, [], $deprecated));
+        $this->assertSame('node-24', $stages->latest('node', $catalog, ['node-22', 'node-24'], self::at('2027-04-29')));
+        $this->assertSame('node-22', $stages->latest('node', $catalog, ['node-22', 'node-24'], $deprecated));
+        // Nothing of the runtime can be picked: the newest enabled, then the newest in the catalog.
+        $this->assertSame('node-24', $stages->latest('node', $catalog, ['node-24', 'bun-1.3'], $deprecated));
+        $this->assertSame('node-26', $stages->latest('node', $catalog, ['bun-1.3'], $deprecated));
+        $this->assertNull($stages->latest('deno', $catalog, [], $deprecated));
+    }
+
+    public function testReplacementsCoverEveryVersionThatCannotBePicked(): void
+    {
+        $stages = RuntimeStages::fromJson('{
+            "node-16.0": {"deprecatedAt": "2026-12-22", "replacement": "node-26"},
+            "node-18.0": {"deprecatedAt": "2026-12-22", "replacement": "node-24"},
+            "python-3.8": {"deprecatedAt": "2026-12-22"},
+            "deno-1.40": {"deprecatedAt": "2026-12-22"}
+        }');
+        $catalog = [
+            'node-16.0' => ['key' => 'node'],
+            'node-18.0' => ['key' => 'node'],
+            'node-22' => ['key' => 'node'],
+            'node-24' => ['key' => 'node'],
+            'node-26' => ['key' => 'node'],
+            'python-3.8' => ['key' => 'python'],
+            'python-3.12' => ['key' => 'python'],
+            'deno-1.40' => ['key' => 'deno'],
+        ];
+        $enabled = ['node-18.0', 'node-22', 'node-26', 'python-3.8', 'python-3.12'];
+
+        // Before any deprecation only versions that aren't enabled are replaced; deno has nothing to move to.
+        $this->assertSame(['node-16.0' => 'node-26', 'node-24' => 'node-26'], $stages->replacements($catalog, $enabled, self::at('2026-12-21')));
+        // node-18.0's replacement isn't enabled, so it moves to the newest node that is.
+        $this->assertSame([
+            'node-16.0' => 'node-26',
+            'node-18.0' => 'node-26',
+            'node-24' => 'node-26',
+            'python-3.8' => 'python-3.12',
+        ], $stages->replacements($catalog, $enabled, self::at('2026-12-22')));
+        $this->assertSame([], RuntimeStages::fromJson('')->replacements($catalog, [], self::at('2026-12-22')));
+        $this->assertSame([], $stages->replacements($catalog, ['deno-1.40'], self::at('2026-12-22')));
+        // Announced stages refuse nothing, so a deprecated version that is enabled stays.
+        $this->assertSame(
+            ['node-18.0' => 'node-22', 'node-24' => 'node-22', 'node-26' => 'node-22'],
+            RuntimeStages::load('announce', $this->schedule(), '')->replacements($catalog, ['node-16.0', 'node-22', 'python-3.8', 'python-3.12'], self::at('2030-01-01')),
+        );
+    }
+
+    public function testMigratedFollowsEachMigratedReplacement(): void
+    {
+        $stages = RuntimeStages::fromJson('{
+            "node-16.0": {"migratedAt": "2027-04-30", "replacement": "node-20.0"},
+            "node-20.0": {"migratedAt": "2027-10-31", "replacement": "node-26"},
+            "python-3.8": {"migratedAt": "2027-04-30"},
+            "php-8.0": {"migratedAt": "2027-04-30", "replacement": "php-8.1"},
+            "php-8.1": {"migratedAt": "2027-04-30", "replacement": "php-8.0"}
+        }');
+        $first = self::at('2027-04-30');
+        $second = self::at('2027-10-31');
+
+        $this->assertFalse($stages->migrated('node-16.0', 'node-20.0', self::at('2027-04-29')));
+        $this->assertTrue($stages->migrated('node-16.0', 'node-20.0', $first));
+        $this->assertFalse($stages->migrated('node-16.0', 'node-26', $first));
+        $this->assertTrue($stages->migrated('node-16.0', 'node-26', $second));
+        $this->assertTrue($stages->migrated('node-16.0', 'node-20.0', $second));
+        $this->assertFalse($stages->migrated('node-26', 'node-16.0', $second));
+        $this->assertFalse($stages->migrated('node-16.0', 'node-22', $second));
+        $this->assertFalse($stages->migrated('node-16.0', 'node-16.0', $second));
+        $this->assertFalse($stages->migrated('python-3.8', 'python-3.12', $first));
+        $this->assertFalse($stages->migrated('php-8.0', 'php-8.2', $first));
+        $this->assertFalse(RuntimeStages::load('announce', $this->schedule(), '')->migrated('node-16.0', 'node-26', self::at('2030-01-01')));
+    }
+
     public function testLoadIsEmptyUnlessEnabled(): void
     {
         $file = $this->schedule();

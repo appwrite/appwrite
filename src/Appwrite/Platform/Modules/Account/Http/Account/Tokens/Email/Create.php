@@ -61,6 +61,7 @@ class Create extends Action
             ->label('scope', 'sessions.write')
             ->label('auth.type', 'email-otp')
             ->label('audits.event', 'session.create')
+            ->label('audits.data', ['method' => 'email-otp'])
             ->label('sdk', new Method(
                 namespace: 'account',
                 group: 'tokens',

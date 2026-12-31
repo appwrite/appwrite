@@ -90,9 +90,35 @@ pub struct EventState {
     /// The audit's resource as the action names it (`$auditContext->resource = ...`), for a
     /// route whose `audits.resource` label has none to render.
     pub audit_resource: Option<String>,
+    /// Details of the route's audit (`$auditContext->setData()`).
+    pub audit_data: AuditData,
+    /// Other events the request audits next to its own (`$auditContext->addEvent()`).
+    pub audit_events: Vec<AuditEvent>,
     /// The user whose session the action created, when its response has no body that names them:
     /// the project's session limit applies to them.
     pub session_user: Option<String>,
+}
+
+/// What an audit event may carry (`Appwrite\Event\Context\Audit::DATA_KEYS`): nothing else can
+/// be queued, so no token or secret of the document a value is read from goes with it.
+#[derive(Debug, Default, Clone, serde::Serialize)]
+pub struct AuditData {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub method: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub provider: String,
+    #[serde(rename = "providerEmail", skip_serializing_if = "String::is_empty")]
+    pub provider_email: String,
+    #[serde(rename = "linkedAt", skip_serializing_if = "String::is_empty")]
+    pub linked_at: String,
+}
+
+/// An audit event of the request besides the route's own, with the same actor.
+#[derive(Debug, Clone)]
+pub struct AuditEvent {
+    pub event: &'static str,
+    pub resource: String,
+    pub data: AuditData,
 }
 
 /// One event of a [`EventState::batch`]: what `setEvent()`, `setParam()`, `setPayload()` and the
@@ -144,6 +170,8 @@ pub struct Context {
     /// metrics actions add, in the order they happened.
     pub listened: Arc<Mutex<Listened>>,
     pub response_headers: Vec<(&'static str, String)>,
+    /// Cookies every answer carries, the one of a failed request too.
+    pub response_cookies: Vec<utopia_http::Cookie>,
     /// Whether the security headers (`Server`, `X-Content-Type-Options`,
     /// HSTS) apply. PHP's `general.php` adds them after it resolved the
     /// project, the mode and the API key; an error before that is sent
@@ -174,6 +202,7 @@ pub struct Context {
     pub sent: Option<Response>,
     /// The file a `token` query parameter grants (`resourceToken`).
     pub resource_token: Option<super::ResourceToken>,
+    pub usage_path: Option<String>,
     /// Whether the security headers were set when [`Context::send`] sent.
     pub sent_secured: bool,
     /// What an edition's hooks resolve for the request and read again later (Cloud's team and
@@ -238,6 +267,7 @@ impl Context {
             store: Store::default(),
             sent: None,
             resource_token: None,
+            usage_path: None,
             sent_secured: false,
             extensions: http::Extensions::new(),
             geo: None,
@@ -258,10 +288,17 @@ impl Context {
             events: EventState::default(),
             listened: Arc::default(),
             response_headers: Vec::new(),
+            response_cookies: Vec::new(),
             db: None,
             platform_db: OnceLock::new(),
             auth_device: None,
         }
+    }
+
+    /// The request's correlation ID (`X-Request-Id`, [`crate::request_id`]): empty only for a
+    /// request that did not come through the platform's service.
+    pub fn request_id(&self) -> &str {
+        self.request.header(crate::request_id::HEADER).unwrap_or_default()
     }
 
     /// Keeps the request from PHP from here on ([`crate::fallback`]): what it declines after this
@@ -290,11 +327,14 @@ impl Context {
         if let Some(db) = &self.db {
             return Ok(db.clone());
         }
-        let db = self.state.databases.project(&self.project, self.authorization.clone())?;
+        let db = self.state.request_database(&self.route, &self.project, self.authorization.clone())?;
         Databases::scope(&db, &self.scope());
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
-        // The console's database is the platform's, without listeners.
-        if !self.project.is_console() && !self.project.id.is_empty() {
+        // Project listeners belong only on project databases.
+        if !self.project.is_console()
+            && !self.project.id.is_empty()
+            && !self.state.hooks.use_platform_database(&self.route, &self.project, &self.state.config.region)
+        {
             database_listeners::listen(&db, &self.listened)?;
             let hooks = self.state.hooks.clone();
             hooks.database(self, &db)?;
@@ -344,6 +384,10 @@ impl Context {
         self.geo.as_deref().unwrap_or(&self.state.geo)
     }
 
+    pub fn alert_registry(&self) -> super::AlertRegistry {
+        self.state.hooks.alert_registry()
+    }
+
     /// `dbForPlatform`.
     pub fn platform_db(&self) -> Result<Database> {
         if let Some(db) = self.platform_db.get() {
@@ -352,6 +396,14 @@ impl Context {
         let db = self.state.databases.platform(self.authorization.clone())?;
         Databases::scope(&db, &self.scope());
         Ok(self.platform_db.get_or_init(|| db).clone())
+    }
+
+    /// `getProjectDB($project)`: the database of a project the request names itself, rather than
+    /// the one it acts in ([`Context::db`]).
+    pub fn project_db(&self, project: &Project) -> Result<Database> {
+        let db = self.state.databases.project(project, self.authorization.clone())?;
+        Databases::scope(&db, &self.scope());
+        Ok(db)
     }
 
     /// The `scope` of the databases opened for this request, `api.<method>.<uri>`, as PHP's
@@ -382,6 +434,33 @@ impl Context {
     /// `User::isPrivileged`: CE's privileged roles and those the edition adds.
     pub fn is_privileged(&self) -> bool {
         roles::is_privileged(&self.roles) || self.roles.iter().any(|role| self.state.hooks.privileged_role(role))
+    }
+
+    /// The credential the request resolved to, for the access log: its key (an account key
+    /// included, which also names a user), else the credential that resolved its user, else
+    /// none. A user an edition's credential resolved is `bearer` when the edition says a bearer
+    /// credential authenticates the request, `other` otherwise. The user it acts as is the
+    /// impersonated one while impersonating, with its impersonator, as audits record them.
+    pub fn authenticated(&self) -> crate::telemetry::Authenticated {
+        use crate::telemetry::{Authenticated, UserCredential};
+        let user = self.roles_user().map(|user| user.id.clone()).unwrap_or_default();
+        let impersonator = self.target_user.as_ref().and(self.user.as_ref()).map(|user| user.id.clone());
+        if let Some(key) = &self.key {
+            return Authenticated {
+                scheme: "key",
+                key_type: Some(key.kind.name()),
+                key_id: key.stored.as_ref().map(|stored| stored.id.clone()),
+                user,
+                impersonator,
+            };
+        }
+        let scheme = match (&self.user, self.extensions.get::<UserCredential>()) {
+            (None, _) => "none",
+            (Some(_), Some(credential)) => credential.0,
+            (Some(_), None) if self.state.hooks.bearer(self) => "bearer",
+            (Some(_), None) => "other",
+        };
+        Authenticated { scheme, key_type: None, key_id: None, user, impersonator }
     }
 
     /// The user whose roles apply (impersonated target or the session user).
@@ -544,9 +623,25 @@ impl Context {
         let params = [("userId".to_owned(), user_id.to_owned())];
         let Ok(events) = crate::event::generate_events(pattern, &params) else { return };
         let Some(target) = crate::event::realtime_target(pattern, &params, None) else { return };
-        let Ok(payload) = serde_json::value::RawValue::from_string("[]".to_owned()) else { return };
+        let Ok(payload) = crate::event::Text::new("[]") else { return };
         let Some(message) = crate::event::realtime_message(&self.project.id, &target, Some(user_id), &events, &payload)
         else {
+            return;
+        };
+        if let Err(e) = self.state.publish("realtime", &message).await {
+            tracing::warn!(error = %e, "realtime publish failed");
+        }
+    }
+
+    /// The same for the device that shows a QR token: what was decided, never by whom.
+    pub async fn realtime_qr_token(&self, token_id: &str, status: &str) {
+        let pattern = "qrTokens.[tokenId].update";
+        let params = [("tokenId".to_owned(), token_id.to_owned())];
+        let Ok(events) = crate::event::generate_events(pattern, &params) else { return };
+        let Some(target) = crate::event::realtime_target(pattern, &params, None) else { return };
+        let payload = serde_json::json!({"tokenId": token_id, "status": status});
+        let Ok(payload) = serde_json::value::to_raw_value(&payload) else { return };
+        let Some(message) = crate::event::realtime_message(&self.project.id, &target, None, &events, &payload) else {
             return;
         };
         if let Err(e) = self.state.publish("realtime", &message).await {
@@ -564,7 +659,9 @@ impl Context {
     ) {
         let Ok(events) = crate::event::generate_events(pattern, params) else { return };
         let Some(target) = crate::event::realtime_target(pattern, params, None) else { return };
-        let Ok(payload) = serde_json::value::to_raw_value(payload) else { return };
+        let Ok(payload) = serde_json::to_string(payload).and_then(|json| crate::event::Text::new(&json)) else {
+            return;
+        };
         let Some(message) = crate::event::realtime_message(
             crate::database::Project::CONSOLE,
             &target,
@@ -608,8 +705,8 @@ impl Context {
             };
             target.roles = presence.permissions_by_type("read").unwrap_or_default();
             let json = utopia_database::value::to_plain(&utopia_database::Value::from(presence)).to_json();
-            let Ok(payload) = serde_json::value::RawValue::from_string(
-                php_std::json::to_string(&json, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
+            let Ok(payload) = crate::event::Text::new(
+                &php_std::json::to_string(&json, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
             ) else {
                 continue;
             };
@@ -709,6 +806,9 @@ impl Context {
     pub fn send(&mut self, mut response: Response) {
         for (k, v) in &self.response_headers {
             response.add(k, v);
+        }
+        for cookie in &self.response_cookies {
+            response.add_cookie(cookie.clone());
         }
         self.sent_secured = self.secured;
         self.sent = Some(response);

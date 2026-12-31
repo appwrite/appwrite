@@ -61,7 +61,10 @@ if (! isset($domains['com'])) {
     throw new RuntimeException('.com is missing from public suffix list; it must be corrupted');
 }
 
-$output = '';
+// The list's own licence notice, which its header carries above the first section.
+$output = "#\tThis Source Code Form is subject to the terms of the Mozilla Public\n" .
+    "#\tLicense, v. 2.0. If a copy of the MPL was not distributed with this\n" .
+    "#\tfile, You can obtain one at https://mozilla.org/MPL/2.0/.\n";
 foreach ($domains as $rule => $entry) {
     foreach ($entry['comments'] as $comment) {
         $output .= "#\t" . $comment . "\n";

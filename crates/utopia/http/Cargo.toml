@@ -1,10 +1,10 @@
 [package]
 name = "utopia-http"
 description = "An HTTP framework on hyper: routes, hooks, parameters with validators, requests and responses."
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository = "https://github.com/utopia-rs/http"
 publish.workspace = true
 
@@ -20,6 +20,7 @@ server = [
     "dep:http-body-util",
     "dep:hyper",
     "dep:libz-sys",
+    "dep:opentelemetry",
     "dep:php-std",
     "dep:serde_json",
     "dep:tower",
@@ -39,6 +40,7 @@ http-body-util = { workspace = true, optional = true }
 hyper = { workspace = true, optional = true }
 indexmap.workspace = true
 libz-sys = { workspace = true, optional = true }
+opentelemetry = { workspace = true, optional = true }
 php-std = { workspace = true, optional = true, features = ["filter"] }
 serde_json = { workspace = true, optional = true }
 thiserror.workspace = true

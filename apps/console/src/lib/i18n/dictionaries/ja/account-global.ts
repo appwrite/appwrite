@@ -230,7 +230,7 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'No identities are currently available.': '利用可能な ID がありません。',
   'No payment methods': '支払い方法がありません',
   'Not linked': '未リンク',
-  'Old password': '現在のパスワード',
+  'Current password': '現在のパスワード',
   'One-time codes will be sent to:': 'ワンタイムコードの送信先:',
   'Password has been updated': 'パスワードを更新しました',
   'Payment method deleted': '支払い方法を削除しました',
@@ -290,11 +290,12 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'Failed to send verification email': '確認メールの送信に失敗しました',
   'Forgot your password?': 'パスワードをお忘れですか?',
   'Go to console': 'コンソールへ',
-  'Login to your account': 'アカウントにログイン',
-  'Login with Bitbucket': 'Bitbucket でログイン',
-  'Login with GitHub': 'GitHub でログイン',
-  'Login with GitLab': 'GitLab でログイン',
-  'Sign in with Google': 'Google でログイン',
+  'Sign in to your account': 'アカウントにサインイン',
+  'Sign in with Bitbucket': 'Bitbucket でサインイン',
+  'Sign in with GitHub': 'GitHub でサインイン',
+  'Sign in with GitLab': 'GitLab でサインイン',
+  'Sign in with Google': 'Google でサインイン',
+  'Sign in with ChatGPT': 'ChatGPT でサインイン',
   'New Password': '新しいパスワード',
   'Or continue with': 'または次で続行',
   'Password is required': 'パスワードは必須です',
@@ -316,6 +317,7 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'Sign in': 'サインイン',
   'Sign up': 'サインアップ',
   'Sign up with Bitbucket': 'Bitbucket でサインアップ',
+  'Sign up with ChatGPT': 'ChatGPT でサインアップ',
   'Sign up with GitHub': 'GitHub でサインアップ',
   'Sign up with GitLab': 'GitLab でサインアップ',
   'Sign up with Google': 'Google でサインアップ',
@@ -331,6 +333,12 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'Enter the right address and your password. We will send a new verification link there.':
     '正しいメールアドレスとパスワードを入力してください。そのアドレスに新しい確認リンクを送信します。',
   'Wrong email?': 'メールアドレスが間違っていますか?',
+  'This account has no email address yet.':
+    'このアカウントにはメールアドレスがまだ登録されていません。',
+  'Add your email': 'メールアドレスを追加',
+  'Add email': 'メールアドレスを追加',
+  'Your account has no email address yet. Enter one and choose a password. We will send a verification link there.':
+    'アカウントにメールアドレスがまだ登録されていません。メールアドレスを入力し、パスワードを設定してください。そのアドレスに確認リンクを送信します。',
   'Verify your email': 'メールアドレスを確認',
   'Verifying your email': 'メールアドレスを確認中',
   'Welcome back': 'おかえりなさい',
@@ -750,6 +758,7 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'By continuing, you agree to our': '続行すると、次に同意したことになります',
   'Failed to initiate Bitbucket login':
     'Bitbucket ログインの開始に失敗しました',
+  'Failed to initiate ChatGPT login': 'ChatGPT ログインの開始に失敗しました',
   'Failed to initiate GitHub login': 'GitHub ログインの開始に失敗しました',
   'Failed to initiate GitLab login': 'GitLab ログインの開始に失敗しました',
   'Failed to initiate Google login': 'Google ログインの開始に失敗しました',
@@ -823,8 +832,8 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     'すべてのリカバリーコードを再生成してもよろしいですか? 以前に生成されたリカバリーコードはすべて無効になります。',
   'Billing address has been added to your organization':
     '請求先住所が組織に追加されました',
-  'Change your account password. Includes link to password recovery if forgotten.':
-    'アカウントのパスワードを変更します。パスワードを忘れた場合のリカバリーリンクも含まれます。',
+  "Change the password you use to sign in. If you don't remember the current one, reset it by email.":
+    'サインインに使用するパスワードを変更します。現在のパスワードを忘れた場合は、メールでリセットできます。',
   'Deleting it will remove it from those organizations.':
     '削除すると、それらの組織からも削除されます。',
   "Enhance your account's security by requiring a second sign-in method":
@@ -1339,15 +1348,20 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     'このプレビュールートでは MFA 認証は無効です。',
 
   // Console account password breach check result
-  breached: '漏洩',
-  'This password was found in a known data breach. Change it as soon as possible.':
-    'このパスワードは既知のデータ漏洩で見つかりました。できるだけ早く変更してください。',
+  'Change needed': '変更が必要',
+  'Your password was found in a known data breach. Change it here and anywhere else you use it.':
+    'お使いのパスワードは既知のデータ漏洩で見つかりました。こちらと、同じパスワードを使用している他のサービスで変更してください。',
+
+  // Breached password refused at sign-up, reset, password change, and sign-in
+  'This password was found in a known data breach. Choose a different one.':
+    'このパスワードは既知のデータ漏洩で見つかりました。別のパスワードを選択してください。',
+  "Your password was found in a known data breach. To keep your account safe, we'll email you a link to set a new one.":
+    'お使いのパスワードは既知のデータ漏洩で見つかりました。アカウントを保護するため、新しいパスワードを設定するためのリンクをメールでお送りします。',
 
   // Full-screen curtain for console accounts with a breached password
-  'Your password was found in a data breach':
-    'パスワードがデータ漏洩で見つかりました',
-  'Your security is important to us. We continuously check console passwords against known data breaches, and yours was found in one, which means others may be able to sign in as you.':
-    'お客様のセキュリティは私たちにとって重要です。コンソールのパスワードを既知のデータ漏洩と継続的に照合しており、お客様のパスワードがその中で見つかりました。第三者があなたとしてサインインできる可能性があります。',
+  'Change your password': 'パスワードを変更してください',
+  "Your password was found in a known data breach. This doesn't mean your Appwrite account was accessed. To keep it safe, set a new password.":
+    'お使いのパスワードは既知のデータ漏洩で見つかりました。Appwrite アカウントに不正アクセスがあったという意味ではありません。アカウントを保護するため、新しいパスワードを設定してください。',
   'Set a new password': '新しいパスワードを設定',
   "Pick a strong password you don't use anywhere else.":
     '他の場所で使用していない強力なパスワードを選択してください。',

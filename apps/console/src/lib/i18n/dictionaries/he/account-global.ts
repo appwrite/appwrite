@@ -184,8 +184,8 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   Cancel: 'ביטול',
   Card: 'כרטיס',
   Cardholder: 'בעל הכרטיס',
-  'Change your account password. Includes link to password recovery if forgotten.':
-    'שינוי סיסמת החשבון. כולל קישור לשחזור סיסמה במקרה ששכחתם אותה.',
+  "Change the password you use to sign in. If you don't remember the current one, reset it by email.":
+    'שינוי הסיסמה שבה אתם מתחברים. אם אינכם זוכרים את הסיסמה הנוכחית, אפשר לאפס אותה באימייל.',
   City: 'עיר',
   Country: 'מדינה',
   Created: 'נוצר',
@@ -282,7 +282,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'No identities are currently available.': 'אין זהויות זמינות כרגע.',
   'No payment methods': 'אין אמצעי תשלום',
   'Not linked': 'לא מקושר',
-  'Old password': 'סיסמה נוכחית',
+  'Current password': 'סיסמה נוכחית',
   "Once you sign in via GitHub, you'll see it here.":
     'לאחר שתתחברו דרך GitHub, תראו זאת כאן.',
   'One-time codes will be sent to:': 'קודים חד-פעמיים יישלחו אל:',
@@ -402,11 +402,12 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Failed to send verification email': 'שליחת אימייל האימות נכשלה',
   'Forgot your password?': 'שכחתם את הסיסמה?',
   'Go to console': 'מעבר לקונסולה',
-  'Login to your account': 'התחברות לחשבון שלכם',
-  'Login with Bitbucket': 'התחברות עם Bitbucket',
-  'Login with GitHub': 'התחברות עם GitHub',
-  'Login with GitLab': 'התחברות עם GitLab',
+  'Sign in to your account': 'התחברו לחשבון שלכם',
+  'Sign in with Bitbucket': 'התחברות עם Bitbucket',
+  'Sign in with GitHub': 'התחברות עם GitHub',
+  'Sign in with GitLab': 'התחברות עם GitLab',
   'Sign in with Google': 'התחברות עם Google',
+  'Sign in with ChatGPT': 'התחברות עם ChatGPT',
   Login: 'התחברות',
   'New Password': 'סיסמה חדשה',
   'No verification methods are available for this account. Contact support if you need help signing in.':
@@ -434,6 +435,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Sign in': 'התחברות',
   'Sign up': 'הירשמו',
   'Sign up with Bitbucket': 'הרשמה עם Bitbucket',
+  'Sign up with ChatGPT': 'הרשמה עם ChatGPT',
   'Sign up with GitHub': 'הרשמה עם GitHub',
   'Sign up with GitLab': 'הרשמה עם GitLab',
   'Sign up with Google': 'הרשמה עם Google',
@@ -452,6 +454,11 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Enter the right address and your password. We will send a new verification link there.':
     'הזינו את הכתובת הנכונה ואת הסיסמה שלכם. נשלח אליה קישור אימות חדש.',
   'Wrong email?': 'האימייל שגוי?',
+  'This account has no email address yet.': 'לחשבון הזה עדיין אין כתובת אימייל.',
+  'Add your email': 'הוסיפו את האימייל שלכם',
+  'Add email': 'הוספת אימייל',
+  'Your account has no email address yet. Enter one and choose a password. We will send a verification link there.':
+    'לחשבון שלכם עדיין אין כתובת אימייל. הזינו כתובת ובחרו סיסמה. נשלח אליה קישור אימות.',
   'Verify your email': 'אמתו את האימייל שלכם',
   'Verifying your email': 'מאמת את האימייל שלכם',
   // pragma: allowlist secret
@@ -1147,6 +1154,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'By clicking continue, you agree to our': 'בלחיצה על המשך, אתם מקבלים את',
   'By continuing, you agree to our': 'בהמשך התהליך, אתם מקבלים את',
   'Failed to initiate Bitbucket login': 'התחלת ההתחברות עם Bitbucket נכשלה',
+  'Failed to initiate ChatGPT login': 'התחלת ההתחברות עם ChatGPT נכשלה',
   'Failed to initiate GitHub login': 'התחלת ההתחברות עם GitHub נכשלה',
   'Failed to initiate GitLab login': 'התחלת ההתחברות עם GitLab נכשלה',
   'Failed to initiate Google login': 'התחלת ההתחברות עם Google נכשלה',
@@ -1342,14 +1350,20 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'אימות MFA מושבת בנתיב התצוגה המקדימה הזה.',
 
   // Console account password breach check result
-  breached: 'דלפה',
-  'This password was found in a known data breach. Change it as soon as possible.':
-    'הסיסמה הזו נמצאה בדליפת מידע ידועה. שנו אותה בהקדם האפשרי.',
+  'Change needed': 'נדרשת החלפה',
+  'Your password was found in a known data breach. Change it here and anywhere else you use it.':
+    'הסיסמה שלכם נמצאה בדליפת מידע ידועה. שנו אותה כאן ובכל מקום אחר שבו אתם משתמשים בה.',
+
+  // Breached password refused at sign-up, reset, password change, and sign-in
+  'This password was found in a known data breach. Choose a different one.':
+    'הסיסמה הזו נמצאה בדליפת מידע ידועה. בחרו סיסמה אחרת.',
+  "Your password was found in a known data breach. To keep your account safe, we'll email you a link to set a new one.":
+    'הסיסמה שלכם נמצאה בדליפת מידע ידועה. כדי לשמור על החשבון שלכם, נשלח לכם באימייל קישור להגדרת סיסמה חדשה.',
 
   // Full-screen curtain for console accounts with a breached password
-  'Your password was found in a data breach': 'הסיסמה שלכם נמצאה בדליפת מידע',
-  'Your security is important to us. We continuously check console passwords against known data breaches, and yours was found in one, which means others may be able to sign in as you.':
-    'האבטחה שלכם חשובה לנו. אנחנו בודקים באופן שוטף את סיסמאות הקונסול מול דליפות מידע ידועות, והסיסמה שלכם נמצאה באחת מהן. המשמעות היא שאחרים עלולים להתחבר בשמכם.',
+  'Change your password': 'החליפו את הסיסמה',
+  "Your password was found in a known data breach. This doesn't mean your Appwrite account was accessed. To keep it safe, set a new password.":
+    'הסיסמה שלכם נמצאה בדליפת מידע ידועה. אין פירוש הדבר שמישהו נכנס לחשבון ה-Appwrite שלכם. כדי לשמור עליו, הגדירו סיסמה חדשה.',
   'Set a new password': 'הגדרת סיסמה חדשה',
   "Pick a strong password you don't use anywhere else.":
     'בחרו סיסמה חזקה שאינכם משתמשים בה בשום מקום אחר.',

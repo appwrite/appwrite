@@ -16,12 +16,15 @@
 //! write and cache purge land as the request completes; at the end of the
 //! background task they waited behind every other step and could land after
 //! the next request began. It writes only the first time a stage completes,
-//! and nothing else here orders against it.
+//! and nothing else here orders against it. On a console route, where it
+//! completes a stage of the project in the path, it is a background task of
+//! its own: the answer does not wait for it.
 
 mod abuse_reset;
 mod audits;
 pub(in crate::platform) mod cache_write;
 mod events;
+pub(in crate::platform) mod failures;
 mod onboarding;
 mod session_limit;
 mod usage;
@@ -33,15 +36,14 @@ use std::time::Duration;
 use bytes::Bytes;
 use http::StatusCode;
 use serde_json::Value;
-use serde_json::value::RawValue;
 use utopia_database::Authorization;
 
 use crate::auth::{KeyType, roles};
 use crate::database::Project;
 use crate::database::documents::User;
-use crate::event::{self, FunctionMessage, WebhookMessage};
+use crate::event::{self, FunctionMessage, Text, WebhookMessage};
 use crate::geo::Geo;
-use crate::platform::context::{Context, Mode};
+use crate::platform::context::{AuditData, AuditEvent, Context, Mode};
 use crate::platform::hooks::init::usage_context::RequestInfo;
 use crate::platform::hooks::resources::database_listeners::UsageMetric;
 use crate::platform::{Emission, Finished, Group, Route, State};
@@ -67,12 +69,17 @@ pub(in crate::platform) struct Job {
     /// behind them (`impersonatorUser`).
     audit_actor: Value,
     impersonator: Value,
+    /// The stored key behind the request, by id and type, or `None`.
+    audit_key: Option<Value>,
     /// What the audit resource's `{request.*}` and `{user.$id}` read: the
     /// route's params, and the target user's id.
     audit_request: serde_json::Map<String, Value>,
     audit_user_id: String,
     /// The audit's resource the action set, `None` to render the route's.
     audit_resource: Option<String>,
+    /// The details of that audit, and the request's other audit events.
+    audit_data: AuditData,
+    audit_events: Vec<AuditEvent>,
     /// The request's hostname (`$request->getHostname()`), which the audit
     /// names; the usage context's is the origin's.
     hostname: String,
@@ -82,6 +89,8 @@ pub(in crate::platform) struct Job {
     has_user: bool,
     privileged: bool,
     params: Vec<(String, String)>,
+    /// The project a console route names in its path.
+    managed_project: Option<String>,
     /// The event an action set (`setEvent()`), over the route's.
     event: Option<String>,
     payload: Bytes,
@@ -127,6 +136,8 @@ pub(in crate::platform) struct Job {
     /// When true, only flush side effects already committed before a partial-batch error
     /// (`deletes`, `queued`, and `batch`), skipping route-level events, audits, usage and hooks.
     committed_only: bool,
+    /// The audit of a failed sign-in, recovery or MFA attempt ([`failures`]).
+    failure: Option<failures::Failure>,
 }
 
 /// How long an answer waits for its batch to be published. The job goes on after it.
@@ -143,17 +154,15 @@ pub(in crate::platform) fn prepare(
     action: bool,
 ) -> Job {
     let info = RequestInfo::of(&context);
-    let runs_hooks = status.as_u16() < 400 && !context.state.is_shadow();
+    let runs_hooks = status.as_u16() < 400 && !context.failed && !context.state.is_shadow();
     let kept = runs_hooks.then(|| context.state.hooks.finishing(&context)).flatten();
     let user_agent = context.user_agent("");
-    // PHP's events carry the `user` resource's context: empty for a project
-    // or an organization key, the account for an account key.
-    // An action may name the event's user itself (`setUser()`).
-    let actor = match (&context.events.actor, &context.key, context.roles_user()) {
-        (Some(actor), _, _) => actor.clone(),
-        (None, Some(key), Some(u)) if key.kind == KeyType::Account => u.message_payload(),
-        (None, Some(_), _) | (None, None, None) => event::empty_user(),
-        (None, None, Some(u)) => u.message_payload(),
+    // The event's user is the one the action names (`setUser()`), else the one the
+    // request signed in as, whatever key it sends too.
+    let actor = match (&context.events.actor, context.roles_user()) {
+        (Some(actor), _) => actor.clone(),
+        (None, Some(user)) => user.message_payload(),
+        (None, None) => event::empty_user(),
     };
     let audit_actor = audits::actor(
         context.roles_user(),
@@ -172,7 +181,7 @@ pub(in crate::platform) fn prepare(
     // The `session` group's session limit: the user of the session created.
     let session_user = if context.route.has_group(Group::Session) && status.as_u16() < 400 {
         let named = || {
-            let body = status.is_success().then(|| serde_json::from_slice::<Value>(&body).ok()).flatten()?;
+            let body = status.is_success().then(|| crate::answer::read(&body)).flatten()?;
             body.get("userId").and_then(Value::as_str).map(str::to_owned)
         };
         context.events.session_user.clone().or_else(named).filter(|id| !id.is_empty())
@@ -218,6 +227,13 @@ pub(in crate::platform) fn prepare(
             (user.id.clone(), Bytes::from(payload))
         })
         .collect();
+    let managed_project = context
+        .path_params
+        .iter()
+        .filter(|_| context.project.is_console())
+        .find(|(name, _)| name == "projectId")
+        .and_then(|(_, id)| id.as_str())
+        .map(str::to_owned);
     let privileged = context.is_privileged();
     let abuse_trusted = context.is_key() || privileged;
     let abuse_multiplier =
@@ -235,14 +251,18 @@ pub(in crate::platform) fn prepare(
         actor,
         audit_actor,
         impersonator,
+        audit_key: audits::key(context.key.as_ref()),
         audit_request,
         audit_user_id,
         audit_resource: context.events.audit_resource,
+        audit_data: context.events.audit_data,
+        audit_events: context.events.audit_events,
         hostname: context.hostname.clone(),
         user_agent,
         has_user: context.user.is_some(),
         privileged,
         params: context.events.params,
+        managed_project,
         event: context.events.event,
         payload,
         sensitive: context.events.sensitive,
@@ -267,18 +287,23 @@ pub(in crate::platform) fn prepare(
         response_size: 0,
         kept,
         committed_only: false,
+        failure: None,
     }
 }
 
-/// Shutdown work for a failed multi-item request that already committed earlier items: flushes only
-/// the explicitly queued `deletes`, `queued` messages and `batch` emissions.
-pub(in crate::platform) fn prepare_committed(context: Context, status: StatusCode) -> Job {
+/// Shutdown work for a failed request that already stored something: flushes only the explicitly
+/// queued `deletes`, `queued` messages and `batch` emissions, and the events of the users it created.
+pub(in crate::platform) fn prepare_committed(
+    context: Context,
+    status: StatusCode,
+    failure: Option<failures::Failure>,
+) -> Job {
     let mut job = prepare(context, status, String::new(), Bytes::new(), false);
+    job.failure = failure;
     job.committed_only = true;
     job.cache = None;
     job.session_user = None;
     job.event = None;
-    job.created_users.clear();
     job.functions_changed = false;
     job.usage_resource = None;
     job.metrics.clear();
@@ -309,10 +334,9 @@ fn resource_params(context: &Context, template: &str) -> serde_json::Map<String,
 /// Keep the original response for usage references even when events use a
 /// different payload. Parse it in the usage hook, after scheduling shutdown.
 #[derive(Clone)]
-struct UsageResource {
-    template: &'static str,
-    request: serde_json::Map<String, Value>,
-    response: Option<Bytes>,
+enum UsageResource {
+    Path(String),
+    Template { template: &'static str, request: serde_json::Map<String, Value>, response: Option<Bytes> },
 }
 
 impl UsageResource {
@@ -320,30 +344,38 @@ impl UsageResource {
         if !context.route.has_group(Group::Api) {
             return None;
         }
+        // The action's own path counts in every edition, the route's label only where it is read.
+        if let Some(path) = &context.usage_path {
+            return Some(Self::Path(path.clone()));
+        }
         let template = context.route.labels().usage_resource;
         if template.is_empty() || !context.state.hooks.usage_resource_path() {
             return None;
         }
         let request = resource_params(context, template);
         let reads_response = template.split('{').skip(1).any(|reference| !reference.starts_with("request."));
-        Some(Self { template, request, response: reads_response.then(|| body.clone()) })
+        Some(Self::Template { template, request, response: reads_response.then(|| body.clone()) })
     }
 
     fn render(&self) -> String {
-        let response = match self.response.as_ref().map(|body| serde_json::from_slice::<Value>(body)) {
-            Some(Ok(Value::Object(payload))) => payload,
-            _ => serde_json::Map::new(),
-        };
-        cache_write::render(self.template, &self.request, &response)
+        match self {
+            Self::Path(path) => path.clone(),
+            Self::Template { template, request, response } => {
+                let payload = match response.as_ref().and_then(|body| crate::answer::read(body)) {
+                    Some(Value::Object(payload)) => payload,
+                    _ => serde_json::Map::new(),
+                };
+                cache_write::render(template, request, &payload)
+            }
+        }
     }
 }
 
 /// An event's payload as queued: the response's, or PHP's empty array
 /// (`$queueForEvents`'s payload when no response sets one).
-fn raw(bytes: &Bytes) -> Box<RawValue> {
+fn raw(bytes: &Bytes) -> Text<'static> {
     let text = std::str::from_utf8(bytes).unwrap_or("[]");
-    RawValue::from_string(if text.is_empty() { "[]".to_owned() } else { text.to_owned() })
-        .unwrap_or_else(|_| RawValue::from_string("[]".to_owned()).expect("valid json"))
+    Text::new(text).unwrap_or_else(|_| Text::new("[]").expect("valid json"))
 }
 
 impl Job {
@@ -357,7 +389,13 @@ impl Job {
         }
         self.response_size = response_size;
         if !self.committed_only {
-            self.onboarding().await;
+            let stages = self.stages();
+            if !self.project.is_console() {
+                self.onboarding(stages).await;
+            } else if !stages.is_empty() {
+                let job = self.clone();
+                self.state.jobs.spawn(async move { job.onboarding(stages).await });
+            }
             // The response cache is written before the response goes out, as PHP's
             // shutdown writes it in the request: a purge that follows the response
             // (an overwrite's) must not be undone by a write still pending.
@@ -433,6 +471,7 @@ impl Job {
         let batch = std::mem::take(&mut self.batch);
         if self.committed_only {
             self.dispatch_committed(&project_payload, &trimmed, batch).await;
+            self.failure().await;
             return;
         }
 
@@ -454,15 +493,36 @@ impl Job {
         self.state.hooks.shutdown(&finished).await;
     }
 
-    /// Flushes only side effects explicitly queued by committed items (`deletes`, `queued`, `batch`).
+    /// Flushes only the side effects of what is already stored (`deletes`, `created_users`, `queued`, `batch`).
     async fn dispatch_committed(&self, project_payload: &Value, trimmed: &Value, batch: Vec<Emission>) {
         for delete in &self.deletes {
             self.publish(&self.state.config.queue_deletes, delete).await;
         }
+        self.dispatch_created_users(project_payload, trimmed).await;
         for (queue, message) in &self.queued {
             self.publish(queue, message).await;
         }
         self.dispatch_batch(project_payload, trimmed, batch, |_| {}).await;
+    }
+
+    /// Database listener: `users.[userId].create`.
+    async fn dispatch_created_users(&self, project_payload: &Value, trimmed: &Value) {
+        for (user_id, payload) in &self.created_users {
+            let params = vec![("userId".to_owned(), user_id.clone())];
+            let pattern = "users.[userId].create";
+            let Ok(events) = event::generate_events(pattern, &params) else { continue };
+            let payload = raw(payload);
+            let message =
+                FunctionMessage::new(project_payload, &self.actor, &payload, &events, &self.state.config.platform);
+            self.publish(&self.state.config.queue_functions, &message).await;
+            if !self.project.webhooks.is_empty() {
+                let message = WebhookMessage::new(trimmed, &self.actor, &payload, &events);
+                self.publish(&self.state.config.queue_webhooks, &message).await;
+            }
+            if !self.project.is_console() {
+                self.realtime(&events, pattern, &params, &payload).await;
+            }
+        }
     }
 
     /// `ended` is told after each event whether all its messages were sent.
@@ -509,23 +569,7 @@ impl Job {
             self.publish(&self.state.config.queue_deletes, delete).await;
         }
 
-        // Database listener: `users.[userId].create`.
-        for (user_id, payload) in &self.created_users {
-            let params = vec![("userId".to_owned(), user_id.clone())];
-            let pattern = "users.[userId].create";
-            let Ok(events) = event::generate_events(pattern, &params) else { continue };
-            let payload = raw(payload);
-            let message =
-                FunctionMessage::new(&project_payload, &self.actor, &payload, &events, &self.state.config.platform);
-            self.publish(&self.state.config.queue_functions, &message).await;
-            if !self.project.webhooks.is_empty() {
-                let message = WebhookMessage::new(&trimmed, &self.actor, &payload, &events);
-                self.publish(&self.state.config.queue_webhooks, &message).await;
-            }
-            if !self.project.is_console() {
-                self.realtime(&events, pattern, &params, &payload).await;
-            }
-        }
+        self.dispatch_created_users(&project_payload, &trimmed).await;
 
         for (queue, message) in &self.queued {
             self.publish(queue, message).await;
@@ -565,13 +609,13 @@ impl Job {
 
     async fn publish<T: serde::Serialize>(&self, queue: &str, payload: &T) {
         if let Err(e) = self.state.publisher.publish(queue, payload).await {
-            self.publish_failure(queue, &e);
+            self.publish_failure(queue, &e.to_string());
         }
     }
 
     async fn publish_value(&self, queue: &str, payload: Value) {
         if let Err(e) = self.state.publisher.publish_value(queue, payload).await {
-            self.publish_failure(queue, &e);
+            self.publish_failure(queue, &e.to_string());
         }
     }
 }

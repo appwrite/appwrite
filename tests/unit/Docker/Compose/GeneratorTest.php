@@ -43,9 +43,9 @@ final class GeneratorTest extends TestCase
         $this->assertArrayHasKey('appwrite-rust', $compose['services']);
         $this->assertArrayHasKey('mongodb', $compose['services']['appwrite-rust']['depends_on']);
         // Only the modules the MongoDB lane tests run on Rust; PHP serves the rest that it still has.
-        // Teams has no PHP code left, so it stays on Rust.
+        // Teams and Messaging have no PHP routes left, so they stay on Rust.
         $this->assertContains(
-            '_APP_RUST_ROUTES_DISABLED=${_APP_RUST_ROUTES_DISABLED:-account,databases,messaging,functions,sites}',
+            '_APP_RUST_ROUTES_DISABLED=${_APP_RUST_ROUTES_DISABLED:-account,databases,functions,sites}',
             $compose['services']['appwrite-rust']['environment'],
         );
     }
@@ -87,13 +87,14 @@ final class GeneratorTest extends TestCase
         $this->assertSame(['combined'], $compose['services']['appwrite-worker']['profiles']);
         $this->assertSame(['combined'], $compose['services']['appwrite-task-scheduler']['profiles']);
         $this->assertArrayHasKey('appwrite-worker-screenshots', $compose['services']);
+        $this->assertArrayHasKey('appwrite-worker-videos', $compose['services']);
         $this->assertArrayHasKey('appwrite-worker-executions', $compose['services']);
         $this->assertArrayHasKey('appwrite-worker-functions', $compose['services']);
         $this->assertArrayHasKey('appwrite-task-scheduler-functions', $compose['services']);
         $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-worker-functions']);
         $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-task-scheduler-functions']);
 
-        foreach (['appwrite-worker-stats-usage', 'appwrite-worker-stats-resources', 'appwrite-task-stats-resources', 'appwrite-task-schedule-maintenance'] as $name) {
+        foreach (['appwrite-worker-stats-usage', 'appwrite-worker-stats-resources', 'appwrite-task-stats-resources', 'appwrite-task-schedule-maintenance', 'appwrite-worker-maintenance'] as $name) {
             $this->assertArrayHasKey($name, $compose['services']);
             $this->assertArrayNotHasKey('extends', $compose['services'][$name]);
             $this->assertArrayNotHasKey('profiles', $compose['services'][$name]);

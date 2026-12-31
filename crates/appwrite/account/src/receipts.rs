@@ -2,7 +2,7 @@
 //! preferences (`src/Appwrite/Console/Receipts.php`).
 
 use php_std::json::{self, Flags};
-use utopia_database::value::{ArrayKey, Ext, KeyRef};
+use utopia_database::value::{ArrayKey, Ext, KeyRef, to_text};
 use utopia_database::{Array, Database, Document, Value};
 
 use appwrite_core::{Error, Result};
@@ -12,6 +12,65 @@ const PREFS_BYTES: usize = 65535;
 
 /// The IDs recorded under each type, oldest first.
 type Groups = Vec<(ArrayKey, Vec<Value>)>;
+
+/// `Receipts::TYPES`.
+pub(crate) const TYPES: &[&str] = &["changelog"];
+
+/// `Receipts::record()`: adds the IDs not seen yet under `kind`, which then has the first claim
+/// on the space, and answers the IDs kept. The row stays locked from the read to the write.
+///
+/// The inner error refuses the request.
+pub(crate) async fn record(
+    db: &Database,
+    id: &str,
+    kind: &str,
+    ids: &[String],
+) -> utopia_database::Result<Result<Vec<String>>> {
+    Box::pin(db.with_transaction(|| {
+        let db = db.clone();
+        let id = id.to_owned();
+        let kind = kind.to_owned();
+        let ids = ids.to_vec();
+        Box::pin(async move {
+            let user = db.get_document("users", &id, Vec::new(), true).await?;
+            let mut groups = groups(&user);
+            let key = ArrayKey::from(kind.as_str());
+            let mut seen = take(&mut groups, &key);
+            let stored = seen.len();
+            for id in ids {
+                if seen.iter().all(|seen| to_text(seen) != id) {
+                    seen.push(Value::from(id.as_str()));
+                }
+            }
+            if seen.len() == stored {
+                return Ok(Ok(seen.iter().map(to_text).collect()));
+            }
+
+            groups.insert(0, (key.clone(), seen));
+            let prefs = match user.get("prefs") {
+                Some(Value::Array(prefs)) => prefs.clone(),
+                Some(Value::Ext(Ext::Document(prefs))) => prefs.array_copy(),
+                _ => Array::new(),
+            };
+            let prefs = match with_receipts(prefs, groups) {
+                Ok(prefs) => prefs,
+                Err(error) => return Ok(Err(Error::internal(error.to_string()))),
+            };
+            let mut updates = Document::default();
+            updates.put("prefs", Value::Array(prefs));
+            let saved = db.update_document("users", &id, updates).await?;
+            Ok(Ok(take(&mut self::groups(&saved), &key).iter().map(to_text).collect()))
+        })
+    }))
+    .await
+}
+
+fn take(groups: &mut Groups, key: &ArrayKey) -> Vec<Value> {
+    match groups.iter().position(|(kind, _)| kind == key) {
+        Some(index) => groups.remove(index).1,
+        None => Vec::new(),
+    }
+}
 
 /// `Receipts::replacePrefs()`: replaces the user's preferences, but keeps the stored receipts
 /// whatever the request sent. The row stays locked from the read to the write, so receipts

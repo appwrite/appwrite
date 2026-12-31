@@ -1,4 +1,4 @@
-use appwrite_compute::deployments::Field;
+use appwrite_compute::deployments::DownloadType;
 use appwrite_core::platform::params::{ProjectUid, SdkOptions, Text};
 use appwrite_core::platform::{Labels, Route};
 use appwrite_core::{param, params};
@@ -9,7 +9,7 @@ use crate::{GROUPS, LABELS};
 params! { spec Params {
     param!("functionId", ProjectUid, "Function ID."),
     param!("deploymentId", ProjectUid, "Deployment ID."),
-    param!("type", Field::DownloadType, "Deployment file to download. Can be: \"source\", \"output\"."),
+    param!("type", DownloadType, "Deployment file to download. Can be: \"source\", \"output\"."),
     param!("token", Text(2048, ""), "Presigned source-download token for accessing this deployment without a session (jobs-service)."),
 } }
 

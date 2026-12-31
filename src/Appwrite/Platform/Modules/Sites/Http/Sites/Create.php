@@ -21,6 +21,7 @@ use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate as DuplicateException;
 use Utopia\Database\Id;
+use Utopia\Database\Query;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
@@ -72,7 +73,7 @@ class Create extends Base
             ->param('name', '', new Text(128), 'Site name. Max length: 128 chars.')
             ->param('framework', '', new WhiteList(\array_keys(Config::getParam('frameworks')), true), 'Sites framework.', enum: new Enum(name: 'Framework'))
             ->param('enabled', true, new Boolean(), 'Is site enabled? When set to \'disabled\', users cannot access the site but Server SDKs with and API key can still access the site. No data is lost when this is toggled.', true)
-            ->param('logging', true, new Boolean(), 'When disabled, request logs will exclude logs and errors, and site responses will be slightly faster.', true)
+            ->param('logging', true, new Boolean(), 'Deprecated: on Appwrite Cloud, read code output in runtime logs instead. When disabled, request logs will exclude logs and errors, and site responses will be slightly faster.', true)
             ->param('timeout', 30, new Range(1, (int) System::getEnv('_APP_SITES_TIMEOUT', 30)), 'Maximum request time in seconds.', true)
             ->param('installCommand', '', new Text(8192, 0), 'Install Command.', true)
             ->param('buildCommand', '', new Text(8192, 0), 'Build Command.', true)
@@ -169,7 +170,7 @@ class Create extends Base
             }
         }
 
-        $allowList = \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_SITES_RUNTIMES', ''))));
+        $allowList = Config::getParam('runtimes-enabled')['sites'];
 
         if (!empty($allowList) && !empty($buildRuntime) && !\in_array($buildRuntime, $allowList, true)) {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Runtime "' . $buildRuntime . '" is not supported');
@@ -257,15 +258,12 @@ class Create extends Base
                 'resourceType' => 'site',
                 'providerPullRequestIds' => []
             ]);
-            $repository = $dbForPlatform->createDocument('repositories', $repository);
 
             try {
-                $repositoryWebhooks->ensure($providerAdapter, $installation, $dbForPlatform, $providerRepositoryId, $owner, $repositoryName);
+                $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
             } catch (\Throwable $error) {
-                // Don't leave an orphaned repositories document behind -- it
-                // would make the next retry's connection count look like a
-                // repeat, silently skipping webhook creation.
-                $dbForPlatform->deleteDocument('repositories', $repository->getId());
+                // Left behind, the site would look connected and refuse the same request when it is tried again
+                $dbForProject->deleteDocuments('sites', [Query::equal('$sequence', [$site->getSequence()])]);
                 throw $error;
             }
 

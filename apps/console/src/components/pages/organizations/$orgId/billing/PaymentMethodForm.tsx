@@ -52,9 +52,13 @@ export interface PaymentMethodFormProps {
   /** Whether the enclosing surface (dialog or inline panel) is visible.
    * Init runs when this becomes true; state resets when it becomes false. */
   open: boolean
+  /**
+   * Makes the new card this organization's default, which Cloud checks against
+   * its current plan. Leave out when a plan change will attach the card.
+   */
   organizationId?: string
   isBackup?: boolean
-  onSuccess?: () => void
+  onSuccess?: (paymentMethodId: string) => void
   onCancel?: () => void
   /** A card could not be added or the form could not load (for analytics). */
   onError?: (error: unknown) => void
@@ -655,7 +659,7 @@ export function PaymentMethodForm({
             : t('A new payment method has been added to your account'),
         )
       }
-      onSuccess?.()
+      onSuccess?.(paymentMethodId)
       return paymentMethodId
     } catch (err) {
       if (aborted()) return null

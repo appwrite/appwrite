@@ -7,6 +7,8 @@ import { stringifySearch } from '@/lib/router-search'
  * `/admin/projects/<id>?action=block&resourceType=functions&resourceId=<id>`.
  * One link can block organizations, projects and Console accounts together:
  * `/admin/blocks?action=block&organizations=<id>&projects=<id>,<id>&users=<id>`.
+ * One link can delete the passwords of several hijacked accounts, which also ends
+ * their sessions: `/admin/blocks?action=password&users=<id>,<id>`.
  * `/admin/firewall?action=rule` opens the Console rule form; see
  * `firewall-rule.ts` for what a link can fill in.
  */
@@ -17,6 +19,7 @@ export const ADMIN_ACTIONS = [
   'credit',
   'plan',
   'refund',
+  'cancel',
   'cache',
   'aggregate',
   'admin',
@@ -90,7 +93,11 @@ export const adminSearchSchema = z.object({
   title: text,
   body: text,
   value: text,
-  /** Block all: organizations, projects and Console accounts to block together, comma-separated IDs. */
+  /**
+   * Block all: organizations, projects and Console accounts to block together,
+   * comma-separated IDs. `users` also lists the accounts of a `password` or
+   * `sessions` link.
+   */
   organizations: text,
   projects: text,
   users: text,

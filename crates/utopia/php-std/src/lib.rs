@@ -9,7 +9,7 @@
 //!
 //! PHP values are [`Value`] ([`types`]): byte strings, ordered arrays with
 //! integer and string keys, `stdClass`, and crate-defined objects. The
-//! codecs ([`json`], [`serialize`], [`igbinary`]), comparisons and
+//! codecs ([`json`], [`serialize`], [`msgpack`]), comparisons and
 //! [`sort`] work on it. Older string-level helpers ([`value`], [`string`],
 //! [`format`], [`filter`]) take request-model `serde_json::Value`s, decoded
 //! the way `Utopia\Http\Request` decodes bodies (objects are associative
@@ -32,7 +32,6 @@ pub mod encoding;
 pub mod filter;
 pub mod format;
 pub mod glob;
-pub mod igbinary;
 pub mod json;
 pub mod mb;
 pub mod msgpack;

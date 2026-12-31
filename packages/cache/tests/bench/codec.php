@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Codec benchmark: what each codec costs, alone and once Redis carries it.
+ * Codec benchmark: what the codec costs, alone and once Redis carries it.
  *
  * The first rows time the codec by itself, so the encode/decode cost is visible
  * without a network round trip in front of it. The rest drive Cache::save() and
@@ -23,8 +23,7 @@ use Utopia\Cache\Adapter;
 use Utopia\Cache\Adapter\Redis as RedisAdapter;
 use Utopia\Cache\Cache;
 use Utopia\Cache\Codec;
-use Utopia\Cache\Codec\Igbinary;
-use Utopia\Cache\Codec\Json;
+use Utopia\Cache\Codec\MessagePack;
 
 require __DIR__ . '/../../vendor/autoload.php';
 
@@ -58,8 +57,7 @@ $payloads = [
 ];
 
 $codecs = [
-    'json' => new Json(),
-    'igbinary' => new Igbinary(),
+    'msgpack' => new MessagePack(),
 ];
 
 /**

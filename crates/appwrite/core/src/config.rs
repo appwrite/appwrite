@@ -88,6 +88,15 @@ pub struct RedisDsn {
     pub port: u16,
     pub user: Option<String>,
     pub password: Option<String>,
+    /// How long connecting may take, `None` for no limit.
+    pub connect_timeout: Option<Duration>,
+    /// How long a reply may take, `None` for no limit.
+    pub read_timeout: Option<Duration>,
+}
+
+/// PHP's seconds as a Redis timeout: zero or less is no limit.
+fn redis_timeout(seconds: f64) -> Option<Duration> {
+    Duration::try_from_secs_f64(seconds).ok().filter(|timeout| !timeout.is_zero())
 }
 
 impl RedisDsn {
@@ -105,10 +114,15 @@ impl RedisDsn {
 
     /// The `entry` of a `name=dsn` connection list such as
     /// `_APP_CONNECTIONS_CACHE`, the one Cloud's `app/init/registers.php`
-    /// connects to. An empty user or password is none.
+    /// connects to. An empty user or password is none. The timeouts are the DSN's `connectTimeout`
+    /// and `readTimeout`, 2 seconds without them (`createRedisResource()` there).
     fn from_connections(source: &str, list: &str, entry: Entry) -> Self {
         let dsn = entry.dsn(list);
         let text = |b: Option<&[u8]>| b.filter(|b| !b.is_empty()).map(|b| String::from_utf8_lossy(b).into_owned());
+        let timeout = |parsed: &utopia_dsn::Dsn, name: &str| {
+            let seconds = parsed.param(name).ok().flatten().map(php_std::format::str_to_float);
+            redis_timeout(seconds.unwrap_or(2.0))
+        };
         match utopia_dsn::Dsn::parse(dsn) {
             Ok(parsed) => RedisDsn {
                 source: source.to_owned(),
@@ -117,6 +131,8 @@ impl RedisDsn {
                 port: parsed.port().unwrap_or(6379),
                 user: text(parsed.user()),
                 password: text(parsed.password()),
+                connect_timeout: timeout(&parsed, "connectTimeout"),
+                read_timeout: timeout(&parsed, "readTimeout"),
             },
             Err(_) => RedisDsn {
                 source: source.to_owned(),
@@ -125,6 +141,8 @@ impl RedisDsn {
                 port: 6379,
                 user: None,
                 password: None,
+                connect_timeout: None,
+                read_timeout: None,
             },
         }
     }
@@ -280,6 +298,53 @@ impl AvatarLimits {
     }
 }
 
+/// How log lines are written: `_APP_RUST_LOG_FORMAT`, `text` (the default) or `json` (one object
+/// a line, with the request's span fields).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LogFormat {
+    #[default]
+    Text,
+    Json,
+}
+
+impl LogFormat {
+    /// The format `value` names: `json` (any case), or `text` for anything else.
+    pub fn parse(value: Option<&str>) -> Self {
+        match value.map(str::trim) {
+            Some(value) if value.eq_ignore_ascii_case("json") => LogFormat::Json,
+            _ => LogFormat::Text,
+        }
+    }
+
+    /// `_APP_RUST_LOG_FORMAT`.
+    pub fn from_env() -> Self {
+        Self::parse(env("_APP_RUST_LOG_FORMAT").as_deref())
+    }
+}
+
+/// The access log's settings ([`crate::telemetry::log_access`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AccessLog {
+    /// `_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET`: the share, 0 to 1, of the successful
+    /// `GET`s a credential (session, JWT, key) authenticated that are logged. 1, the default, logs
+    /// them all; every other request, a guest's included, is always logged.
+    pub sample_authenticated_2xx_get: f64,
+}
+
+impl AccessLog {
+    /// `Some` when `_APP_RUST_ACCESS_LOG` is `enabled` (or `true`, `1`); `raw` reads a variable.
+    pub fn from_env(raw: &dyn Fn(&str) -> Option<String>) -> Option<Self> {
+        let enabled = raw("_APP_RUST_ACCESS_LOG")
+            .is_some_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "enabled" | "true" | "1"));
+        // Read raw so the literal "0" logs none of them.
+        let sample_authenticated_2xx_get = raw("_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET")
+            .and_then(|value| value.trim().parse::<f64>().ok())
+            .filter(|value| (0.0..=1.0).contains(value))
+            .unwrap_or(1.0);
+        enabled.then_some(Self { sample_authenticated_2xx_get })
+    }
+}
+
 /// All configuration used by the Rust API.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -320,11 +385,6 @@ pub struct Config {
     /// `_APP_CACHE_NAMESPACE`: prefixed to every cache key, as
     /// `$cache->withNamespace()` does (empty; Cloud's is `v2:`).
     pub cache_namespace: String,
-    /// `_APP_CACHE_CODEC`: the format shared cache entries are written in
-    /// (`igbinary` when empty, `json` or `msgpack`); every format is read.
-    /// Cloud sets it with Cloud PHP's `Cloud\Cache::codec()`, which reads the
-    /// same variable. CE PHP always writes igbinary, so leave it unset on CE.
-    pub cache_codec: String,
     /// Milliseconds after a dedicated database purge during which Redis refuses leased refills.
     /// CE PHP leaves this at zero. All peers sharing a cache should agree.
     pub dedicated_cache_lease_grace_ms: i64,
@@ -375,6 +435,12 @@ pub struct Config {
     pub database_batch: i64,
     /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
     pub slow_request: Duration,
+    /// `_APP_RUST_LOG_FORMAT`: how log lines are written ([`LogFormat`]).
+    pub log_format: LogFormat,
+    /// `_APP_RUST_ACCESS_LOG` and `_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET`: one line
+    /// for each request answered ([`crate::telemetry::log_access`]); `None`, the default, writes
+    /// none.
+    pub access_log: Option<AccessLog>,
     /// Temporary Cloud create and PATCH verification fraction. Zero disables readback.
     pub create_readback_rate: f64,
     /// `_APP_RUST_FALLBACK_ENDPOINT`: the PHP API that serves what this process declines
@@ -403,11 +469,22 @@ pub struct Config {
     /// executions run on.
     pub executor_host: String,
     pub executor_secret: utopia_config::Secret<String>,
+    /// `_APP_JOBS_HOST` and `_APP_JOBS_SECRET`: the OpenRuntimes jobs service builds run on.
+    pub jobs_host: String,
+    pub jobs_secret: utopia_config::Secret<String>,
     /// `_APP_VCS_GITHUB_WEBHOOK_SECRET`: what GitHub signs its webhooks with; empty when unset.
     pub github_webhook_secret: utopia_config::Secret<String>,
+    pub vcs: Vcs,
+    /// `_APP_REVIEWS_SECRET`: what the review service proves itself with; empty when unset.
+    pub reviews_secret: utopia_config::Secret<String>,
     pub functions_runtimes: Vec<String>,
     /// `_APP_SITES_RUNTIMES`, read like `functions_runtimes`.
     pub sites_runtimes: Vec<String>,
+    /// `_APP_SITES_TIMEOUT`: the longest request timeout a site may have, in seconds.
+    pub sites_timeout: i64,
+    /// `_APP_COMPUTE_RUNTIMES_FILE`: the JSON the empty one of `functions_runtimes` and
+    /// `sites_runtimes` is read from at boot ([`crate::runtimes::fill_enabled`]); empty when unset.
+    pub runtimes_file: String,
     /// `_APP_COMPUTE_RUNTIME_STAGES` and `_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES` ([`crate::runtimes::Stages`]).
     pub runtime_stages: String,
     pub runtime_stages_overrides: String,
@@ -437,6 +514,9 @@ pub struct Config {
     /// The scheme the OAuth2 and magic URL links use: `http` when
     /// `_APP_OPTIONS_FORCE_HTTPS` is `disabled`, else `https`.
     pub link_scheme: &'static str,
+    /// The scheme of the links to a deployment's own address, which the router serves: `https` when
+    /// either `_APP_OPTIONS_FORCE_HTTPS` or `_APP_OPTIONS_ROUTER_FORCE_HTTPS` forces it.
+    pub preview_scheme: &'static str,
     /// `_APP_CONSOLE_ROOT_SESSION=enabled`: console cookies go on the
     /// registrable domain.
     pub console_root_session: bool,
@@ -459,6 +539,14 @@ pub struct Config {
     pub queue_certificates: String,
     /// The databases worker's queue for a project without a database host.
     pub queue_databases: String,
+    /// `_APP_BUILDS_QUEUE_NAME`.
+    pub queue_builds: String,
+    /// `_APP_SCREENSHOTS_QUEUE_NAME`.
+    pub queue_screenshots: String,
+    /// `_APP_MIGRATIONS_QUEUE_NAME`.
+    pub queue_migrations: String,
+    /// `_APP_VIDEOS_QUEUE_NAME`.
+    pub queue_videos: String,
     /// The domains Appwrite owns (`_APP_DOMAIN_FUNCTIONS_FALLBACK`,
     /// `_APP_DOMAIN_FUNCTIONS`, `_APP_DOMAIN_SITES`, each a list).
     pub appwrite_domains: Vec<String>,
@@ -475,6 +563,50 @@ pub struct Config {
     pub executions_dsn: String,
     /// `_APP_MAINTENANCE_RETENTION_EXECUTION`: how long an execution is kept, in seconds; 0 keeps it forever.
     pub executions_retention: i64,
+}
+
+/// How the Git providers are reached (`app/config/vcs.php`). What a provider does not use, or this
+/// server does not set, is empty.
+#[derive(Debug, Clone)]
+pub struct Vcs {
+    pub github_app_id: String,
+    pub github_private_key: utopia_config::Secret<String>,
+    pub gitlab_endpoint: String,
+    pub gitlab_webhook_secret: utopia_config::Secret<String>,
+    pub gitea_endpoint: String,
+    pub gitea_webhook_secret: utopia_config::Secret<String>,
+    pub bitbucket_webhook_secret: utopia_config::Secret<String>,
+    pub origin_client_id: String,
+    pub origin_private_key: utopia_config::Secret<String>,
+    pub entire_plugin: String,
+    pub entire_private_key: utopia_config::Secret<String>,
+    pub entire_issuer: String,
+    pub entire_endpoint: String,
+    /// `_APP_VCS_WEBHOOK_URL`: where the providers send their webhooks, when it is not
+    /// `_APP_DOMAIN`.
+    pub webhook_url: String,
+}
+
+impl Vcs {
+    fn from_env() -> Self {
+        let text = |name: &str, default: &str| env_or(name, default).into_owned();
+        Self {
+            github_app_id: text("_APP_VCS_GITHUB_APP_ID", ""),
+            github_private_key: text("_APP_VCS_GITHUB_PRIVATE_KEY", "").into(),
+            gitlab_endpoint: text("_APP_VCS_GITLAB_ENDPOINT", "https://gitlab.com"),
+            gitlab_webhook_secret: text("_APP_VCS_GITLAB_WEBHOOK_SECRET", "").into(),
+            gitea_endpoint: text("_APP_VCS_GITEA_ENDPOINT", ""),
+            gitea_webhook_secret: text("_APP_VCS_GITEA_WEBHOOK_SECRET", "").into(),
+            bitbucket_webhook_secret: text("_APP_VCS_BITBUCKET_WEBHOOK_SECRET", "").into(),
+            origin_client_id: text("_APP_VCS_ORIGIN_CLIENT_ID", ""),
+            origin_private_key: text("_APP_VCS_ORIGIN_PRIVATE_KEY", "").into(),
+            entire_plugin: text("_APP_VCS_ENTIRE_PLUGIN", ""),
+            entire_private_key: text("_APP_VCS_ENTIRE_PRIVATE_KEY", "").into(),
+            entire_issuer: text("_APP_VCS_ENTIRE_ISSUER", ""),
+            entire_endpoint: text("_APP_VCS_ENTIRE_ENDPOINT", "https://us.auth.entire.io"),
+            webhook_url: text("_APP_VCS_WEBHOOK_URL", ""),
+        }
+    }
 }
 
 /// The entries of a comma-separated list of domains as `general.php` reads them: `explode(',')`
@@ -632,6 +764,7 @@ impl Config {
             password: env_or("_APP_DB_PASS", "").into_owned(),
             database: env_or("_APP_DB_SCHEMA", "appwrite").into_owned(),
         };
+        let redis_seconds = redis_timeout(php_std::format::str_to_float(env_or("_APP_REDIS_TIMEOUT", "3").as_bytes()));
         // Cloud names its databases in `_APP_CONNECTIONS_DB_CONSOLE` and `_APP_CONNECTIONS_DB_PROJECT`.
         let main = console_database(main, env("_APP_CONNECTIONS_DB_CONSOLE").as_deref());
         let projects = env("_APP_CONNECTIONS_DB_PROJECT").or_else(|| env("_APP_CONNECTIONS_DATABASE"));
@@ -679,12 +812,13 @@ impl Config {
                     port: env_int("_APP_REDIS_PORT", 6379) as u16,
                     user: env("_APP_REDIS_USER"),
                     password: env("_APP_REDIS_PASS"),
+                    connect_timeout: redis_seconds,
+                    read_timeout: redis_seconds,
                 },
                 env,
             ),
             platform_namespace: env_or("_APP_DATABASE_PLATFORM_NAMESPACE", "_console").into_owned(),
             cache_namespace: env_or("_APP_CACHE_NAMESPACE", "").into_owned(),
-            cache_codec: env_or("_APP_CACHE_CODEC", "").into_owned(),
             dedicated_cache_lease_grace_ms: 0,
             connection_hostnames: false,
             filters_path: crate::database::filters::FILTERS_PHP.to_owned(),
@@ -712,6 +846,8 @@ impl Config {
             telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
             database_batch: env_int("_APP_LIMIT_DATABASE_BATCH", 100).max(1),
             slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
+            log_format: LogFormat::from_env(),
+            access_log: AccessLog::from_env(&env_raw),
             // Read raw so the literal "0" disables sampling.
             create_readback_rate: env_raw("_APP_RUST_CREATE_READBACK_RATE")
                 .and_then(|v| v.trim().parse().ok())
@@ -727,15 +863,21 @@ impl Config {
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             executor_host: env_or("_APP_EXECUTOR_HOST", "").into_owned(),
             executor_secret: env_or("_APP_EXECUTOR_SECRET", "").into_owned().into(),
+            jobs_host: env_or("_APP_JOBS_HOST", "").into_owned(),
+            jobs_secret: env_or("_APP_JOBS_SECRET", "").into_owned().into(),
             github_webhook_secret: env_or("_APP_VCS_GITHUB_WEBHOOK_SECRET", "").into_owned().into(),
+            vcs: Vcs::from_env(),
+            reviews_secret: env_or("_APP_REVIEWS_SECRET", "").into_owned().into(),
             // Only an unset, empty or "0" setting means unrestricted. Preserve empty
             // entries and whitespace in a configured list, just like PHP explode().
             functions_runtimes: env("_APP_FUNCTIONS_RUNTIMES")
                 .map(|raw| raw.split(',').map(str::to_owned).collect())
                 .unwrap_or_default(),
+            sites_timeout: env_int("_APP_SITES_TIMEOUT", 30),
             sites_runtimes: env("_APP_SITES_RUNTIMES")
                 .map(|raw| raw.split(',').map(str::to_owned).collect())
                 .unwrap_or_default(),
+            runtimes_file: env_or("_APP_COMPUTE_RUNTIMES_FILE", "").into_owned(),
             runtime_stages: env_or("_APP_COMPUTE_RUNTIME_STAGES", "disabled").into_owned(),
             runtime_stages_overrides: env_or("_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES", "").into_owned(),
             compute_cpus: env("_APP_COMPUTE_CPUS").and_then(|cpus| cpus.trim().parse().ok()).unwrap_or_default(),
@@ -757,6 +899,13 @@ impl Config {
             system_email_name: env_or("_APP_SYSTEM_EMAIL_NAME", "Appwrite Server").into_owned(),
             console_url_explicit: env("_APP_CONSOLE_URL").is_some(),
             link_scheme: if env("_APP_OPTIONS_FORCE_HTTPS").as_deref() == Some("disabled") { "http" } else { "https" },
+            preview_scheme: if env("_APP_OPTIONS_FORCE_HTTPS").as_deref() == Some("disabled")
+                && env_or("_APP_OPTIONS_ROUTER_FORCE_HTTPS", "disabled") != "enabled"
+            {
+                "http"
+            } else {
+                "https"
+            },
             console_root_session: env_or("_APP_CONSOLE_ROOT_SESSION", "disabled") == "enabled",
             console_trusted_projects: list(env("_APP_CONSOLE_TRUSTED_PROJECTS")),
             rules_md5: env_or("_APP_RULES_FORMAT", "") == "md5",
@@ -773,6 +922,10 @@ impl Config {
             ],
             queue_certificates: env_or("_APP_CERTIFICATES_QUEUE_NAME", "v1-certificates").into_owned(),
             queue_databases: env_or("_APP_DATABASE_QUEUE_NAME", "v1-database").into_owned(),
+            queue_builds: env_or("_APP_BUILDS_QUEUE_NAME", "v1-builds").into_owned(),
+            queue_screenshots: env_or("_APP_SCREENSHOTS_QUEUE_NAME", "v1-screenshots").into_owned(),
+            queue_migrations: env_or("_APP_MIGRATIONS_QUEUE_NAME", "v1-migrations").into_owned(),
+            queue_videos: env_or("_APP_VIDEOS_QUEUE_NAME", "v1-videos").into_owned(),
             // `explode(',')` without trimming, `empty()` entries skipped.
             appwrite_domains: ["_APP_DOMAIN_FUNCTIONS_FALLBACK", "_APP_DOMAIN_FUNCTIONS", "_APP_DOMAIN_SITES"]
                 .iter()
@@ -887,6 +1040,48 @@ fn platform() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use crate::auth::jwt;
+
+    use super::{AccessLog, LogFormat};
+
+    #[test]
+    fn logs_are_text_unless_json_is_asked_for() {
+        assert_eq!(LogFormat::parse(None), LogFormat::Text);
+        assert_eq!(LogFormat::default(), LogFormat::Text);
+        for value in ["text", "", "logfmt", "jsonl"] {
+            assert_eq!(LogFormat::parse(Some(value)), LogFormat::Text, "{value}");
+        }
+        for value in ["json", "JSON", " json "] {
+            assert_eq!(LogFormat::parse(Some(value)), LogFormat::Json, "{value}");
+        }
+    }
+
+    #[test]
+    fn the_access_log_is_off_unless_enabled() {
+        let from = |vars: &[(&str, &str)]| {
+            let vars: Vec<(String, String)> = vars.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+            AccessLog::from_env(&move |name| vars.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()))
+        };
+        assert_eq!(from(&[]), None);
+        assert_eq!(from(&[("_APP_RUST_ACCESS_LOG", "disabled")]), None);
+        assert_eq!(from(&[("_APP_RUST_ACCESS_LOG", "0")]), None);
+        assert_eq!(from(&[("_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET", "0.5")]), None);
+        for value in ["enabled", "true", "1", "Enabled"] {
+            let all = Some(AccessLog { sample_authenticated_2xx_get: 1.0 });
+            assert_eq!(from(&[("_APP_RUST_ACCESS_LOG", value)]), all, "{value}");
+        }
+        let sampled = |name: &str, rate: &str| {
+            from(&[("_APP_RUST_ACCESS_LOG", "enabled"), (name, rate)]).map(|log| log.sample_authenticated_2xx_get)
+        };
+        // The variable before it sampled the requests without credentials: it is not read.
+        assert_eq!(sampled("_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET", "0.25"), Some(1.0));
+        let sampled = |rate: &str| sampled("_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET", rate);
+        assert_eq!(sampled("0.25"), Some(0.25));
+        assert_eq!(sampled("0"), Some(0.0));
+        // Out of range or not a number: all of them.
+        for rate in ["1.5", "-0.1", "half", "NaN"] {
+            assert_eq!(sampled(rate), Some(1.0), "{rate}");
+        }
+    }
 
     /// Mails, function jobs and the notifications' jobs carry the platform to PHP's workers.
     #[test]
@@ -1068,6 +1263,8 @@ mod tests {
             port: 6379,
             user: user.map(str::to_owned),
             password: password.map(str::to_owned),
+            connect_timeout: None,
+            read_timeout: None,
         };
         assert_eq!(dsn(None, None).url(), "redis://redis:6379/");
         assert_eq!(dsn(None, Some("p/a?s#s@")).url(), "redis://:p%2Fa%3Fs%23s%40@redis:6379/");
@@ -1168,6 +1365,8 @@ mod tests {
             port: 6379,
             user: None,
             password: Some("secret".to_owned()),
+            connect_timeout: Some(Duration::from_secs(3)),
+            read_timeout: Some(Duration::from_secs(3)),
         }
     }
 
@@ -1216,6 +1415,11 @@ mod tests {
             (servers.abuse.source.as_str(), servers.abuse.host.as_str()),
             ("_APP_CONNECTIONS_TIMELIMIT", "cache")
         );
+        let half = Some(Duration::from_millis(500));
+        for dsn in [&servers.abuse, &servers.locks] {
+            assert_eq!((dsn.connect_timeout, dsn.read_timeout), (half, half));
+        }
+        assert_eq!(servers.pubsub.read_timeout, None, "-1 is no limit");
         assert_eq!(servers.locks.url(), "redis://:p%2Fa%2Bss@locks:6379/");
         assert_eq!(servers.pubsub.url(), "redis://:p%2Fa%2Bss@pubsub-dragonfly:6379/");
         assert_eq!(servers.queue.scheme, "nats");
@@ -1228,6 +1432,8 @@ mod tests {
         assert_eq!(servers.cache.url(), "redis://cache-1:6380/", "the first entry");
         assert_eq!(servers.abuse.url(), "redis://cache-1:6380/");
         assert_eq!(servers.abuse.source, "_APP_CONNECTIONS_CACHE");
+        assert_eq!(servers.abuse.read_timeout, Some(Duration::from_secs(2)), "the default of a DSN without one");
+        assert_eq!(servers.locks.read_timeout, Some(Duration::from_secs(3)));
         assert_eq!(servers.locks.url(), "redis://:secret@redis:6379/");
     }
 

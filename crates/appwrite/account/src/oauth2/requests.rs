@@ -158,7 +158,7 @@ async fn the_providers_are_sent_what_php_sends_them() {
         let (address, requests) = serve(answers);
         *server.lock().unwrap() = Some(address);
         let mut signing_in = provider(&fixture, case);
-        assert_eq!(signing_in.login_url(), text(case, "loginUrl"), "{name}");
+        assert_eq!(signing_in.login_url("test"), text(case, "loginUrl"), "{name}");
         let code = text(&fixture, "code");
         let token = signing_in.access_token(code).await.unwrap();
         assert_eq!(token, text(&answers[0], "access_token"), "{name}");

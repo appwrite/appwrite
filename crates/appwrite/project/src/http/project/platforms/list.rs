@@ -22,7 +22,7 @@ pub const ROUTE: Route = route!(
     description: "List the platforms and their configurations for the current project. A platform ID missing from this list may still be in use by another project.",
     group: "platforms", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("platformList")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
@@ -41,7 +41,8 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         .skip(queries.resolve_cursor::<PlatformRow>(&db, "platforms", "Platform", |row| row.belongs_to(project)))
         .await?;
 
-    let (rows, total) = authorization.skip(ctx.search_page::<PlatformRow>(&db, "platforms", queries, total)).await?;
+    let (rows, total) =
+        authorization.skip(ctx.search_platform_page::<PlatformRow>(&db, "platforms", queries, total)).await?;
 
     let render = ctx.render();
     let platforms = rows.iter().map(|row| Platform::listed(&row.0, render)).collect::<Result<_>>()?;

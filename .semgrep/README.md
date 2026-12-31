@@ -129,7 +129,7 @@ Review the `baseline.json` diff like code: an added ERROR entry should come with
 
 | Pattern | Result |
 | --- | --- |
-| Rust-served POST/PUT/PATCH/DELETE `route!` with a guest scope and no `abuse:` (VCS webhook receivers, `require_server(context)` actions, and the OAuth2 callback whose action only forwards to the redirect allowlisted) | **WARNING** `guest-route-without-abuse-limit` |
+| Rust-served POST/PUT/PATCH/DELETE `route!` with a guest scope and no `abuse:` (allowlisted by path: VCS webhook receivers, the Users session routes and function executions; also the OAuth2 callback whose action only forwards to the redirect) | **WARNING** `guest-route-without-abuse-limit` |
 | Same route served by PHP, or whose `labels:` is a named constant | ok |
 | `set_status(false)`, `disable()` or `Databases::unchecked()` in a service crate, or `skip()` around `get_document` / `find` / `find_one` of a non-allowlisted name | **ERROR** `authorization-bypass` |
 | Same `skip()` inside `if context.is_key() \|\| context.is_privileged()`, of an allowlisted or variable collection, or `mod tests` | ok |

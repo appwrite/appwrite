@@ -21,8 +21,10 @@ use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::http::inputs::RedirectUrl;
+use crate::identities::php_empty;
 use crate::oauth2::{self, config};
 use crate::unported::Unported;
+use crate::url::{Parts, parse_query, unparse_query};
 
 pub(crate) struct ProviderName;
 impl Input for ProviderName {
@@ -67,7 +69,7 @@ impl Parameter for Scopes {
     }
 }
 
-pub(crate) struct OAuthState;
+pub struct OAuthState;
 impl Input for OAuthState {
     type Output = String;
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
@@ -113,7 +115,7 @@ pub(crate) fn callback_url(context: &ActionContext<'_>, provider: &str) -> Strin
 
 /// `{protocol}://{hostname}[:{port}]`: the port left out when the host names none or the
 /// scheme's own.
-pub(crate) fn host_base(context: &ActionContext<'_>) -> String {
+pub fn host_base(context: &ActionContext<'_>) -> String {
     let protocol = protocol(context);
     let port = context.port();
     let mut base = format!("{protocol}://{}", context.hostname());
@@ -136,6 +138,12 @@ fn setting<'a>(project: &'a Project, key: &str) -> Option<&'a Json> {
 /// `[$provider . 'Appid'] ?? ''` as the string the provider is built with.
 pub(crate) fn app_id(project: &Project, provider: &str) -> String {
     setting(project, &format!("{provider}Appid")).map(oauth2::text).unwrap_or_default()
+}
+
+/// The client IDs an ID token of `provider` may be for: its app ID and the native ones.
+pub(crate) fn audiences(project: &Project, provider: &str) -> Vec<String> {
+    let native = setting(project, &format!("{provider}ClientIds")).and_then(Json::as_array).into_iter().flatten();
+    std::iter::once(app_id(project, provider)).chain(native.map(oauth2::text)).filter(|id| !php_empty(id)).collect()
 }
 
 /// `[$provider . 'Secret'] ?? '{}'`, as stored.
@@ -205,14 +213,14 @@ pub(crate) fn nonce_cookie(context: &ActionContext<'_>) -> String {
 }
 
 /// `$response->redirect($url)`: `301` to `url`.
-pub(crate) fn redirect(url: &str) -> Response {
+pub fn redirect(url: &str) -> Response {
     let mut response = Response::with_body(StatusCode::MOVED_PERMANENTLY, "", "").with_default_content_type();
     response.add("location", url);
     response
 }
 
 /// `Cache-Control: no-store, ...` and `Pragma: no-cache`.
-pub(crate) fn no_cache(response: &mut Response) {
+pub fn no_cache(response: &mut Response) {
     response.add("cache-control", "no-store, no-cache, must-revalidate, max-age=0");
     response.add("pragma", "no-cache");
 }
@@ -222,8 +230,6 @@ pub(crate) fn no_cache(response: &mut Response) {
 /// nonce this browser keeps in a cookie, bound to the signed-in user).
 pub(crate) async fn start(context: &mut ActionContext<'_>, params: Params, token: bool) -> Result<Response> {
     let Params { provider, success, failure, scopes, state } = params;
-    let protocol = protocol(context);
-    let port = context.port();
     // The session flow builds the callback first, the token flow after its checks: neither
     // reads anything the checks change.
     let callback = callback_url(context, &provider);
@@ -248,14 +254,61 @@ pub(crate) async fn start(context: &mut ActionContext<'_>, params: Params, token
     if !oauth2::PORTED.contains(&provider.as_str()) {
         return Err(context.refuse(Unported::OAuth2Provider));
     }
+    let user = context.user().map(|user| user.id.clone()).unwrap_or_default();
+    let (nonces, state) = begin(context, success, failure, state, token, &user)?;
+    let secret = secret_text(&app_secret)?;
+    let Some(adapter) = oauth2::adapter(&provider, &app_id, &secret, &callback, state, &scopes) else {
+        return Err(context.refuse(Unported::OAuth2Provider));
+    };
+    let login = adapter.login_url(current_key(context));
+    Ok(leave(context, &login, nonces))
+}
 
-    let mut redirect_base = context.config().platform.get("consoleUrl").map(oauth2::text).unwrap_or_default();
-    // Only the derived console URL follows the request port; an explicit one carries its own.
-    // The session flow appends even an empty port.
-    if !context.config().console_url_explicit && (!token || !port.is_empty()) && port != default_port(protocol) {
-        redirect_base.push(':');
-        redirect_base.push_str(&port);
+/// The console's URL as the flows build their default pages on it. Only the derived one follows
+/// the request port; an explicit one carries its own. The session flow appends even an empty port.
+pub fn console_base(context: &ActionContext<'_>, token: bool) -> String {
+    let port = context.port();
+    let mut base = context.config().platform.get("consoleUrl").map(oauth2::text).unwrap_or_default();
+    if !context.config().console_url_explicit && (!token || !port.is_empty()) && port != default_port(protocol(context))
+    {
+        base.push(':');
+        base.push_str(&port);
     }
+    base
+}
+
+/// `failure` with `error` for the app in its query, and the app's own `state` unless it is empty.
+pub fn failure_url(failure: &str, error: &Error, state: &str) -> Result<String> {
+    let mut url = Parts::parse(failure).ok_or_else(|| Error::internal(format!("Invalid URL: {failure}")))?;
+    let mut query = parse_query(url.query.as_deref().unwrap_or(""));
+    if !state.is_empty() {
+        query.insert("state".into(), Json::String(state.to_owned()));
+    }
+    query.insert("error".into(), Json::String(error_details(error)));
+    url.query = Some(unparse_query(&query));
+    Ok(url.unparse())
+}
+
+/// The error a failed sign-in hands the app.
+pub(crate) fn error_details(error: &Error) -> String {
+    let mut details = Map::new();
+    details.insert("message".into(), Json::String(error.message.to_string()));
+    details.insert("type".into(), Json::String(error.kind.name().to_owned()));
+    details.insert("code".into(), Json::from(error.code));
+    php_std::json::to_string(&Json::Object(details), php_std::json::Flags::NONE).unwrap_or_default()
+}
+
+/// The state a flow of `user` (empty for a guest) starts with, and the nonces the browser keeps
+/// for it ([`leave`]).
+pub fn begin(
+    context: &ActionContext<'_>,
+    success: String,
+    failure: String,
+    state: String,
+    token: bool,
+    user: &str,
+) -> Result<(Nonces, Map<String, Json>)> {
+    let redirect_base = console_base(context, token);
     let success = if php_std::value::empty(&Json::String(success.clone())) {
         format!("{redirect_base}{DEFAULT_SUCCESS}")
     } else {
@@ -280,34 +333,35 @@ pub(crate) async fn start(context: &mut ActionContext<'_>, params: Params, token
     );
     nonces.truncate(5);
 
-    let user_id = context.user().map(|user| user.id.clone()).unwrap_or_default();
     let mut state_map = Map::new();
     state_map.insert("success".into(), Json::String(success));
     state_map.insert("failure".into(), Json::String(failure));
     state_map.insert("token".into(), Json::Bool(token));
     state_map.insert("nonce".into(), Json::String(nonce.clone()));
-    state_map.insert("binding".into(), Json::String(binding(&nonce, &user_id, current_key(context))));
+    state_map.insert("binding".into(), Json::String(binding(&nonce, user, current_key(context))));
     state_map.insert("state".into(), Json::String(state));
-    let secret = secret_text(&app_secret)?;
-    let Some(adapter) = oauth2::adapter(&provider, &app_id, &secret, &callback, state_map, &scopes) else {
-        return Err(context.refuse(Unported::OAuth2Provider));
-    };
-    let login = adapter.login_url();
+    Ok((Nonces(nonces), state_map))
+}
 
-    let mut response = redirect(&login);
+/// The nonces of the flows a browser has open, the newest first.
+pub struct Nonces(Vec<String>);
+
+/// Sends the person to the provider's page `login`; the browser keeps `nonces`.
+pub fn leave(context: &ActionContext<'_>, login: &str, nonces: Nonces) -> Response {
+    let mut response = redirect(login);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     response.add_cookie(Cookie {
         name: nonce_cookie(context),
-        value: Some(nonces.join(",")),
+        value: Some(nonces.0.join(",")),
         expire: Some(now + 3600),
         path: Some("/".to_owned()),
         domain: None,
-        secure: Some(protocol == "https"),
+        secure: Some(protocol(context) == "https"),
         http_only: Some(true),
         same_site: Some(same_site::LAX.to_owned()),
     });
     no_cache(&mut response);
-    Ok(response)
+    response
 }
 
 #[cfg(test)]

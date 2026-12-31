@@ -15,7 +15,7 @@ use crate::{Api, DOCUMENTS_WRITE, GROUPS, LABELS};
 use appwrite_core::Error;
 use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::params::SdkOptions;
-use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
+use appwrite_core::platform::{ActionContext, Audit, BoxFuture, Labels, Route};
 use appwrite_core::{Result, params};
 use http::StatusCode;
 use serde_json::Value as Json;
@@ -103,7 +103,16 @@ pub(crate) struct Mutation {
     pub transaction_id: Option<String>,
 }
 
-pub(crate) async fn save(
+pub(crate) fn save<'a>(
+    context: &'a mut ActionContext<'_>,
+    api: Api,
+    operation: Operation,
+    mutation: Mutation,
+) -> BoxFuture<'a, Result<Response>> {
+    Box::pin(save_document(context, api, operation, mutation))
+}
+
+async fn save_document(
     context: &mut ActionContext<'_>,
     api: Api,
     operation: Operation,

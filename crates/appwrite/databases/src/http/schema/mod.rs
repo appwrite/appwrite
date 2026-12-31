@@ -14,12 +14,13 @@ pub(super) mod relationships;
 pub(super) mod spatial;
 pub(super) mod vectors;
 
-use super::database_fields::Field;
+use super::database_fields::{ColumnKey, Field};
 use appwrite_core::database::LIMIT_COUNT;
 use appwrite_core::database::collections::Schema;
 use appwrite_core::database::cursor::{cursor_id, resolve_cursor, set_cursor};
 use appwrite_core::database::documents::{Attributes, sequence_text};
-use appwrite_core::platform::params::{Input, Parameter};
+use appwrite_core::database::filters::{COLLECTION_SUBQUERIES, populate_catalog_page};
+use appwrite_core::platform::params::{Input, Parameter, Text};
 use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::response::rules::{self, Content, Plain};
 use appwrite_core::unported::refuse;
@@ -48,6 +49,24 @@ pub(super) fn database_route(context: &mut Context) -> Result<()> {
     Ok(())
 }
 
+/// Cloud's params of a TablesDB database's own compute (`TablesDB/{Create,Update}.php`).
+const COMPUTE: [&str; 3] = ["specification", "replicas", "syncMode"];
+
+/// PHP serves a request that names the compute in any form, and one whose body may hide that.
+pub(super) fn compute_route(context: &mut Context) -> Result<()> {
+    if context.state.config.edition != "cloud" {
+        return Ok(());
+    }
+    let request = &context.request;
+    let body = request.payload_params();
+    let json = request.header_or_empty("content-type").split(';').next() == Some("application/json");
+    let unread = !request.body().is_empty() && (!json || body.is_empty());
+    if unread || COMPUTE.iter().any(|name| body.contains_key(*name) || request.query_params().contains_key(*name)) {
+        return Err(refuse(context, Unported::DatabaseReplicas));
+    }
+    Ok(())
+}
+
 async fn database(db: &Database, api: Api, id: &str, parent: bool) -> Result<Document> {
     let read = db.get_document("databases", id, vec![], false);
     let doc = if parent { db.authorization().skip(read).await? } else { read.await? };
@@ -64,6 +83,28 @@ async fn collection(db: &Database, api: Api, database: &Document, id: &str) -> R
         return Err(api.parent_not_found(id));
     }
     Ok(doc)
+}
+
+/// The search term of a DocumentsDB or VectorsDB database list. Cloud's lists do not declare it,
+/// so a term sent there is ignored without a check.
+pub(super) struct ProductSearch;
+
+impl ProductSearch {
+    const TERM: Text = Text(256, "");
+}
+
+impl Parameter for ProductSearch {
+    fn metadata(&self) -> serde_json::Value {
+        Self::TERM.metadata()
+    }
+}
+
+impl Input for ProductSearch {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        if context.state.config.edition == "cloud" { Ok(String::new()) } else { Self::TERM.read(context, name) }
+    }
 }
 
 pub(super) struct IndexKey;
@@ -132,7 +173,9 @@ impl Input for NewKey {
         if context.param(name).is_none_or(serde_json::Value::is_null) {
             return Ok(None);
         }
-        IndexKey.read(context, name).map(Some)
+        let key = ColumnKey(Key::new(false, context.db()?.max_uid_length()));
+        let value = context.optional(name, serde_json::Value::Null, &utopia_validators::object::Nullable(key))?;
+        Ok(value.as_str().map(str::to_owned))
     }
 }
 
@@ -150,9 +193,31 @@ fn checked_key(context: &Context, name: &str, validator: &Key) -> Result<String>
         .ok_or_else(|| Error::invalid_param(name, &validator.description()))
 }
 
-pub(super) async fn get_database(db: &Database, api: Api, id: &str) -> Result<Response> {
-    let doc = database(db, api, id, false).await?;
-    rules::json(&model::database(&doc)?)
+pub(super) async fn get_database(context: &mut ActionContext<'_>, api: Api, id: &str) -> Result<Response> {
+    let db = context.db()?;
+    let doc = database(&db, api, id, false).await?;
+    let models = databases(context, &db, api, std::slice::from_ref(&doc)).await?;
+    rules::json(&models[0])
+}
+
+/// Each of `documents` as the edition's model renders it. Cloud's holds more than CE's, so without
+/// Cloud's own rendering they are left to PHP.
+async fn databases(
+    context: &mut ActionContext<'_>,
+    db: &Database,
+    api: Api,
+    documents: &[Document],
+) -> Result<Vec<Content>> {
+    if let Some(models) = context.database_models(db, api.database_type(), documents).await? {
+        if models.len() != documents.len() {
+            return Err(Error::internal("The edition rendered another number of databases"));
+        }
+        return Ok(models);
+    }
+    if context.config().edition == "cloud" {
+        return Err(context.refuse(Unported::DatabaseReplicas));
+    }
+    documents.iter().map(model::database).collect()
 }
 
 pub(super) async fn get_index(db: &Database, api: Api, id: &str, group: &str, key: &str) -> Result<Response> {
@@ -190,7 +255,7 @@ pub(super) async fn get_collection(
 ) -> Result<Response> {
     let parent = database(db, api, id, true).await?;
     let doc = collection(db, api, &parent, group).await?;
-    rules::json(&model::collection(context, db, api, &doc)?)
+    rules::json(&model::collection(context, db, api, &doc).await?)
 }
 
 pub(super) async fn get_attribute(
@@ -239,7 +304,7 @@ impl Input for CatalogQueries {
         if self.0 == Resource::Collection && self.1 == Api::Tables {
             queries.iter_mut().for_each(|query| map_table_columns(query));
         }
-        Ok(CatalogPage { resource: self.0, api: self.1, queries })
+        Ok(CatalogPage { resource: self.0, api: self.1, queries, search: String::new() })
     }
 }
 
@@ -365,14 +430,12 @@ pub(super) struct CatalogPage {
     resource: Resource,
     api: Api,
     queries: Vec<Query>,
+    search: String,
 }
 
 impl CatalogPage {
     pub(super) fn search(&mut self, term: &str) {
-        // PHP treats the string "0" as empty.
-        if !term.is_empty() && term != "0" {
-            self.queries.push(Query::search("search", term));
-        }
+        term.clone_into(&mut self.search);
     }
 
     pub(super) async fn list(
@@ -382,7 +445,12 @@ impl CatalogPage {
         group: Option<&str>,
         total: bool,
     ) -> Result<Response> {
-        let Self { resource, api, mut queries } = self;
+        let Self { resource, api, mut queries, search } = self;
+        // PHP treats the string "0" as empty, except in Cloud's database lists.
+        let zero = resource == Resource::Database && context.config().edition == "cloud";
+        if !search.is_empty() && (search != "0" || zero) {
+            queries.push(Query::search("search", search));
+        }
         let db = context.db()?;
         let catalog = if let Some(id) = id {
             let parent = database(&db, api, id, true).await?;
@@ -407,18 +475,27 @@ impl CatalogPage {
             "databases".to_owned()
         };
         let failed = |e| resource.failed(api, e);
-        let (docs, total) = if resource == Resource::Index {
+        let (mut docs, total) = if resource == Resource::Index {
             let filters = Query::group_by_type(&queries)?.filters;
             let total = if total { db.count(&catalog, filters, Some(LIMIT_COUNT)).await.map_err(failed)? } else { 0 };
             (db.find(&catalog, queries, PermissionType::Read).await.map_err(failed)?, total)
+        } else if resource == Resource::Collection {
+            let page = context.search(&db, &catalog, queries, total);
+            db.skip_filters(Some(COLLECTION_SUBQUERIES), page).await.map_err(failed)?
         } else {
             context.search(&db, &catalog, queries, total).await.map_err(failed)?
         };
+        if resource == Resource::Collection {
+            populate_catalog_page(&db, &mut docs).await.map_err(failed)?;
+        }
         let mut items = Vec::with_capacity(docs.len());
+        if resource == Resource::Database {
+            items.extend(databases(context, &db, api, &docs).await?.into_iter().map(Plain::Array));
+        }
         for doc in docs {
             let item = match resource {
-                Resource::Database => model::database(&doc)?,
-                Resource::Collection => model::collection(context, &db, api, &doc)?,
+                Resource::Database => break,
+                Resource::Collection => model::collection(context, &db, api, &doc).await?,
                 Resource::Attribute => model::attribute(context, api, doc)?,
                 Resource::Index => model::index(api, &doc)?,
             };

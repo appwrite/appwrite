@@ -67,7 +67,8 @@ fn repeated<'a>(values: &[&'a str]) -> Vec<&'a str> {
 /// The steps as a request sends them: at least one, each waiting `delay` seconds and naming
 /// distinct `roles`, distinct `userIds` or both. The error names what is wrong, the step as
 /// `steps[index]`.
-pub(super) fn parse(steps: &Value) -> Result<Vec<Step>, String> {
+pub(super) fn parse(steps: &Value, added: &[&str]) -> Result<Vec<Step>, String> {
+    let allowed: Vec<&str> = ROLES.iter().chain(added).copied().collect();
     let steps: Vec<&Value> = match steps {
         Value::Array(steps) => steps.iter().collect(),
         Value::Object(steps) => steps.values().collect(),
@@ -115,12 +116,12 @@ pub(super) fn parse(steps: &Value) -> Result<Vec<Step>, String> {
             }
         }
 
-        let unknown: Vec<&str> = roles.iter().copied().filter(|role| !ROLES.contains(role)).collect();
+        let unknown: Vec<&str> = roles.iter().copied().filter(|role| !allowed.contains(role)).collect();
         if !unknown.is_empty() {
             return Err(format!(
                 "`steps[{index}]` names roles the organization does not have: {}. Use {}.",
                 unknown.join(", "),
-                ROLES.join(", ")
+                allowed.join(", ")
             ));
         }
 

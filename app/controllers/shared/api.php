@@ -18,7 +18,6 @@ use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Functions\EventProcessor;
 use Appwrite\Locking\Lock;
 use Appwrite\Messaging\Adapter\Mqtt;
-use Appwrite\Platform\Modules\Videos\Base as VideosBase;
 use Appwrite\Reference\Renderer;
 use Appwrite\SDK\Method;
 use Appwrite\Usage\Context;
@@ -68,7 +67,8 @@ Http::init()
     ->inject('lock')
     ->inject('impersonatorUser')
     ->inject('targetUser')
-    ->action(function (Route $route, Request $request, Response $response, Database $dbForPlatform, Database $dbForProject, AuditContext $auditContext, Document $project, string $projectIdFromPath, User $user, ?Document $session, array $servers, string $mode, Document $team, ?Key $apiKey, Authorization $authorization, Lock $lock, Document $impersonatorUser, User $targetUser) {
+    ->inject('utopia')
+    ->action(function (Route $route, Request $request, Response $response, Database $dbForPlatform, Database $dbForProject, AuditContext $auditContext, Document $project, string $projectIdFromPath, User $user, ?Document $session, array $servers, string $mode, Document $team, ?Key $apiKey, Authorization $authorization, Lock $lock, Document $impersonatorUser, User $targetUser, Http $utopia) {
 
         /**
          * Handle user authentication and session validation.
@@ -276,6 +276,11 @@ Http::init()
                 }
 
                 $auditContext->user = $auditUser;
+
+                // Record the key itself too: an account key's audit names its owner, who
+                // later hooks re-type as a session user, so the key would otherwise be lost.
+                $auditContext->keyId = $dbKey->getId();
+                $auditContext->keyType = $auditUser->getAttribute('type');
             }
 
             // Apply permission
@@ -355,6 +360,15 @@ Http::init()
                 $authorization->setStatus(false);
             }
         }
+        // A console route acts on a project whose organization cannot be found
+        elseif (
+            $project->getId() === 'console'
+            && ! $user->isEmpty()
+            && str_starts_with($route->getPath(), '/v1/projects/:projectId')
+            && ! $authorization->skip(fn () => $dbForPlatform->getDocument('projects', (string) ($utopia->match($request)?->params['projectId'] ?? '')))->isEmpty()
+        ) {
+            throw new Exception(Exception::USER_UNAUTHORIZED);
+        }
 
         $scopes = \array_unique($scopes);
 
@@ -431,15 +445,22 @@ Http::init()
             if (DateTime::formatTz(DateTime::addSeconds(new \DateTime(), -APP_PROJECT_ACCESS)) > $accessedAt) {
                 $lock->tryWithKey(
                     'lock:platform:projects:'.$project->getId().':accessedAt',
-                    // updateDocument never uses cache, so skip the subqueries.
-                    fn () => $authorization->skip(fn () => $dbForPlatform->skipFilters(
-                        fn () => $dbForPlatform->updateDocument(
-                            'projects',
-                            $project->getId(),
-                            new Document(['accessedAt' => DateTime::now()])
-                        ),
-                        APP_PROJECTS_SUBQUERIES
-                    )),
+                    function () use ($authorization, $dbForPlatform, $project): void {
+                        try {
+                            // updateDocument never uses cache, so skip the subqueries.
+                            $authorization->skip(fn () => $dbForPlatform->skipFilters(
+                                fn () => $dbForPlatform->updateDocument(
+                                    'projects',
+                                    $project->getId(),
+                                    new Document(['accessedAt' => DateTime::now()])
+                                ),
+                                APP_PROJECTS_SUBQUERIES
+                            ));
+                        } catch (\Throwable $error) {
+                            // A project with encrypted settings and no key yet cannot be written until `migrate` has run
+                            Console::error('Failed to update project access: ' . $error->getMessage());
+                        }
+                    },
                     target: 'projects'
                 );
             }
@@ -597,17 +618,12 @@ Http::init()
             throw new Exception(Exception::USER_BLOCKED);
         }
 
-        // Step 11: Verify password status
-        if ($rolesSource->getAttribute('reset')) {
-            throw new Exception(Exception::USER_PASSWORD_RESET_REQUIRED);
-        }
-
-        // Step 12: Validate MFA requirements
+        // Step 11: Validate MFA requirements
         // $session belongs to $user, who stays the impersonator while impersonating, so the
         // impersonator's MFA applies and the target's is never asked of them.
         $minimumFactors = $user->getMinimumFactors();
 
-        // Step 13: Handle Multi-Factor Authentication
+        // Step 12: Handle Multi-Factor Authentication
         if (! in_array('mfa', $route->getGroups())) {
             // Impersonating needs a session to count the impersonator's factors on.
             if (
@@ -807,30 +823,6 @@ Http::init()
 
             if (! empty($data) && ! $cacheLog->isEmpty()) {
                 $cacheControl = \sprintf('private, max-age=%d', $timestamp);
-                $parts = explode('/', $cacheLog->getAttribute('resourceType', ''));
-                $type = $parts[0];
-
-                if ($type === 'video') {
-                    // Thumbnail previews inherit access from the video document's
-                    // `$permissions` — re-check that before serving cached bytes.
-                    $videoId = $parts[1] ?? null;
-                    $video = VideosBase::getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
-
-                    // Cached before this video existed: a deleted video with the same
-                    // ID. Its thumbnails must not be served for the new one.
-                    if ($cacheLog->getCreatedAt() < $video->getCreatedAt()) {
-                        $authorization->skip(fn () => $dbForProject->deleteDocument('cache', $cacheLog->getId()));
-                        $cache->purge($key);
-                        $fallback?->purge($key);
-                        Span::add('video.cache.superseded', true);
-                        $miss();
-
-                        return;
-                    }
-
-                    Span::add('video.id', $videoId);
-                }
-
                 $accessedAt = $cacheLog->getAttribute('accessedAt', '');
                 if (DateTime::formatTz(DateTime::addSeconds(new \DateTime(), -APP_CACHE_UPDATE)) > $accessedAt) {
                     $authorization->skip(fn () => $dbForProject->updateDocument('cache', $cacheLog->getId(), new Document([
@@ -935,10 +927,8 @@ Http::shutdown()
             return;
         }
 
-        for ($i = 0; $i < ($count - $sessionLimit); $i++) {
-            $session = array_shift($sessions);
-            $dbForProject->deleteDocument('sessions', $session->getId());
-        }
+        $excess = \array_slice($sessions, 0, $count - $sessionLimit);
+        User::endSessions($dbForProject, $userId, \array_map(fn (Document $session): string => $session->getId(), $excess));
 
         $dbForProject->purgeCachedDocument('users', $userId);
 
@@ -1132,9 +1122,19 @@ Http::shutdown()
             $auditContext->user = $user;
         }
 
+        // Details the route declares for every request, under those its action set
+        $routeData = $route->getLabel('audits.data', []);
+        $auditContext->setData(\array_merge(\is_array($routeData) ? $routeData : [], $auditContext->data));
+
         $auditUser = $auditContext->user;
         if (! empty($auditContext->resource) && ! $auditUser->isEmpty()) {
             $publisherForAudits->enqueue(AuditMessage::fromContext($auditContext));
+        }
+
+        if (! $auditUser->isEmpty()) {
+            foreach (AuditMessage::fromContextEvents($auditContext) as $message) {
+                $publisherForAudits->enqueue($message);
+            }
         }
     });
 

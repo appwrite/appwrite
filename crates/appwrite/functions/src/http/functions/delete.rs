@@ -30,7 +30,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "",
     params: Params,
     responses: &[(204, "none")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
@@ -42,6 +42,8 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
     if !db.delete_document("functions", function.id()).await? {
         return Err(Error::with_message(ErrorType::GeneralServerError, "Failed to remove function from DB"));
     }
+    // A failed purge must not interrupt the clean-up. Its errors take precedence.
+    let purge = context.purge_function_events(&db).await;
 
     // The scheduler stops running the function.
     let platform = context.platform_db()?;
@@ -55,7 +57,8 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
     }
 
     context.event_param("functionId", function.id());
-    removal::clean_up(context, "functions", "function", function).await;
+    removal::clean_up(context, "functions", "function", function).await?;
+    purge?;
 
     Ok(context.no_content())
 }

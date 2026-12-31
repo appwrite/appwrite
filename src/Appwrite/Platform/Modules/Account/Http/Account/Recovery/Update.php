@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Account\Http\Account\Recovery;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Auth\Attempt;
 use Appwrite\Auth\Validator\PasswordDictionary;
 use Appwrite\Auth\Validator\PasswordHistory;
 use Appwrite\Auth\Validator\PasswordPwned;
@@ -88,6 +89,7 @@ class Update extends Action
             ->inject('mqtt')
             ->inject('queueForRealtime')
             ->inject('bus')
+            ->inject('authAttempt')
             ->callback($this->action(...));
     }
 
@@ -108,6 +110,7 @@ class Update extends Action
         Mqtt $mqtt,
         Realtime $queueForRealtime,
         Bus $bus,
+        Attempt $authAttempt,
     ): void {
         /** @var User $profile */
         $profile = $dbForProject->getDocument('users', $userId);
@@ -116,6 +119,7 @@ class Update extends Action
         if ($profile->isEmpty()) {
             throw new Exception(Exception::USER_INVALID_TOKEN);
         }
+        $authAttempt->setUser($profile);
 
         $verifiedToken = $profile->tokenVerify(TOKEN_TYPE_RECOVERY, $secret, $proofForToken);
 
@@ -162,7 +166,8 @@ class Update extends Action
         $sessions = $profile->getAttribute('sessions', []);
 
         $claimed = false;
-        $recoveryDocument = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $verifiedToken, $profile, $project, $newPassword, $history, $passwordPwned, $proofForPassword, &$claimed, $mqtt) {
+        $invalidate = $project->getAttribute('auths', default: [])['invalidateSessions'] ?? true;
+        $recoveryDocument = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $verifiedToken, $profile, $project, $newPassword, $history, $passwordPwned, $proofForPassword, &$claimed, $mqtt, $invalidate) {
             $claimed = false; // A retried attempt starts over
             $document = $dbForProject->getDocument('tokens', $verifiedToken->getId());
             if (!$dbForProject->deleteDocument('tokens', $verifiedToken->getId())) {
@@ -187,11 +192,15 @@ class Update extends Action
                 'passwordHistory' => $history,
                 'passwordPwned' => $passwordPwned,
                 'passwordUpdate' => DateTime::now(),
+                'reset' => false,
                 'hash' => $proofForPassword->getHash()->getName(),
                 'hashOptions' => $proofForPassword->getHash()->getOptions(),
             ];
             if (!$guarded) {
                 $updates['emailVerification'] = true;
+            }
+            if ($invalidate) {
+                User::invalidateAuthentication($dbForProject, $profile);
             }
             $dbForProject->updateDocument('users', $profile->getId(), new Document($updates));
 
@@ -206,11 +215,6 @@ class Update extends Action
         $profile = $dbForProject->getDocument('users', $profile->getId());
         $profile->setAttribute('sessions', $sessions);
         $user->setAttributes($profile->getArrayCopy());
-
-        $invalidate = $project->getAttribute('auths', default: [])['invalidateSessions'] ?? true;
-        if ($invalidate) {
-            User::invalidateAuthentication($dbForProject, $profile);
-        }
 
         $dbForProject->purgeCachedDocument('users', $profile->getId());
 

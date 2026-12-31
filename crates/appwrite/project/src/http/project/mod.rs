@@ -1,5 +1,5 @@
 //! Project SDK operations in service order.
-use appwrite_core::platform::params::{Bool, StaticQueries};
+use appwrite_core::platform::params::Bool;
 use appwrite_core::platform::{Group, Labels, Route};
 use appwrite_core::{ok, param, params, route};
 use utopia_http::Method;
@@ -11,21 +11,8 @@ use fields::Field;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Project];
 
-params! { spec Empty {
+params! { Empty {
 
-} }
-params! { spec PageParams {
-    param!("queries", Field::Page, "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Only supported methods are limit and offset"),
-    param!("total", Field::Total, "When set to false, the total count returned will be 0 and will not be calculated."),
-} }
-params! { spec GetVariableParams {
-    param!("variableId", Field::VariableId, "Variable unique ID."),
-} }
-params! { spec GetKeyParams {
-    param!("keyId", Field::PlatformId, "Key ID."),
-} }
-params! { spec GetMockPhoneParams {
-    param!("number", Field::NormalizedPhone, "Phone number associated with the mock phone. Must be a valid E.164 formatted phone number."),
 } }
 
 pub mod auth_methods;
@@ -43,7 +30,7 @@ pub mod protocols;
 pub mod services;
 pub mod sessions;
 pub mod smtp;
-mod switch;
+mod stored;
 pub mod templates;
 pub mod variables;
 pub mod videos;

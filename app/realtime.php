@@ -22,6 +22,7 @@ use Appwrite\Realtime\Message\Handlers\Unsubscribe as UnsubscribeHandler;
 use Appwrite\Realtime\Usage;
 use Appwrite\Usage\Context as UsageContext;
 use Appwrite\Utopia\Database\Documents\User;
+use Appwrite\Utopia\Database\WorkerPurges;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Appwrite\Utopia\WebSocket\Adapter\Swoole as SwooleAdapter;
@@ -310,6 +311,16 @@ if (!function_exists('realtimeWorkerExit')) {
 
 if (!function_exists('checkForProjectUsage')) {
     function checkForProjectUsage(Document $project): void
+    {
+    }
+}
+
+// Allows overriding
+if (!function_exists('checkForFirewall')) {
+    /**
+     * Runs as a connection opens, with its resources. Throw to refuse the connection.
+     */
+    function checkForFirewall(Container $connectionContainer): void
     {
     }
 }
@@ -801,6 +812,7 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
 
 $server->onWorkerStop(function (int $workerId) use ($register) {
     Console::warning('Worker ' . $workerId . ' stopping');
+    WorkerPurges::stop();
 
     try {
         $register->get('telemetry.workerCounter')->add(-1);
@@ -814,6 +826,8 @@ $server->onWorkerStop(function (int $workerId) use ($register) {
 $exitSwept = false;
 
 $adapter->onWorkerExit(function (int $workerId) use ($server, $realtime, $usage, &$exitSwept) {
+    WorkerPurges::drain();
+
     if ($exitSwept) {
         return;
     }
@@ -965,6 +979,8 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
         if ($isRateLimited) {
             throw new Exception(Exception::REALTIME_TOO_MANY_MESSAGES, 'Too many requests');
         }
+
+        checkForFirewall($connectionContainer);
 
         $usage->add([
             METRIC_REALTIME_INBOUND => $rawSize,
@@ -1503,10 +1519,11 @@ $server->onClose(function (int $connection) use ($realtime, $stats, $register, $
                 $holdProjectId = (string) ($hold['projectId'] ?? '');
                 $holdUserId = (string) ($hold['userId'] ?? '');
                 $holdSequence = (string) ($hold['sequence'] ?? '');
+                $closedAt = DateTime::now();
 
                 // This socket gives up its hold; the row is deleted and offline announced at zero.
                 if ($holdProjectId !== '' && $holdProjectId !== 'console' && $holdUserId !== '') {
-                    go(function () use ($holdProjectId, $holdUserId, $holdSequence, $container, $presenceState): void {
+                    go(function () use ($holdProjectId, $holdUserId, $holdSequence, $closedAt, $container, $presenceState): void {
                         Span::init('realtime.close.presenceCleanup');
                         Span::add('project.id', $holdProjectId);
                         Span::add('user.id', $holdUserId);
@@ -1519,7 +1536,7 @@ $server->onClose(function (int $connection) use ($realtime, $stats, $register, $
                             }
 
                             $dbForProject = getProjectDB($project);
-                            $deleted = $presenceState->releaseConnectionForUser($dbForProject, $holdUserId, $holdSequence);
+                            $deleted = $presenceState->releaseConnectionForUser($dbForProject, $holdUserId, $holdSequence, $closedAt);
                             if ($deleted === null) {
                                 return;
                             }

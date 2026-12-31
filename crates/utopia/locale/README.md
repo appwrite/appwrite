@@ -187,4 +187,4 @@ The utopia PHP extension serves this crate as `Utopia\Locale\Locale`, which no l
 
 ## License
 
-BSD-3-Clause. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

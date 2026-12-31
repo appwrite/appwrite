@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import type { Models } from '@appwrite.io/console'
 import {
+  Ban,
   Boxes,
   DatabaseZap,
   Eye,
@@ -104,6 +105,7 @@ export function View({ organizationId }: { organizationId: string }) {
     { action: 'plan', label: 'Change plan', icon: Layers },
     { action: 'credit', label: 'Grant credits', icon: Wallet },
     { action: 'refund', label: 'Refund invoice', icon: Undo2 },
+    { action: 'cancel', label: 'Cancel invoice', icon: Ban },
     { action: 'aggregate', label: 'Recalculate usage', icon: RefreshCcw },
     { action: 'cache', label: 'Purge cache', icon: DatabaseZap },
     { action: 'member', label: 'Add member', icon: UserPlus },

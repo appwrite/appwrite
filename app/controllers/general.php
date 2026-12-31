@@ -6,6 +6,7 @@ require_once __DIR__ . '/../init.php';
 
 use Ahc\Jwt\JWT;
 use Ahc\Jwt\JWTException;
+use Appwrite\Auth\Attempt;
 use Appwrite\Auth\Key;
 use Appwrite\Bus\Events\ExecutionCompleted;
 use Appwrite\Bus\Events\RequestCompleted;
@@ -26,6 +27,7 @@ use Appwrite\Platform\Modules\Proxy\Action as ProxyAction;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Security\Metrics as SecurityMetrics;
 use Appwrite\Transformation\Adapter\Preview;
 use Appwrite\Transformation\Transformation;
 use Appwrite\Usage\Context;
@@ -67,6 +69,7 @@ use Executor\Exception\Timeout as ExecutorTimeout;
 use Executor\Executor;
 use Swoole\Http\Request as SwooleRequest;
 use Swoole\Table;
+use Utopia\Abuse\Adapter\TimeLimit;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -82,10 +85,12 @@ use Utopia\Database\Validator\Authorization\Input;
 use Utopia\Domains\Domain;
 use Utopia\DSN\DSN;
 use Utopia\Http\Http;
+use Utopia\Http\Route;
 use Utopia\Locale\Locale;
 use Utopia\Platform\Service;
 use Utopia\Span\Span;
 use Utopia\System\System;
+use Utopia\Telemetry\Adapter as Telemetry;
 use Utopia\Validator\Text;
 use Utopia\Validator\Validator;
 
@@ -111,7 +116,11 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
     }
 
     if ($rule->getAttribute('status') !== RULE_STATUS_VERIFIED && $rule->getAttribute('owner') !== RULE_OWNER_APPWRITE && ProxyAction::isContested($rule)) {
-        $rule = new Document();
+        // A certificate is issued only once the rule's DNS passed, so an issued one keeps serving: a refused claim must not take it offline
+        $certificate = $authorization->skip(fn () => $dbForPlatform->getDocument('certificates', $rule->getAttribute('certificateId') ?? ''));
+        if (empty($certificate->getAttribute('issueDate'))) {
+            $rule = new Document();
+        }
     }
 
     $errorView = __DIR__ . '/../views/general/error.phtml';
@@ -1129,7 +1138,7 @@ Http::init()
                 $response->addFilter(new ResponseV27());
             }
             if (version_compare($responseFormat, '1.9.5', '<')) {
-                $response->addFilter(new ResponseV26($request));
+                $response->addFilter(new ResponseV26($request, $apiKey, $utopia->context()->get('bearer')));
             }
             if (version_compare($responseFormat, '1.9.4', '<')) {
                 $response->addFilter(new ResponseV25());
@@ -1388,6 +1397,22 @@ Http::options()
         ));
     });
 
+// Security counters for the requests answered without an error; CE's error hook counts the rest.
+Http::shutdown()
+    ->inject('route')
+    ->inject('request')
+    ->inject('response')
+    ->inject('telemetry')
+    ->action(function (?Route $route, Request $request, Response $response, Telemetry $telemetry) {
+        (new SecurityMetrics($telemetry))->answered(
+            $request->getMethod(),
+            $route?->getPath(),
+            $response->getStatusCode(),
+            SecurityMetrics::authScheme(fn (string $header): bool => $request->getHeaderLine($header, '') !== ''),
+            null,
+        );
+    });
+
 Http::error()
     ->inject('error')
     ->inject('utopia')
@@ -1397,7 +1422,8 @@ Http::error()
     ->inject('bus')
     ->inject('authorization')
     ->inject('localeCodes')
-    ->action(function (Throwable $error, Http $utopia, Request $request, Response $response, Document $project, Bus $bus, Authorization $authorization, array $localeCodes) {
+    ->inject('telemetry')
+    ->action(function (Throwable $error, Http $utopia, Request $request, Response $response, Document $project, Bus $bus, Authorization $authorization, array $localeCodes, Telemetry $telemetry) {
         $version = System::getEnv('_APP_VERSION', 'UNKNOWN');
         $route = $utopia->match($request)?->route;
         $class = \get_class($error);
@@ -1523,6 +1549,58 @@ Http::error()
         //$_SERVER = []; // Reset before reporting to error log to avoid keys being compromised
 
         $type = $error->getType();
+
+        (new SecurityMetrics($telemetry))->answered(
+            $request->getMethod(),
+            $route?->getPath(),
+            $code,
+            SecurityMetrics::authScheme(fn (string $header): bool => $request->getHeaderLine($header, '') !== ''),
+            $type,
+        );
+
+        // The metrics above count every attempt, without identity. A failed sign-in, recovery or MFA attempt is also
+        // audited here, capped per IP: shutdown hooks audit what succeeded and don't run for a request that threw.
+        // Audits are not published on self-hosted: skip the limiter's round trip there.
+        $failure = $route !== null ? Attempt::event($route, $code) : null;
+        if ($failure !== null && System::getEnv('_APP_EDITION', 'self-hosted') !== 'self-hosted') {
+            try {
+                $context = $utopia->context();
+                $admitted = $context->get('timelimit')(
+                    Attempt::key($project, $request->getIP()),
+                    Attempt::LIMIT + 1,
+                    Attempt::WINDOW,
+                    fn (TimeLimit $window): bool|string => Attempt::admit($window),
+                );
+                if ($admitted !== false) {
+                    // The user behind the request (a session's, for MFA): it may be what failed to resolve.
+                    try {
+                        $failedUser = $context->get('user');
+                        $mode = $context->get('mode');
+                        $impersonator = $context->get('auditContext')->impersonatorUser;
+                    } catch (Throwable) {
+                        $failedUser = null;
+                        $mode = null;
+                        $impersonator = null;
+                    }
+                    $context->get('publisherForAudits')->enqueue($context->get('authAttempt')->failure(
+                        event: $failure,
+                        route: $route,
+                        request: $request,
+                        project: $project,
+                        user: $failedUser instanceof Document ? $failedUser : new Document(),
+                        impersonator: $impersonator ?? new Document(),
+                        mode: \is_string($mode) ? $mode : APP_MODE_DEFAULT,
+                        error: $type,
+                        code: $code,
+                        secret: System::getEnv('_APP_OPENSSL_KEY_V1', ''),
+                        admitted: $admitted,
+                    ));
+                }
+            } catch (Throwable $th) {
+                // The response is already decided: auditing it must not change it. A limiter outage drops the audit.
+                Console::warning('[Audit] Failed to audit a failed attempt: ' . $th->getMessage());
+            }
+        }
 
         $output = Http::isDevelopment() ? [
             'message' => $message,

@@ -5,11 +5,10 @@ use utopia_http::{Method, Response};
 use appwrite_compute::model::{self, EXECUTION};
 use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::{ActionContext, Route};
-use appwrite_core::{Error, ErrorType, Result, ok, params};
+use appwrite_core::{Result, ok, params};
 
-use crate::http::logs::{fail_when_timed_out, site, timeout};
+use crate::http::logs::{fail_when_timed_out, log, site, timeout};
 use crate::{GROUPS, LABELS, LOG_READ};
-use appwrite_core::database::documents::{is_text, sequence_text};
 
 params! { Params {
     site_id: param!("siteId", ProjectUid, "Site ID."),
@@ -45,13 +44,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     let db = context.db()?;
     let site = site(&db, &site_id).await?;
 
-    let mut log = context.execution_store().get(&context.project().id, &log_id, None).await?;
-    if log.is_empty()
-        || !is_text(&log, "resourceType", "sites")
-        || !is_text(&log, "resourceInternalId", &sequence_text(&site))
-    {
-        return Err(Error::new(ErrorType::LogNotFound));
-    }
+    let mut log = log(context, &site, &log_id).await?;
     fail_when_timed_out(&mut log, timeout(&site));
 
     model::render_one(context.render(), &EXECUTION, &log, &[])

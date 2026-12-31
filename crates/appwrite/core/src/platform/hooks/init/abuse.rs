@@ -1,18 +1,19 @@
 //! Abuse limits (PHP: `app/controllers/shared/api.php`, the `api` group's
 //! init hook reading the `abuse` label; hooks.json `abuse`).
 
+use std::net::{IpAddr, Ipv6Addr};
+
 use php_std::json::Flags;
 use serde_json::Value;
-use utopia_abuse::time_limit::{self, Redis, Store};
+use utopia_abuse::time_limit::{self, Store};
 use utopia_abuse::{TimeLimit, Verdict};
-use utopia_cache::redis::aio::ConnectionManager;
 use utopia_database::datetime::Timestamp;
 
 use crate::Result;
 use crate::database::users::Metadata;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
-use crate::platform::{Limit, Part};
+use crate::platform::{Limit, Part, Timelimit};
 
 /// `APP_LIMIT_UPLOAD_CHUNK_SIZE`.
 const UPLOAD_CHUNK_SIZE: i64 = 5 * 1024 * 1024;
@@ -46,7 +47,7 @@ pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
         // A success limit is only read here, and takes its hit once the request succeeded.
         let count = check && !limit.successes;
         let verdict =
-            verdict(context.state.abuse.as_ref(), key, limit.limit * multiplier, limit.seconds, count, now).await;
+            verdict(context.state.timelimit(), key, limit.limit * multiplier, limit.seconds, count, now).await;
         // A limiter outage fails open.
         let verdict = match verdict {
             Ok(verdict) => verdict,
@@ -57,9 +58,7 @@ pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
         };
         if verdict.limit != 0 && closest.is_none_or(|c| verdict.remaining < c) {
             closest = Some(verdict.remaining);
-            context.response_headers.push(("x-ratelimit-limit", verdict.limit.to_string()));
-            context.response_headers.push(("x-ratelimit-remaining", verdict.remaining.to_string()));
-            context.response_headers.push(("x-ratelimit-reset", verdict.reset.to_string()));
+            rate_headers(context, &verdict);
         }
         if check && verdict.limited {
             for hit in reserved {
@@ -74,10 +73,47 @@ pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
     Ok(())
 }
 
+fn rate_headers(context: &mut Context, verdict: &Verdict) {
+    context.response_headers.push(("x-ratelimit-limit", verdict.limit.to_string()));
+    context.response_headers.push(("x-ratelimit-remaining", verdict.remaining.to_string()));
+    context.response_headers.push(("x-ratelimit-reset", verdict.reset.to_string()));
+}
+
+/// An action can charge a fixed window after validation. Unlike a route label, this
+/// counts trusted callers too and reports all three headers even for an unlimited rule.
+pub(in crate::platform) async fn action_limit(
+    context: &mut Context,
+    key: String,
+    limit: i64,
+    seconds: i64,
+) -> Result<()> {
+    let count = context.state.config.abuse && !context.state.is_shadow();
+    let store = context.state.timelimit();
+    if count && limit != 0 && store.is_some() {
+        // Even a lost Redis response may have charged the request. PHP must not replay it.
+        context.commit();
+    }
+    let result = verdict(store, key, limit, seconds, count, Timestamp::now().unix())
+        .await
+        .map_err(|_| Error::new(ErrorType::GeneralUnknown))?;
+    rate_headers(context, &result);
+    if count && result.limited {
+        return Err(Error::new(ErrorType::GeneralRateLimitExceeded));
+    }
+    Ok(())
+}
+
+impl Context {
+    /// [`action_limit`], for a route served with the whole context.
+    pub async fn check_action_limit(&mut self, key: String, limit: i64, seconds: i64) -> Result<()> {
+        action_limit(self, key, limit, seconds).await
+    }
+}
+
 /// The verdict of a limit of `limit` hits per `seconds` on `key` at `now`:
 /// counted (`check`) or only read, on `abuse` or on nothing.
 async fn verdict(
-    abuse: Option<&ConnectionManager>,
+    abuse: Option<Timelimit>,
     key: String,
     limit: i64,
     seconds: i64,
@@ -88,22 +124,22 @@ async fn verdict(
         if check { time_limit.check_at(now).await } else { time_limit.peek_at(now).await }
     }
     match abuse {
-        Some(redis) => on(TimeLimit::new(key, limit, seconds, Redis::new(redis.clone()))?, check, now).await,
+        Some(store) => on(TimeLimit::new(key, limit, seconds, store)?, check, now).await,
         None => on(TimeLimit::new(key, limit, seconds, time_limit::None)?, check, now).await,
     }
 }
 
 /// Gives back one hit of `limit` (with its unmultiplied limit, as PHP does)
-/// in the window `now` falls in; an outage is only logged. Nothing to give
+/// in the window `now` falls in; a guarded outage skips the release. Nothing to give
 /// back without a connection.
 pub(in crate::platform) async fn release_limit(
-    abuse: Option<&ConnectionManager>,
+    abuse: Option<Timelimit>,
     limit: &Limit,
     values: &[(String, String)],
     now: i64,
 ) {
     let Some(abuse) = abuse else { return };
-    let result = match TimeLimit::new(limit.key(values), limit.limit, limit.seconds, Redis::new(abuse.clone())) {
+    let result = match TimeLimit::new(limit.key(values), limit.limit, limit.seconds, abuse) {
         Ok(time_limit) => time_limit.release_at(now).await,
         Err(e) => Err(e),
     };
@@ -113,17 +149,17 @@ pub(in crate::platform) async fn release_limit(
 }
 
 /// Counts one hit of `limit` (limited to `max`, its multiplied limit) in the
-/// window `now` falls in; an outage is only logged. Nothing to count without
+/// window `now` falls in; a guarded outage skips the hit. Nothing to count without
 /// a connection.
 pub(in crate::platform) async fn hit_limit(
-    abuse: Option<&ConnectionManager>,
+    abuse: Option<Timelimit>,
     limit: &Limit,
     max: i64,
     values: &[(String, String)],
     now: i64,
 ) {
     let Some(abuse) = abuse else { return };
-    let result = match TimeLimit::new(limit.key(values), max, limit.seconds, Redis::new(abuse.clone())) {
+    let result = match TimeLimit::new(limit.key(values), max, limit.seconds, abuse) {
         Ok(time_limit) => time_limit.check_at(now).await.map(|_| ()),
         Err(e) => Err(e),
     };
@@ -141,13 +177,13 @@ pub(in crate::platform) async fn give_back(context: &Context) {
     }
     let trusted = context.is_key() || context.is_privileged();
     let now = Timestamp::now().unix();
-    for limit in context.route.labels().abuse.iter().filter(|limit| limit.counts(trusted)) {
+    for limit in context.route.labels().abuse.iter().filter(|limit| !limit.successes && limit.counts(trusted)) {
         release(context, limit, now).await;
     }
 }
 
 async fn release(context: &Context, limit: &Limit, now: i64) {
-    release_limit(context.state.abuse.as_ref(), limit, &context.abuse_params, now).await;
+    release_limit(context.state.timelimit(), limit, &context.abuse_params, now).await;
 }
 
 /// `Limit::values()`: every part a limit can be kept per, for this request:
@@ -165,7 +201,7 @@ fn values(context: &Context) -> Vec<(String, String)> {
         (Part::ProjectId.to_string(), context.project.id.clone()),
         (Part::UserId.to_string(), context.user.as_ref().map(|u| u.id.clone()).unwrap_or_default()),
         (Part::UserAgent.to_string(), context.request.header_or_empty("user-agent").to_owned()),
-        (Part::Ip.to_string(), context.ip.clone()),
+        (Part::Ip.to_string(), network(&context.ip)),
         (Part::Url.to_string(), context.route.path().to_owned()),
         (Part::Method.to_string(), context.request.method().to_string()),
         (Part::ChunkId.to_string(), chunk.to_string()),
@@ -202,6 +238,19 @@ fn param(name: &str, text: String, console: bool) -> (String, String) {
         _ => text,
     };
     (format!("param.{name}"), text)
+}
+
+/// `Limit::network()`: an IPv4 address itself, or the /64 of an IPv6 address, as one IPv6 client
+/// holds the whole /64 and could use a new address for every request. Anything else counts as
+/// written.
+fn network(ip: &str) -> String {
+    match ip.parse::<IpAddr>().map(|address| address.to_canonical()) {
+        Ok(IpAddr::V6(address)) => {
+            format!("{}/64", Ipv6Addr::from(u128::from(address) & (u128::MAX << 64)))
+        }
+        Ok(address) => address.to_string(),
+        Err(_) => ip.to_owned(),
+    }
 }
 
 /// `Limit::canonical()`: the address's canonical form, or the address as
@@ -243,6 +292,18 @@ mod tests {
         ];
         assert_eq!(limit.key(&values), "projectId:p1,url:/v1/account/sessions/email,param.email:a@b.c");
         assert_eq!(Limit::attempts(&[Part::Ip, Part::UserAgent], 1, 60).key(&[]), "ip:,userAgent:");
+    }
+
+    /// PHP builds the same keys (`LimitTest::testAnIpv6NetworkSharesOneKey`), so both count in the
+    /// same entry.
+    #[test]
+    fn an_ipv6_network_shares_one_key() {
+        assert_eq!(network("2001:db8:1:2::1"), "2001:db8:1:2::/64");
+        assert_eq!(network("2001:DB8:1:2:ffff:ffff:ffff:ffff"), "2001:db8:1:2::/64");
+        assert_eq!(network("2001:db8:1:3::1"), "2001:db8:1:3::/64");
+        assert_eq!(network("203.0.113.10"), "203.0.113.10");
+        assert_eq!(network("::ffff:203.0.113.10"), "203.0.113.10");
+        assert_eq!(network(""), "");
     }
 
     /// On the console every alias of one inbox keys one count, as PHP's

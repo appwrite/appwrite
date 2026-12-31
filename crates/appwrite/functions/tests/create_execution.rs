@@ -7,7 +7,8 @@ use std::sync::{
 
 use appwrite_core::ErrorType;
 use appwrite_core::auth::jwt;
-use appwrite_core::platform::{BoxFuture, Context, Hooks, Platform};
+use appwrite_core::bus::events::ExecutionCompleted;
+use appwrite_core::platform::{BoxFuture, Context, ExecutionStatus, Hooks, Measure, Platform};
 use appwrite_core::shadow::Shadow;
 use serde_json::{Value, json};
 use support::{
@@ -418,9 +419,15 @@ struct Failure {
     calls: std::sync::Mutex<Vec<String>>,
     finished: utopia_async::sync::Notify,
     messages: std::sync::Mutex<Vec<Value>>,
+    /// The status of each measured request, and the one its execution ended with.
+    measured: std::sync::Mutex<Vec<(u16, Option<&'static str>)>>,
 }
 impl appwrite_core::queue::Broker for Failure {
-    fn publish<'a>(&'a self, queue: &'a str, message: &'a Value) -> BoxFuture<'a, Result<(), String>> {
+    fn publish<'a>(
+        &'a self,
+        queue: &'a str,
+        message: &'a Value,
+    ) -> BoxFuture<'a, Result<(), appwrite_core::queue::PublishError>> {
         self.calls.lock().unwrap().push(queue.to_owned());
         self.messages.lock().unwrap().push(message.clone());
         Box::pin(async move { if queue == self.at { Err("no acknowledgement".into()) } else { Ok(()) } })
@@ -428,12 +435,26 @@ impl appwrite_core::queue::Broker for Failure {
 }
 struct Failing(Arc<Failure>);
 impl Hooks for Failing {
-    fn execution_usage<'a>(&'a self, context: &'a Context, message: &'a mut Value) -> BoxFuture<'a, ()> {
-        Box::pin(async move { message["edition"] = json!(context.project.id) })
+    fn execution_usage<'a>(
+        &'a self,
+        context: &'a Context,
+        _: &'a ExecutionCompleted,
+        message: &'a mut Value,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            message["edition"] = json!(context.project.id);
+            message["requestId"] = json!(context.request_id());
+        })
     }
 
     fn shutdown<'a>(&'a self, _: &'a appwrite_core::platform::Finished) -> BoxFuture<'a, ()> {
         Box::pin(async { self.0.finished.notify_one() })
+    }
+
+    fn measure(&self, context: &Context) -> Option<Measure> {
+        let recorder = self.0.clone();
+        let ended = context.extensions.get::<ExecutionStatus>().map(|status| status.0);
+        Some(Arc::new(move |status, _| recorder.measured.lock().unwrap().push((status, ended))))
     }
 
     fn broker<'a>(
@@ -481,6 +502,7 @@ async fn no_retry_or_decline_once_publish_starts() {
             calls: Default::default(),
             finished: Default::default(),
             messages: Default::default(),
+            measured: Default::default(),
         });
         let telemetry = Arc::new(utopia_telemetry::MemoryTelemetry::new());
         let api = support::configured_platform(
@@ -573,6 +595,16 @@ async fn subscribers_get_only_the_rendered_execution() {
         );
         assert!(!event.to_string().contains("private"));
     }
+    // The event names the session's user, also when the request sends a key too.
+    let key = key(&["executions.write"]);
+    for callers in [&[ADA][..], &[ADA, ("x-appwrite-key", &key)]] {
+        let reply = dry(&api, "fn1", callers, json!({"async":true})).await;
+        let queues = reply["effects"]["queues"].as_array().unwrap();
+        for queue in ["v1-functions", "v1-webhooks"] {
+            let event = queues.iter().skip(2).find(|q| q["queue"] == queue).expect(queue);
+            assert_eq!(event["payload"]["user"]["$id"], "u1", "{queue}");
+        }
+    }
     remove_databases("subscribers");
 }
 
@@ -590,6 +622,7 @@ async fn a_failed_subscriber_lookup_is_retried_counted_and_not_cached() {
             calls: Default::default(),
             finished: Default::default(),
             messages: Default::default(),
+            measured: Default::default(),
         });
         let telemetry = Arc::new(utopia_telemetry::MemoryTelemetry::new());
         let api = support::configured_platform(
@@ -823,6 +856,7 @@ async fn live(
         calls: Default::default(),
         finished: Default::default(),
         messages: Default::default(),
+        measured: Default::default(),
     });
     let hooks = Arc::new(Failing(recorder.clone()));
     let api = platform_with(pools, None, fake_redis(Commands::default()), None, hooks, Arc::new(NoTelemetry)).await;
@@ -962,6 +996,7 @@ async fn a_stage_completed_meanwhile_is_kept() {
         calls: Default::default(),
         finished: Default::default(),
         messages: Default::default(),
+        measured: Default::default(),
     });
     let hooks = Arc::new(Meanwhile { recorder: Failing(recorder.clone()), platform: seeded.platform.clone() });
     let api = platform_with(&pools, None, fake_redis(Commands::default()), None, hooks, Arc::new(NoTelemetry)).await;
@@ -1065,14 +1100,14 @@ async fn a_queued_create_is_answered_in_json_whatever_the_caller_accepts() {
     remove_databases("execution-accept");
 }
 
-// One executor answer on a local socket; returns its URL and the request it got.
+// Answer both synchronous requests and keep the last one for inspection.
 fn executor(answer: &'static str) -> (String, Arc<std::sync::Mutex<String>>) {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let seen = Arc::new(std::sync::Mutex::new(String::new()));
     let captured = seen.clone();
-    std::thread::spawn(move || {
+    let serve = move || {
         let (mut socket, _) = listener.accept().unwrap();
         let mut buf = Vec::new();
         let mut chunk = [0u8; 8192];
@@ -1103,12 +1138,23 @@ fn executor(answer: &'static str) -> (String, Arc<std::sync::Mutex<String>>) {
             )
             .as_bytes(),
         );
+    };
+    std::thread::spawn(move || {
+        serve();
+        serve();
     });
     (url, seen)
 }
 
 #[utopia_async::test]
 async fn sync_executions_run_on_the_executor() {
+    fn header<'a>(head: &'a str, prefix: &str) -> &'a str {
+        let mut values = head.lines().filter_map(|line| line.strip_prefix(prefix));
+        let value = values.next().unwrap();
+        assert!(values.next().is_none(), "duplicate {prefix}");
+        value
+    }
+
     let pools = pools("sync").await;
     let seeded = seed(&pools).await;
     let db = &seeded.project;
@@ -1129,6 +1175,7 @@ async fn sync_executions_run_on_the_executor() {
         calls: Default::default(),
         finished: Default::default(),
         messages: Default::default(),
+        measured: Default::default(),
     });
     let api = support::configured_platform(
         &pools,
@@ -1140,7 +1187,7 @@ async fn sync_executions_run_on_the_executor() {
         |config| config.executor_host = url,
     )
     .await;
-    // A multipart reply must be declined before consuming the one executor answer.
+    // A multipart reply must be declined before reaching the executor.
     let declined = send_body(
         &api,
         "POST",
@@ -1157,7 +1204,12 @@ async fn sync_executions_run_on_the_executor() {
         &api,
         "POST",
         "/v1/functions/fn1/executions",
-        &[("content-type", "application/json"), ("accept", "application/json")],
+        &[
+            ("content-type", "application/json"),
+            ("accept", "application/json"),
+            ("x-request-id", "exec-12345678"),
+            ("traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"),
+        ],
         r#"{"async":false,"body":"ping","path":"/x"}"#.into(),
     )
     .await;
@@ -1171,20 +1223,60 @@ async fn sync_executions_run_on_the_executor() {
     // The stored headers keep the allowlist; the reply carries them all plus the execution id.
     let names: Vec<_> = reply.body["responseHeaders"].as_array().unwrap().iter().map(|h| h["name"].clone()).collect();
     assert_eq!(names, ["content-type", "x-private", "x-appwrite-execution-id"]);
+    let missing =
+        send_body(&api, "POST", "/v1/functions/none/executions", &[("content-type", "application/json")], "{}".into())
+            .await;
+    assert_eq!(missing.status, 404);
+    // The declined request is PHP's to measure.
+    assert_eq!(*recorder.measured.lock().unwrap(), [(201, Some("completed")), (404, None)]);
     let request = seen.lock().unwrap().clone();
+    let (outer, multipart) = request.split_once("\r\n\r\n").unwrap();
+    assert_eq!(header(outer, "x-request-id: "), "exec-12345678");
+    let parent = header(outer, "traceparent: ");
+    assert_eq!(appwrite_core::request_id::trace_id(parent), Some("0af7651916cd43dd8448eb211c80319c"));
+    assert!(!parent.contains("b7ad6b7169203331"));
+    assert!(!multipart.contains("exec-12345678") && !multipart.contains("0af7651916cd43dd8448eb211c80319c"));
     assert!(request.contains("APPWRITE_FUNCTION_ID") && request.contains("ping"));
     assert!(request.contains(r#"nohup helpers/start.sh "bash helpers/express/server.sh""#));
     utopia_async::timeout(std::time::Duration::from_secs(10), recorder.finished.notified())
         .await
         .expect("execution shutdown did not finish");
-    let calls = recorder.calls.lock().unwrap();
-    assert!(calls.starts_with(&["v1-executions".to_owned(), "v1-stats-usage".to_owned()]), "{calls:?}");
-    assert!(!calls.contains(&"v1-functions".to_owned()));
-    // The edition completes the execution's usage. The request's own goes through `Hooks::usage`.
+    {
+        let calls = recorder.calls.lock().unwrap();
+        assert!(calls.starts_with(&["v1-executions".to_owned(), "v1-stats-usage".to_owned()]), "{calls:?}");
+        assert!(!calls.contains(&"v1-functions".to_owned()));
+        // The edition completes the execution's usage. The request's own goes through `Hooks::usage`.
+        let messages = recorder.messages.lock().unwrap();
+        let usage: Vec<_> = messages.iter().filter(|message| message["metrics"].is_array()).collect();
+        assert_eq!(usage.len(), 2);
+        assert_eq!((&usage[0]["metrics"][0]["key"], &usage[0]["edition"]), (&json!("executions"), &json!("p1")));
+        assert!(usage[1].get("edition").is_none());
+    }
+
+    // A second HTTP request starts a new trace and uses the ID seen by the edition.
+    let second = send_body(
+        &api,
+        "POST",
+        "/v1/functions/fn1/executions",
+        &[("content-type", "application/json")],
+        r#"{"async":false}"#.into(),
+    )
+    .await;
+    assert_eq!(second.status, 201);
+    let request = seen.lock().unwrap().clone();
+    let (outer, multipart) = request.split_once("\r\n\r\n").unwrap();
+    let id = header(outer, "x-request-id: ");
+    assert!(appwrite_core::request_id::valid(id));
+    assert_ne!(id, "exec-12345678");
+    let parent = header(outer, "traceparent: ");
+    let trace = appwrite_core::request_id::trace_id(parent).unwrap();
+    assert_ne!(trace, "0af7651916cd43dd8448eb211c80319c");
+    assert!(!multipart.contains(id) && !multipart.contains(trace));
+    utopia_async::timeout(std::time::Duration::from_secs(10), recorder.finished.notified())
+        .await
+        .expect("second execution shutdown did not finish");
     let messages = recorder.messages.lock().unwrap();
-    let usage: Vec<_> = messages.iter().filter(|message| message["metrics"].is_array()).collect();
-    assert_eq!(usage.len(), 2);
-    assert_eq!((&usage[0]["metrics"][0]["key"], &usage[0]["edition"]), (&json!("executions"), &json!("p1")));
-    assert!(usage[1].get("edition").is_none());
+    let ids: Vec<_> = messages.iter().filter_map(|message| message["requestId"].as_str()).collect();
+    assert_eq!(ids, ["exec-12345678", id]);
     remove_databases("sync");
 }

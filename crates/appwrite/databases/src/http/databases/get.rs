@@ -19,7 +19,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "get",
     scopes: &["databases.read"],
     groups: GROUPS,
-    labels: Labels { usage_resource: "database/{request.databaseId}", before_auth: Some(schema::database_route), ..LABELS },
+    labels: Labels { usage_resource: "database/{request.databaseId}", ..LABELS },
     summary: "Get database",
     description: "/docs/references/databases/get.md",
     group: "databases",
@@ -40,7 +40,5 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
 pub(crate) async fn get(context: &mut ActionContext<'_>, api: Api, params: Params) -> Result<Response> {
     let Params { database_id } = params;
 
-    let db = context.db()?;
-
-    schema::get_database(&db, api, &database_id).await
+    schema::get_database(context, api, &database_id).await
 }

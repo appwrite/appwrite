@@ -11,11 +11,13 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use utopia_storage::s3::{Client, HttpClient, Retry, RetryStrategy};
-use utopia_storage::{Device, DeviceType, Local, S3};
+use utopia_storage::{Device, DeviceType, Fallback, Local, S3};
 use utopia_system::env;
 
 /// `APP_STORAGE_UPLOADS`.
 pub const UPLOADS: &str = "/storage/uploads";
+/// `APP_STORAGE_VIDEOS`.
+pub const VIDEOS: &str = "/storage/videos";
 
 /// The credentials of one provider (`_APP_STORAGE_<PROVIDER>_*`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -104,7 +106,7 @@ impl Settings {
     /// The settings `getDevice()` uses for the functions, sites and builds folders.
     ///
     /// The devices they make only write: the fallback is where PHP also looks code up, so it is
-    /// checked as `getDevice()` checks it, but not opened.
+    /// checked as `getDevice()` checks it, but not opened. [`Self::code_device`] opens it.
     pub fn code(&self) -> Result<Self, String> {
         let code = if self.code.is_empty() { self.clone() } else { self.connected(&self.code) };
         let is_local = |settings: &Self| settings.resolve().0 == DeviceType::Local;
@@ -112,6 +114,17 @@ impl Settings {
             return Err("_APP_CONNECTIONS_STORAGE_CODE_FALLBACK cannot be used with local storage".to_owned());
         }
         Ok(code)
+    }
+
+    /// `getDevice($root)` for a root under one of the code folders, which also looks files up on
+    /// the fallback.
+    pub fn code_device(&self, root: &str, client: Arc<dyn Client>) -> utopia_storage::Result<Arc<dyn Device>> {
+        let device = self.code().map_err(utopia_storage::Error::Storage)?.device(root, client.clone())?;
+        if self.code_fallback.is_empty() {
+            return Ok(device);
+        }
+        let fallback = self.connected(&self.code_fallback).device(root, client)?;
+        Ok(Arc::new(Fallback::new(device, fallback)?))
     }
 
     /// The `s3://bucket/key` URL of a path of [`device`](Self::device)
@@ -213,6 +226,42 @@ pub fn files(project_id: &str) -> utopia_storage::Result<Arc<dyn Device>> {
     let (settings, client) = shared();
     let base = env("_APP_RUST_STORAGE_UPLOADS").filter(|root| !root.is_empty());
     let base = base.as_deref().unwrap_or(UPLOADS);
+    settings.device(&format!("{base}/app-{project_id}"), client.clone())
+}
+
+/// A folder of function and site code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Code {
+    /// `APP_STORAGE_SITES`: the sources of sites' deployments.
+    Sites,
+    /// `APP_STORAGE_BUILDS`: the output of every build, and the build caches.
+    Builds,
+}
+
+/// Whether this service has an explicit code connection or a local code root.
+/// The default uploads device alone does not mean the service mounts builds.
+pub fn code_configured() -> bool {
+    !shared().0.code.is_empty() || env("_APP_RUST_STORAGE_CODE").is_some_and(|root| !root.is_empty())
+}
+
+/// `deviceForSites` or `deviceForBuilds` of project `project_id`. `_APP_RUST_STORAGE_CODE` moves the
+/// folders out of `/storage`.
+pub fn code(folder: Code, project_id: &str) -> utopia_storage::Result<Arc<dyn Device>> {
+    let (settings, client) = shared();
+    let base = env("_APP_RUST_STORAGE_CODE").filter(|root| !root.is_empty());
+    let base = base.as_deref().unwrap_or("/storage");
+    let folder = match folder {
+        Code::Sites => "sites",
+        Code::Builds => "builds",
+    };
+    settings.code_device(&format!("{base}/{folder}/app-{project_id}"), client.clone())
+}
+
+/// `deviceForVideos` of project `project_id`: its renditions, captions and timelines.
+pub fn videos(project_id: &str) -> utopia_storage::Result<Arc<dyn Device>> {
+    let (settings, client) = shared();
+    let base = env("_APP_RUST_STORAGE_VIDEOS").filter(|root| !root.is_empty());
+    let base = base.as_deref().unwrap_or(VIDEOS);
     settings.device(&format!("{base}/app-{project_id}"), client.clone())
 }
 
@@ -350,6 +399,8 @@ mod tests {
     fn a_fallback_for_code_needs_two_remote_devices() {
         let moving = Settings { code: CODE.into(), code_fallback: FILES.into(), ..Settings::default() };
         assert_eq!(code_url(&moving).unwrap(), "s3://code/storage/builds/app-p/d/code.erofs");
+        let device = moving.code_device("/storage/builds/app-p", client()).unwrap();
+        assert!(device.as_any().is::<Fallback>());
         assert!(Settings { code_fallback: "local://localhost".into(), ..moving.clone() }.code().is_err());
         assert!(Settings { code: String::new(), ..moving }.code().is_err());
     }

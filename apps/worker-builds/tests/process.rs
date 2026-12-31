@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use appwrite_core::database::project::Project;
-use appwrite_core::database::{Connections, Databases, filters};
+use appwrite_core::database::{Connections, Databases, filters, project_keys};
 use appwrite_core::device::{Credentials, Settings};
 use appwrite_core::runtimes::Stages;
 use appwrite_runtimes::RuntimeRegistry;
@@ -19,6 +19,7 @@ use hyper_util::rt::TokioIo;
 use serde_json::{Value as Json, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
+use tokio::sync::MutexGuard;
 use utopia_cache::{Cache, Memory};
 use utopia_config::{Config as _, Environment};
 use utopia_database::adapter::pool::{Pool, Pooled};
@@ -54,6 +55,8 @@ struct World {
     requests: Arc<Mutex<Vec<(String, Json)>>>,
     /// Bodies published to the usage queue.
     usage: Arc<Mutex<Vec<String>>>,
+    /// Encryption keys are read from the process's platform database, which is this world's until it ends.
+    _turn: MutexGuard<'static, ()>,
 }
 
 fn collection(file: &str, id: &str) -> Collection {
@@ -142,6 +145,7 @@ async fn services(scenario: Scenario, project: Database, requests: Arc<Mutex<Vec
                                     (200, json!({ "name": "renamed", "owner": { "login": "acme" } }))
                                 }
                             },
+                            "GET /api/v1/repos/acme/renamed/issues/comments/9" => (200, json!({ "body": "" })),
                             "POST /v1/jobs" if scenario == Scenario::JobsDown => (503, json!({ "message": "down" })),
                             "POST /v1/jobs" => (201, json!({ "id": "job" })),
                             _ => (201, json!({ "id": 1 })),
@@ -166,9 +170,15 @@ async fn update(db: &Database, collection: &str, id: &str, fields: Json) {
 /// Project `p` with function `f` and three deployments of it: `live` and `other`, which hold the
 /// activation, and `new`, which is queued to take it.
 async fn world(scenario: Scenario) -> World {
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let turn = TURN.lock().await;
     static KEY: std::sync::Once = std::sync::Once::new();
     // SAFETY: every test sets it here first, and nothing it runs reads the environment through libc.
-    KEY.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", "encryption-key") });
+    KEY.call_once(|| unsafe {
+        std::env::set_var("_APP_OPENSSL_KEY_V1", "encryption-key");
+        // Wraps the project keys: 32 bytes in base64.
+        std::env::set_var("_APP_OPENSSL_KEY_V3", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=");
+    });
     let pools =
         HashMap::from([("console".into(), sqlite("console").await), ("database_db_main".into(), sqlite("main").await)]);
     let cache = Arc::new(Cache::from_dyn(Arc::new(Memory::new())));
@@ -190,9 +200,20 @@ async fn world(scenario: Scenario) -> World {
     let (platform, project) = (databases.platform(Databases::unchecked()).unwrap(), open());
     platform.create(None).await.unwrap();
     project.create(None).await.unwrap();
-    for id in ["installations", "repositories", "rules", "vcsCommentLocks"] {
+    // Only what a key is read by: the other attributes of a project have collections of their own.
+    let version = Attribute::integer("encryptionKeyVersion");
+    let projects = Collection::create("projects", "projects", vec![version], vec![], None, true, Default::default());
+    platform.create_collection(projects.unwrap()).await.unwrap();
+    for id in ["projectKeys", "installations", "repositories", "rules", "vcsCommentLocks"] {
         platform.create_collection(collection("platform", id)).await.unwrap();
     }
+    let reader = platform.clone();
+    project_keys::read_from("_console", Arc::new(move || Ok(reader.clone())));
+    project_keys::create(&platform, "console", "console", 1).await.unwrap();
+    let row = json!({ "$id": "p", "encryptionKeyVersion": 1 });
+    let row = platform.create_document("projects", document(row)).await.unwrap();
+    assert_eq!(utopia_database::value::to_text(row.sequence().unwrap()), owner.sequence);
+    project_keys::create(&platform, &owner.sequence, "p", 1).await.unwrap();
     for id in ["functions", "sites", "deployments", "variables"] {
         project.create_collection(collection("projects", id)).await.unwrap();
     }
@@ -270,7 +291,7 @@ async fn world(scenario: Scenario) -> World {
         runtimes: RuntimeRegistry::for_arch(None, &[]),
         stages: Stages::default(),
     };
-    World { ctx, platform, project, requests, usage }
+    World { _turn: turn, ctx, platform, project, requests, usage }
 }
 
 impl World {
@@ -432,6 +453,21 @@ async fn a_job_that_cannot_be_submitted_is_retried_and_hides_the_reason_from_the
     // Reported to the provider, under the name it has there now
     let status = world.sent("POST /api/v1/repos/acme/renamed/statuses/0123456789abcdef0123456789abcdef01234567");
     assert_eq!(status[0]["state"], "failure");
+}
+
+#[tokio::test]
+async fn a_failure_is_shown_in_the_pull_request_comment_and_gives_its_lock_back() {
+    let world = world(Scenario::JobsDown).await;
+    update(&world.project, "deployments", "new", json!({ "providerCommentId": "9" })).await;
+    world.process().await.unwrap_err();
+
+    let comments = world.sent("PATCH /api/v1/repos/acme/renamed/issues/comments/9");
+    let [comment] = comments.as_slice() else { panic!("{comments:?}") };
+    let body = comment["body"].as_str().unwrap();
+    assert!(body.contains("| **Hello** | `0123456` |") && body.contains("Failed"), "{body}");
+    assert!(body.contains("(http://console/projects/p/functions/f/deployments/new)"), "{body}");
+    let locks = world.platform.find("vcsCommentLocks", vec![], utopia_database::PermissionType::Read).await.unwrap();
+    assert!(locks.is_empty());
 }
 
 #[tokio::test]

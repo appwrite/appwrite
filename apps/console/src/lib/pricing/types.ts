@@ -1,3 +1,6 @@
+import type { CurrencyPrices } from '@/lib/billing/currency'
+import type { PricedText } from './priced-text'
+
 export type PlanId = 'free' | 'start' | 'pro' | 'enterprise'
 
 export type ComparisonLinkCell = {
@@ -5,11 +8,11 @@ export type ComparisonLinkCell = {
   href: string
 }
 
-export type ComparisonCell = string | true | ComparisonLinkCell
+export type ComparisonCell = string | true | ComparisonLinkCell | PricedText
 
 export type ComparisonRow = {
   title: string
-  info?: string
+  info?: string | PricedText
   free: ComparisonCell
   start?: ComparisonCell
   pro: ComparisonCell
@@ -24,14 +27,19 @@ export type ComparisonTable = {
 export type PricingPlan = {
   id: PlanId
   name: string
-  price: string
+  /** Shown in place of a price when the plan has none ("Custom"). */
+  price?: string
+  /** Monthly price by currency code; a currency missing here is not offered. */
+  prices?: CurrencyPrices
   pricePrefix?: string
   priceSuffix?: string
+  /** Price of a whole year paid at once, by currency code. */
+  annualPrices?: CurrencyPrices
   description: string
   features: readonly string[]
   footnote?: string
   /** Short highlight shown under the price (above the fold). */
-  callout?: string
+  callout?: string | PricedText
   cta: string
   ctaVariant: 'brandCta' | 'outline'
   href: string
