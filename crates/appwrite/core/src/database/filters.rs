@@ -1217,7 +1217,7 @@ pub(crate) mod tests {
             let Some(php_std::Value::Array(entry)) = entry else { panic!("the user was not cached: {entry:?}") };
             let cached = entry.get_str("document").cloned().unwrap();
             let expected = utopia_database::value::to_plain(&Value::Array(read.array_copy()));
-            assert_eq!(php_std::igbinary::serialize(&cached), php_std::igbinary::serialize(&expected));
+            assert_eq!(php_std::serialize::serialize(&cached), php_std::serialize::serialize(&expected));
 
             let again = db.get_document("users", "u1", Vec::new(), false).await.unwrap();
             assert_eq!(format!("{again:?}"), format!("{read:?}"));

@@ -218,14 +218,14 @@ foreach ($out['collections'] as $collectionName => $collectionJson) {
 }
 
 // What XList saves: each document's getArrayCopy(), Operations::counts(), and (string) $total,
-// as the Redis cache's codec (igbinary) writes them.
+// as `serialize()` text, which carries every PHP type exactly.
 $documentsJson = \json_encode($values['documents'], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
 $documents = \array_map(fn (array $row) => new Document($row), \json_decode($documentsJson, true));
 $out['values'] = [
     'documentsJson' => $documentsJson,
-    'documents' => \bin2hex(\igbinary_serialize(\array_map(fn (Document $d): array => $d->getArrayCopy(), $documents))),
-    'operations' => \bin2hex(\igbinary_serialize($values['operations'])),
-    'total' => \bin2hex(\igbinary_serialize((string) $values['total'])),
+    'documents' => \bin2hex(\serialize(\array_map(fn (Document $d): array => $d->getArrayCopy(), $documents))),
+    'operations' => \bin2hex(\serialize($values['operations'])),
+    'total' => \bin2hex(\serialize((string) $values['total'])),
     'operationsList' => $values['operations'],
     'totalInt' => $values['total'],
 ];
