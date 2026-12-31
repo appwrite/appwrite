@@ -7,13 +7,16 @@ namespace Tests\Unit\Platform\Workers;
 use Appwrite\Event\Publisher\Mail as MailPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Workers\Migrations;
 use Appwrite\Usage\Context;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Migration\Destination;
+use Utopia\Migration\Destinations\Appwrite as DestinationAppwrite;
 use Utopia\Migration\Resource;
 use Utopia\Migration\Source;
 use Utopia\Queue\Publisher\Synchronous as Publisher;
@@ -183,6 +186,33 @@ final class MigrationsTest extends TestCase
         $this->assertContains('destination:error', $events);
         $this->assertSame('persist:failed:finished', \end($events));
         $this->assertSame('failed', $migration->getAttribute('status'));
+    }
+
+    public function testAnAppwriteDestinationIsToldWhichRuntimesToReplace(): void
+    {
+        $events = [];
+        $source = $this->createSourceMock();
+        $destination = $this->createMock(DestinationAppwrite::class);
+        $destination->method('getErrors')->willReturn([]);
+        $destination
+            ->expects($this->once())
+            ->method('setRuntimes')
+            ->with(['node-18.0' => 'node-22'], ['node-18.0' => 'node-22', 'node-20.0' => 'node-22'])
+            ->willReturnSelf();
+
+        $saved = \array_map(Config::getParam(...), ['runtimes', 'runtimes-enabled', 'runtime-stages']);
+        Config::setParam('runtimes', ['node-18.0' => ['key' => 'node'], 'node-20.0' => ['key' => 'node'], 'node-22' => ['key' => 'node']]);
+        Config::setParam('runtimes-enabled', ['functions' => ['node-20.0', 'node-22'], 'sites' => ['node-22']]);
+        Config::setParam('runtime-stages', RuntimeStages::fromJson(''));
+
+        try {
+            $this->process($this->createProcessor($source, $destination, $events), $this->createMigration());
+        } finally {
+            [$runtimes, $enabled, $stages] = $saved;
+            Config::setParam('runtimes', $runtimes);
+            Config::setParam('runtimes-enabled', $enabled);
+            Config::setParam('runtime-stages', $stages);
+        }
     }
 
     public function testNullResourceTypeUsesEmptyResourceSelector(): void

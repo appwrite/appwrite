@@ -13,6 +13,7 @@ use Appwrite\Event\Publisher\Mail as MailPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Network\Validator\DeploymentHostname;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Services\DocumentsDB;
@@ -672,6 +673,16 @@ class Migrations extends Action
 
             $source = $this->processSource($migration);
             $destination = $this->processDestination($migration);
+
+            if ($destination instanceof DestinationAppwrite) {
+                $stages = RuntimeStages::current();
+                $now = new \DateTimeImmutable();
+                $enabled = Config::getParam('runtimes-enabled');
+                $destination->setRuntimes(
+                    $stages->replacements(Config::getParam('runtimes'), $enabled['functions'], $now),
+                    $stages->replacements(Config::getParam('runtimes'), $enabled['sites'], $now),
+                );
+            }
 
             $transfer = new Transfer(
                 $source,

@@ -142,6 +142,44 @@ final class RuntimeStagesTest extends TestCase
         $this->assertNull($stages->latest('deno', $catalog, [], $deprecated));
     }
 
+    public function testReplacementsCoverEveryVersionThatCannotBePicked(): void
+    {
+        $stages = RuntimeStages::fromJson('{
+            "node-16.0": {"deprecatedAt": "2026-12-22", "replacement": "node-26"},
+            "node-18.0": {"deprecatedAt": "2026-12-22", "replacement": "node-24"},
+            "python-3.8": {"deprecatedAt": "2026-12-22"},
+            "deno-1.40": {"deprecatedAt": "2026-12-22"}
+        }');
+        $catalog = [
+            'node-16.0' => ['key' => 'node'],
+            'node-18.0' => ['key' => 'node'],
+            'node-22' => ['key' => 'node'],
+            'node-24' => ['key' => 'node'],
+            'node-26' => ['key' => 'node'],
+            'python-3.8' => ['key' => 'python'],
+            'python-3.12' => ['key' => 'python'],
+            'deno-1.40' => ['key' => 'deno'],
+        ];
+        $enabled = ['node-18.0', 'node-22', 'node-26', 'python-3.8', 'python-3.12'];
+
+        // Before any deprecation only versions that aren't enabled are replaced; deno has nothing to move to.
+        $this->assertSame(['node-16.0' => 'node-26', 'node-24' => 'node-26'], $stages->replacements($catalog, $enabled, self::at('2026-12-21')));
+        // node-18.0's replacement isn't enabled, so it moves to the newest node that is.
+        $this->assertSame([
+            'node-16.0' => 'node-26',
+            'node-18.0' => 'node-26',
+            'node-24' => 'node-26',
+            'python-3.8' => 'python-3.12',
+        ], $stages->replacements($catalog, $enabled, self::at('2026-12-22')));
+        $this->assertSame([], RuntimeStages::fromJson('')->replacements($catalog, [], self::at('2026-12-22')));
+        $this->assertSame([], $stages->replacements($catalog, ['deno-1.40'], self::at('2026-12-22')));
+        // Announced stages refuse nothing, so a deprecated version that is enabled stays.
+        $this->assertSame(
+            ['node-18.0' => 'node-22', 'node-24' => 'node-22', 'node-26' => 'node-22'],
+            RuntimeStages::load('announce', $this->schedule(), '')->replacements($catalog, ['node-16.0', 'node-22', 'python-3.8', 'python-3.12'], self::at('2030-01-01')),
+        );
+    }
+
     public function testMigratedFollowsEachMigratedReplacement(): void
     {
         $stages = RuntimeStages::fromJson('{
