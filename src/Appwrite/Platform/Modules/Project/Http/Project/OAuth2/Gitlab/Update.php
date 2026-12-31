@@ -167,21 +167,25 @@ class Update extends Base
         // so that the Gitlab OAuth2 adapter can extract the endpoint via getEndpoint().
         // Merge the new values with what's already stored so that submitting only
         // one of `secret`/`endpoint` leaves the other untouched.
-        $encodedSecret = null;
-        if (!\is_null($secret) || !\is_null($endpoint)) {
-            $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
-            $existing = [];
-            if (!empty($storedRaw)) {
-                $existing = \json_decode($storedRaw, true) ?: [];
+        $encodeSecret = function (Document $project) use ($providerId, $secret, $endpoint): ?string {
+            $encodedSecret = null;
+            if (!\is_null($secret) || !\is_null($endpoint)) {
+                $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
+                $existing = [];
+                if (!empty($storedRaw)) {
+                    $existing = \json_decode($storedRaw, true) ?: [];
+                }
+                $this->requireSecretOnEndpointChange($secret, $existing, ['endpoint' => $endpoint]);
+                $encodedSecret = \json_encode([
+                    'clientSecret' => $secret ?? ($existing['clientSecret'] ?? ''),
+                    'endpoint' => $endpoint ?? ($existing['endpoint'] ?? ''),
+                ]);
             }
-            $this->requireSecretOnEndpointChange($secret, $existing, ['endpoint' => $endpoint]);
-            $encodedSecret = \json_encode([
-                'clientSecret' => $secret ?? ($existing['clientSecret'] ?? ''),
-                'endpoint' => $endpoint ?? ($existing['endpoint'] ?? ''),
-            ]);
-        }
 
-        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $applicationId, $encodedSecret, $enabled);
+            return $encodedSecret;
+        };
+
+        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $applicationId, $encodeSecret, $enabled);
 
         // Reuse buildReadResponse to keep PATCH/GET shapes identical and
         // guarantee the secret is write-only on every response path.
