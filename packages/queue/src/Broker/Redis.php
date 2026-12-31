@@ -52,9 +52,6 @@ class Redis implements Synchronous, Consumer
         private readonly Connection $receive,
         // Acks and publishing; wrap in Locking when shared by coroutines.
         private readonly Connection $commands,
-        // How an envelope is written and read; Json is what every release so
-        // far has put on the list. See Codec\Compat before changing it on a
-        // queue that already holds messages.
         private readonly Codec $codec = new Json(),
         // Minimum publish age for recovery without a live heartbeat.
         // Keep conservative until all workers and adapters heartbeat.

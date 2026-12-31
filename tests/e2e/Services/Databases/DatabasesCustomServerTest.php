@@ -24,7 +24,6 @@ use Tests\E2E\Support\Databases\ConcurrentRowWrites;
 use Tests\E2E\Traits\DatabasesUrlHelpers;
 use Utopia\Cache\Adapter\None;
 use Utopia\Cache\Cache;
-use Utopia\Cache\Codec\Igbinary;
 use Utopia\Cache\Codec\MessagePack;
 use Utopia\Database\Adapter\MariaDB;
 use Utopia\Database\Adapter\MySQL;
@@ -4463,17 +4462,14 @@ final class DatabasesCustomServerTest extends Scope
         $fields = \array_diff_key($fields, \array_flip(self::REDIS_FIELDS));
         \ksort($fields);
 
-        // ['time' => <int>, 'data' => <value>] as `_APP_CACHE_CODEC` writes it: the value follows the `data` key.
-        [$codec, $data] = System::getEnv('_APP_CACHE_CODEC', 'igbinary') === 'msgpack'
-            ? [new MessagePack(), "\xa4data"]
-            : [new Igbinary(), "\x11\x04data"];
+        // ['time' => <int>, 'data' => <value>] as the cache writes it: the value follows the `data` key.
+        $codec = new MessagePack();
+        $data = "\xa4data";
         return \array_map(function (string $stored) use ($codec, $data): string {
             $this->assertIsArray($codec->decode($stored));
-            if ($codec instanceof MessagePack) {
-                $deflated = (\ord($stored[3]) & MessagePack::DEFLATED) !== 0;
-                $stored = \substr($stored, 4);
-                $stored = $deflated ? (string) \gzuncompress($stored) : $stored;
-            }
+            $deflated = (\ord($stored[3]) & MessagePack::DEFLATED) !== 0;
+            $stored = \substr($stored, 4);
+            $stored = $deflated ? (string) \gzuncompress($stored) : $stored;
             $at = \strpos($stored, $data);
             $this->assertNotFalse($at, 'not an envelope: ' . \bin2hex($stored));
 

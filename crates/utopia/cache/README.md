@@ -190,20 +190,19 @@ utopia_async::Runtime::new()?.block_on(async {
 
 ## Read the stored format
 
-The hash-based adapters store an envelope: the value and the time it was written, encoded as JSON by default or igbinary. `Envelope` encodes and checks them directly, with the clock passed in.
+The hash-based adapters store an envelope: the value and the time it was written, encoded as MessagePack. `Envelope` encodes and checks them directly, with the clock passed in.
 
 ```rust
 use php_std::types::Value;
-use utopia_cache::{Envelope, Igbinary, Json};
+use utopia_cache::{Envelope, MessagePack};
 
-let json = Envelope::new(Json);
-let stored = json.encode(&Value::from("hello"), 100)?;
-assert_eq!(stored, br#"{"time":100,"data":"hello"}"#);
-assert_eq!(json.decode(&stored, 60, 159), Some(Value::from("hello")));
-assert_eq!(json.decode(&stored, 60, 160), None);
+let envelope = Envelope::new(MessagePack);
+let stored = envelope.encode(&Value::from("hello"), 100)?;
+assert_eq!(envelope.decode(&stored, 60, 159), Some(Value::from("hello")));
+assert_eq!(envelope.decode(&stored, 60, 160), None);
 
-// Another codec's bytes are a miss, never an error.
-assert_eq!(Envelope::new(Igbinary).decode(&stored, 60, 130), None);
+// Bytes in another format are a miss, never an error.
+assert_eq!(envelope.decode(br#"{"time":100,"data":"hello"}"#, 60, 130), None);
 ```
 
 ## Contributing

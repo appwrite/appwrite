@@ -8,7 +8,7 @@ use Tests\Compat\Session;
 use Utopia\Cache\Adapter\None as NoneCache;
 use Utopia\Cache\Adapter\Redis as RedisCache;
 use Utopia\Cache\Cache;
-use Utopia\Cache\Codec\Json;
+use Utopia\Cache\Codec\MessagePack;
 use Utopia\Database\Adapter as DatabaseAdapter;
 use Utopia\Database\Adapter\MariaDB;
 use Utopia\Database\Adapter\Memory;
@@ -186,8 +186,8 @@ final class Adapter implements Base, Benchmarks
                     return $db->updateDocument('users', 'alice', new Document(['age' => ++$age]));
                 };
             }],
-            'cached_get_document' => ['Read a user document by id from a Redis cache (Json entries): one HGET round trip and the decode', function (Session $s) use ($document) {
-                $cache = new Cache(new RedisCache(self::redis($s, 'database-redis'), new Json()));
+            'cached_get_document' => ['Read a user document by id from a Redis cache (MessagePack entries): one HGET round trip and the decode', function (Session $s) use ($document) {
+                $cache = new Cache(new RedisCache(self::redis($s, 'database-redis'), new MessagePack()));
                 [$db] = self::database($s, 'cached_get_document', cache: $cache);
                 $db->createDocument('users', $document());
                 $db->getDocument('users', 'alice');

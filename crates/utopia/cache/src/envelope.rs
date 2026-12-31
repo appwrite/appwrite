@@ -10,11 +10,10 @@ use crate::{Codec, Result};
 ///
 /// ```
 /// use php_std::types::Value;
-/// use utopia_cache::{Envelope, Json};
+/// use utopia_cache::{Envelope, MessagePack};
 ///
-/// let envelope = Envelope::new(Json);
+/// let envelope = Envelope::new(MessagePack);
 /// let stored = envelope.encode(&Value::from("hello"), 1_700_000_000)?;
-/// assert_eq!(stored, br#"{"time":1700000000,"data":"hello"}"#);
 ///
 /// // Fresh while `time + ttl > now`.
 /// assert_eq!(envelope.decode(&stored, 60, 1_700_000_059), Some(Value::from("hello")));
@@ -23,12 +22,11 @@ use crate::{Codec, Result};
 /// ```
 ///
 /// ```php
-/// use Utopia\Cache\Codec\Json;
+/// use Utopia\Cache\Codec\MessagePack;
 /// use Utopia\Cache\Envelope;
 ///
-/// $envelope = new Envelope(new Json());
+/// $envelope = new Envelope(new MessagePack());
 /// $stored = $envelope->encode('hello', 1700000000);
-/// echo $stored, "\n"; // {"time":1700000000,"data":"hello"}
 /// var_dump($envelope->decode($stored, 60, 1700000059)); // string(5) "hello"
 /// var_dump($envelope->decode($stored, 60, 1700000060)); // bool(false)
 /// ```

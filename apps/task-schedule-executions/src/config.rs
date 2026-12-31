@@ -80,9 +80,6 @@ pub struct Config {
     /// Database cache DSN (`_APP_CONNECTIONS_CACHE`, e.g. `cache=redis-multiplexing://cache:6379?readTimeout=0.1&connectTimeout=0.5`).
     #[key(env = "_APP_CONNECTIONS_CACHE", path = "cache.dsn")]
     pub cache: Option<Secret<String>>,
-    /// Shared cache serialization codec (`_APP_CACHE_CODEC`, default `igbinary`).
-    #[key(env = "_APP_CACHE_CODEC", path = "cache.codec", default = "")]
-    pub cache_codec: String,
     /// Shared cache key prefix (`_APP_CACHE_NAMESPACE`, default `""`).
     #[key(env = "_APP_CACHE_NAMESPACE", path = "cache.namespace", default = "")]
     pub cache_namespace: String,
@@ -118,7 +115,6 @@ impl Config {
 
         let _ = config.queue_dsn()?;
         let _ = config.lock_redis()?;
-        let _ = config.cache_codec()?;
 
         Ok(config)
     }
@@ -180,11 +176,6 @@ impl Config {
         let raw = self.cache.as_ref().map(|value| value.expose().trim()).filter(|value| !value.is_empty())?;
         let dsn = utopia_dsn::list::named(raw, "cache");
         (!dsn.is_empty()).then(|| dsn.to_owned())
-    }
-
-    /// Cache writer codec from `_APP_CACHE_CODEC` (defaults to `igbinary`).
-    pub fn cache_codec(&self) -> Result<utopia_cache::AnyCodec, String> {
-        utopia_cache::AnyCodec::named(&self.cache_codec)
     }
 
     /// Optional cache key namespace from `_APP_CACHE_NAMESPACE`.
@@ -402,9 +393,8 @@ mod tests {
     }
 
     #[test]
-    fn resolves_cache_dsn_codec_and_namespace() {
+    fn resolves_cache_dsn_and_namespace() {
         assert_eq!(from_env(&[]).cache_dsn(), None);
-        assert_eq!(from_env(&[]).cache_codec().unwrap(), utopia_cache::AnyCodec::Igbinary);
         assert_eq!(from_env(&[]).cache_namespace(), "");
 
         let cfg = from_env(&[
@@ -412,16 +402,13 @@ mod tests {
                 "_APP_CONNECTIONS_CACHE",
                 "other=redis://a:6379,cache=redis-multiplexing://cache:6379?readTimeout=0.1&connectTimeout=0.5",
             ),
-            ("_APP_CACHE_CODEC", "msgpack"),
             ("_APP_CACHE_NAMESPACE", " v2: "),
         ]);
         assert_eq!(
             cfg.cache_dsn().as_deref(),
             Some("redis-multiplexing://cache:6379?readTimeout=0.1&connectTimeout=0.5")
         );
-        assert_eq!(cfg.cache_codec().unwrap(), utopia_cache::AnyCodec::MessagePack);
         assert_eq!(cfg.cache_namespace(), "v2:");
-        assert!(from_env(&[("_APP_CACHE_CODEC", "bogus")]).cache_codec().is_err());
     }
 
     #[test]

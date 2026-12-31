@@ -4,7 +4,7 @@ namespace Utopia\Cache\Adapter\Redis;
 
 use Throwable;
 use Utopia\Cache\Codec;
-use Utopia\Cache\Codec\Json;
+use Utopia\Cache\Codec\MessagePack;
 use Utopia\Cache\Envelope;
 
 /** Single-key versioned reads, CAS and invalidation shared by Redis transports. */
@@ -131,7 +131,7 @@ abstract class Versioned implements \Utopia\Cache\Feature\Versioned
 
     protected readonly Envelope $envelope;
 
-    public function __construct(Codec $codec = new Json())
+    public function __construct(Codec $codec = new MessagePack())
     {
         $this->envelope = new Envelope($codec);
     }
