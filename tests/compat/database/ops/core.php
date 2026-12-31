@@ -475,8 +475,11 @@ final class Core
 
     /**
      * The Redis caches by kind: the compat service each runtime's entries live
-     * on (`redis`, `redis-mirror`: private to each runtime; `redis-shared`:
-     * one both read and write), with MessagePack entries.
+     * on. `redis` and `redis-mirror` are private to each runtime;
+     * `redis-shared` is one that both runtimes read and write.
+     *
+     * Entries are MessagePack, the one format of the cache the runtimes
+     * share, so what one writes the other reads.
      */
     public const REDIS_CACHES = [
         'redis' => 'database-redis',
@@ -485,7 +488,8 @@ final class Core
     ];
 
     /**
-     * A cache by kind: `memory`, `none` or a Redis cache (REDIS_CACHES).
+     * A cache by kind: `memory`, `none`, `unreachable` or a Redis cache
+     * (REDIS_CACHES).
      * `$fresh` empties a private Redis cache's database first.
      */
     public static function cache(mixed $kind, ?Session $s = null, bool $fresh = false): Cache
