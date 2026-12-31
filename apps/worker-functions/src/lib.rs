@@ -277,6 +277,34 @@ async fn skipped(
     Ok(reason.is_some())
 }
 
+/// Whether `policy` refuses a run created through the API, now or as a delayed execution.
+///
+/// The API checked the run when it was created, and a run that is not started here stays `waiting`:
+/// the run goes ahead when the policy cannot be read.
+async fn refused(
+    policy: &impl RunPolicy,
+    span: &Span,
+    trigger: &str,
+    project: &ProjectContext,
+    function_id: &str,
+) -> bool {
+    let answer = match trigger {
+        "http" => policy.before_api_run(project, function_id).await,
+        _ => policy.before_run(project, function_id).await,
+    };
+    match answer {
+        Ok(None) => false,
+        Ok(Some(reason)) => {
+            span.set("execution.skipped", reason);
+            true
+        }
+        Err(error) => {
+            span.set("execution.policy.error", error);
+            false
+        }
+    }
+}
+
 async fn process_message(
     state: &AppState,
     policy: &impl RunPolicy,
@@ -314,7 +342,7 @@ async fn process_message(
                 .map_err(|e| (QueueFailure::Retry, e))?
                 .unwrap_or_default();
         }
-        if skipped(policy, span, "execution.skipped", &project, &function.id).await? {
+        if refused(policy, span, "http", &project, &function.id).await {
             refuse(state, span, &project, &function, "http", &msg, &user).await;
             return Ok(());
         }
@@ -494,7 +522,7 @@ async fn process_message(
                     }
                 }
             };
-            if skipped(policy, span, "execution.skipped", &project, &function.id).await? {
+            if refused(policy, span, "http", &project, &function.id).await {
                 refuse(state, span, &project, &function, "http", &msg, &user).await;
                 return Ok(());
             }
@@ -523,11 +551,12 @@ async fn process_message(
         }
         "schedule" => {
             span.set("function.id", target_fn_id);
-            let refused = skipped(policy, span, "execution.skipped", &project, target_fn_id).await?;
             // A cron run has no execution yet; a delayed one was created through the API and does.
-            if refused && msg.execution_id().is_empty() {
+            let delayed = !msg.execution_id().is_empty();
+            if !delayed && skipped(policy, span, "execution.skipped", &project, target_fn_id).await? {
                 return Ok(());
             }
+            let refused = delayed && refused(policy, span, "schedule", &project, target_fn_id).await;
             // Scheduler snapshots omit variables; always read fresh function + vars from Project DB.
             let Some(function) =
                 state.db.get_function(&project, target_fn_id).await.map_err(|e| (QueueFailure::Retry, e))?
@@ -705,7 +734,7 @@ fn failed_execution(
 fn record_failed(span: &Span, function: &FunctionRecord, execution: &Map<String, Value>, trigger: &str) {
     span.set("function.id", function.id.as_str());
     span.set("execution.id", execution.get("$id").and_then(Value::as_str).unwrap_or_default());
-    span.set("deployment.id", "");
+    span.set("deployment.id", execution.get("deploymentId").and_then(Value::as_str).unwrap_or_default());
     span.set("execution.trigger", trigger);
     span.set("execution.status", "failed");
 }
@@ -744,7 +773,18 @@ async fn refuse(
     msg: &FunctionMessage,
     user: &UserContext,
 ) {
-    let execution = failed_execution(
+    let execution = refused_execution(function, trigger, msg, user);
+    record_failed(span, function, &execution, trigger);
+    log_execution(state, span, project, &execution).await;
+}
+
+fn refused_execution(
+    function: &FunctionRecord,
+    trigger: &str,
+    msg: &FunctionMessage,
+    user: &UserContext,
+) -> Map<String, Value> {
+    let mut execution = failed_execution(
         REFUSED,
         function,
         trigger,
@@ -756,8 +796,11 @@ async fn refuse(
         non_empty_opt(&msg.execution_id()),
         non_empty_opt(&msg.execution_created_at()),
     );
-    record_failed(span, function, &execution, trigger);
-    log_execution(state, span, project, &execution).await;
+    if let Some(deployment) = &msg.deployment {
+        execution.insert("deploymentInternalId".into(), Value::String(deployment.sequence.clone()));
+        execution.insert("deploymentId".into(), Value::String(deployment.id.clone()));
+    }
+    execution
 }
 
 /// Build the worker inputs without opening a connection to any service.
@@ -1350,6 +1393,75 @@ mod tests {
         assert_eq!(run("other").await, Err((QueueFailure::Retry, "lookup failed".to_owned())));
 
         assert_eq!(skipped(&DefaultRunPolicy, &span, "default", &project, "refused").await, Ok(false));
+    }
+
+    struct ApiPolicy;
+
+    impl RunPolicy for ApiPolicy {
+        async fn before_run(&self, _: &ProjectContext, _: &str) -> Result<Option<String>, String> {
+            Ok(Some("before_run".to_owned()))
+        }
+
+        async fn before_api_run(&self, _: &ProjectContext, function_id: &str) -> Result<Option<String>, String> {
+            Ok((function_id == "refused").then(|| "before_api_run".to_owned()))
+        }
+    }
+
+    #[tokio::test]
+    async fn an_api_run_is_asked_about_on_its_own() {
+        let project = ProjectContext { id: "p1".into(), ..Default::default() };
+        let span = Span::new(ACTION);
+
+        assert!(!refused(&ApiPolicy, &span, "http", &project, "allowed").await);
+        assert!(refused(&ApiPolicy, &span, "http", &project, "refused").await);
+        assert_eq!(span.get("execution.skipped").as_str(), Some("before_api_run"));
+        assert!(refused(&ApiPolicy, &span, "schedule", &project, "allowed").await);
+        assert_eq!(span.get("execution.skipped").as_str(), Some("before_run"));
+
+        // `Policy` has no rules of its own for API runs.
+        assert!(!refused(&Policy, &span, "http", &project, "refused").await);
+    }
+
+    #[tokio::test]
+    async fn a_run_with_an_execution_starts_when_the_policy_cannot_be_read() {
+        struct Unreadable;
+
+        impl RunPolicy for Unreadable {
+            async fn before_run(&self, _: &ProjectContext, _: &str) -> Result<Option<String>, String> {
+                Err("lookup failed".to_owned())
+            }
+
+            async fn before_api_run(&self, _: &ProjectContext, _: &str) -> Result<Option<String>, String> {
+                Err("lookup failed".to_owned())
+            }
+        }
+
+        let project = ProjectContext { id: "p1".into(), ..Default::default() };
+        for trigger in ["http", "schedule"] {
+            let span = Span::new(ACTION);
+            assert!(!refused(&Unreadable, &span, trigger, &project, "function").await);
+            assert_eq!(span.get("execution.policy.error").as_str(), Some("lookup failed"));
+            assert_eq!(span.get("execution.skipped").as_str(), None);
+        }
+    }
+
+    #[test]
+    fn a_refused_run_keeps_its_deployment() {
+        let function = FunctionRecord { id: "function".into(), ..Default::default() };
+        let user = UserContext::default();
+        let payload = json!({
+            "type": "http",
+            "project": { "$id": "p1", "$sequence": "1" },
+            "deployment": { "$id": "deployment", "$sequence": "7", "status": "ready" },
+            "execution": { "$id": "execution" },
+        });
+        let msg = FunctionMessage::from_json(&payload).unwrap();
+
+        let execution = refused_execution(&function, "http", &msg, &user);
+        assert_eq!(execution["$id"], "execution");
+        assert_eq!(execution["deploymentId"], "deployment");
+        assert_eq!(execution["deploymentInternalId"], "7");
+        assert_eq!(execution["errors"], REFUSED);
     }
 
     #[test]
