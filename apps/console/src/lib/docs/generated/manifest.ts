@@ -245,7 +245,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Authentication",
     "description": "Learn how Appwrite protects your passwords and helps users pick better passwords.",
     "layout": "article",
-    "readingTimeMinutes": 11
+    "readingTimeMinutes": 13
   },
   {
     "slug": "advanced/security/backups",
@@ -1712,7 +1712,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Security",
     "description": "Prioritize security in your applications with Appwrite. Learn about session limits, password policies, breached password detection, and other features that protect user data.",
     "layout": "article",
-    "readingTimeMinutes": 11
+    "readingTimeMinutes": 13
   },
   {
     "slug": "products/auth/server-side-rendering",

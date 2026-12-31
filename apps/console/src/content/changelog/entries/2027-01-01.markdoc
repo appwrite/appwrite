@@ -1,0 +1,21 @@
+---
+layout: changelog
+title: "Force a single user to reset their password"
+date: 2027-01-01
+cover: /images/blog/announcing-force-user-password-reset/cover.avif
+tags: auth, security, console, api
+---
+
+You can now require one user to choose a new password with [force password reset for a single user](/docs/products/auth/security#force-password-reset-one-user). Use it when one account may be compromised, without sending every other user through password recovery.
+
+Open the user under **Auth** > **Users** in the Appwrite Console and click **Reset password**, or call the Users service's `deletePassword` method with an API key that has the `users.write` scope. Sign-ins with the old password then fail with `user_password_reset_required` until the user sets a new one through password recovery.
+
+The Console also signs the user out of every session by default. From your server, call `deleteSessions` for the same user to do the same.
+
+{% arrow_link href="/blog/post/announcing-force-user-password-reset" %}
+Read the announcement
+{% /arrow_link %}
+
+{% arrow_link href="/docs/products/auth/security#force-password-reset-one-user" %}
+Learn how to reset one user's password
+{% /arrow_link %}
