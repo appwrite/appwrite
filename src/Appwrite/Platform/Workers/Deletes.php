@@ -2601,23 +2601,48 @@ class Deletes extends Action
             }
             if ($live !== null) {
                 $prefix = $deviceForFiles->getPath($id) . '/';
-                foreach ($db->cursor($collection, [Query::select(['$id', 'path'])]) as $file) {
-                    $path = $file->getAttribute('path', '');
-                    if (!str_starts_with($path, $prefix) || str_contains($path, '/../')) {
-                        throw new \RuntimeException('File outside bucket directory');
+                $size = min(100, max(1, $db->getMaxQueryValues()));
+                $cursor = null;
+                do {
+                    $queries = [Query::select(['$id', '$sequence', 'path']), Query::limit($size)];
+                    if ($cursor !== null) {
+                        $queries[] = Query::cursorAfter($cursor);
+                    }
+                    $page = $db->withTransaction(fn () => $db->find($collection, $queries));
+                    if (!$page) {
+                        break;
+                    }
+                    $paths = [];
+                    foreach ($page as $file) {
+                        $path = $file->getAttribute('path', '');
+                        if (!str_starts_with($path, $prefix) || str_contains($path, '/../')) {
+                            throw new \RuntimeException('File outside bucket directory');
+                        }
+                        $paths[$path] = true;
                     }
                     // S3 overwrites can store a path named after a different file ID.
-                    $owned = $db->withTransaction(function () use ($db, $current, $sequence, $path): bool {
+                    $owners = $db->withTransaction(function () use ($db, $current, $sequence, $paths, $size): array {
                         $live = $current();
                         if ($live === $sequence) {
                             throw new \RuntimeException('Bucket restored during cleanup');
                         }
-                        return $live !== null && !$db->findOne('bucket_' . $live, [Query::equal('path', [$path])])->isEmpty();
+                        return $live === null ? [] : $db->find('bucket_' . $live, [
+                            Query::equal('path', array_keys($paths)), Query::select(['path']), Query::limit($size + 1),
+                        ]);
                     });
-                    if (!$owned && !$deviceForFiles->delete($path) && $deviceForFiles->exists($path)) {
-                        throw new \RuntimeException('Bucket file cleanup failed');
+                    if (count($owners) > $size) {
+                        throw new \RuntimeException('Incomplete bucket path ownership check');
                     }
-                }
+                    foreach ($owners as $owner) {
+                        unset($paths[$owner->getAttribute('path')]);
+                    }
+                    foreach ($paths as $path => $_) {
+                        if (!$deviceForFiles->delete($path) && $deviceForFiles->exists($path)) {
+                            throw new \RuntimeException('Bucket file cleanup failed');
+                        }
+                    }
+                    $cursor = end($page);
+                } while (count($page) === $size);
             }
             $db->deleteCollection($collection);
             return true;
