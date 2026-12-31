@@ -106,7 +106,7 @@ async fn connect(config: Config) -> Result<(Arc<BuildsContext>, Worker), Failure
     let core = config.core();
     let signing_key = core.signing_key.clone();
     let storage = Storage::new(&Settings::from_env()).map_err(|error| Failure::new("process.start", error))?;
-    let state = State::new(core, Arc::new(DefaultHooks))
+    let state = State::connect(core, Arc::new(DefaultHooks))
         .await
         .map_err(|error| Failure::new("process.start", error.to_string()))?;
     let worker = Worker::connect(&config.builds_queue_dsn(), &config.queue.name)

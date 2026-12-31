@@ -212,11 +212,17 @@ impl State {
             .add(1, &[("step", utopia_telemetry::Value::from(step))]);
     }
 
-    /// Connects to Redis and the databases and loads static data.
+    /// The state of an API process, which does not start unless every file it serves from is there.
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
-        // The API signs tokens, so it does not start without a signing key.
-        crate::config::signing_keys(&utopia_system::env_raw)?;
         assets::verify(&config.asset(""))?;
+        Self::connect(config, hooks).await
+    }
+
+    /// Connects to Redis and the databases and loads static data. For a worker, whose image does not carry the
+    /// API's files: a list that is missing is empty.
+    pub async fn connect(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
+        // It signs tokens, so it does not start without a signing key.
+        crate::config::signing_keys(&utopia_system::env_raw)?;
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
         let telemetry = crate::telemetry::from_config(&config);
         let timed = match (&redis.cache, unless_none(&config.redis.cache)) {
