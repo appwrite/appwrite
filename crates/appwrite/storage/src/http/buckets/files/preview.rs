@@ -396,45 +396,39 @@ async fn reserve_source(
     logo: Option<&str>,
     auto_gravity: bool,
 ) -> Result<contents::PreviewRead> {
-    let (original, stored, encrypted, compressed) = if let Some(logo) = logo {
+    let (hint, decoded_limit, stored_limit, encrypted, compressed) = if let Some(logo) = logo {
         let path = context.state.config.asset(&format!("app/config/{logo}"));
         let metadata = utopia_async::fs::metadata(&path).await.map_err(source_error)?;
         let size = usize::try_from(metadata.len()).map_err(|_| Error::new(ErrorType::StorageInvalidFileSize))?;
-        (size, size, false, false)
+        (size, size, size, false, false)
     } else {
+        const MARGIN: usize = 1 << 20;
         let positive = |size| usize::try_from(size).ok().filter(|size| *size > 0);
-        let original = positive(contents::int(file, file_attr::SIZE_ORIGINAL, 0))
-            .or_else(|| positive(preview_limit()))
-            .unwrap_or(contents::READ_BUFFER as usize);
+        let limit = usize::try_from(preview_limit()).unwrap_or_default();
         let encrypted = !file.string_or_empty(file_attr::OPENSSL_CIPHER).is_empty();
         let compressed = matches!(file.string_or_empty(file_attr::ALGORITHM).as_str(), "gzip" | "zstd");
+        // Compression and encryption can add framing bytes to an input at the preview limit.
         let stored_limit =
-            if encrypted || compressed { contents::PreviewRead::decode_capacity_for(original) } else { original };
-        let stored = positive(contents::int(file, file_attr::SIZE_ACTUAL, 0)).unwrap_or(stored_limit);
-        if stored > stored_limit {
-            return Err(Error::new(ErrorType::StorageInvalidFileSize));
-        }
-        (original, stored, encrypted, compressed)
+            if encrypted || compressed { limit.saturating_add(MARGIN.max(limit.div_ceil(128))) } else { limit };
+        // Upload finalization and older rows can record different lengths. Only the preview
+        // limit is enforced on bytes read, while the metadata sizes the initial reservation.
+        let original = contents::int(file, file_attr::SIZE_ORIGINAL, 0);
+        let actual = contents::int(file, file_attr::SIZE_ACTUAL, 0);
+        let hint =
+            positive(original.max(actual)).map_or(stored_limit, |size| size.saturating_add(MARGIN).min(stored_limit));
+        (hint, limit, stored_limit, encrypted, compressed)
     };
-    let copies = original.saturating_mul(if auto_gravity { 3 } else { 2 });
-    let decoded = if compressed {
-        stored
-            .saturating_mul(if encrypted { 2 } else { 1 })
-            .saturating_add(contents::PreviewRead::decode_capacity_for(original))
-    } else {
-        stored.saturating_add(original)
-    };
+    let copies = hint.saturating_mul(if auto_gravity { 3 } else { 2 });
+    let decoded = if compressed { hint.saturating_mul(if encrypted { 4 } else { 3 }) } else { copies };
     let (semaphore, capacity) = &*SOURCES;
-    let permits = copies.max(decoded).div_ceil(SOURCE_UNIT).max(1);
-    if permits > *capacity as usize {
-        return Err(Error::new(ErrorType::StorageInvalidFileSize));
-    }
+    // Like a large canvas at the render gate, a large source can use the lane alone.
+    let permits = copies.max(decoded).div_ceil(SOURCE_UNIT).clamp(1, *capacity as usize);
     let permit = semaphore
         .clone()
         .acquire_many_owned(permits as u32)
         .await
         .map_err(|error| Error::internal(error.to_string()))?;
-    Ok(contents::PreviewRead { original, stored, permit: Arc::new(permit) })
+    Ok(contents::PreviewRead { hint, decoded_limit, stored_limit, permit: Arc::new(permit) })
 }
 
 fn source_error(error: std::io::Error) -> Error {

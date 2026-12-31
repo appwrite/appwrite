@@ -13,14 +13,14 @@
 //! `0`, as its stored bytes (`if (!empty($source))`). Here such a file is
 //! sent as it is, and PHP is fixed the same way.
 
-use std::io;
+use std::io::{self, Read};
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use utopia_async::sync::OwnedSemaphorePermit;
-use utopia_compression::{Algorithm, Gzip, Sink as CompressionSink, Zstd};
+use utopia_compression::{Algorithm, Gzip, Zstd};
 use utopia_database::validator::authorization::Input;
 use utopia_database::{Database, Document, PermissionType, Value};
 use utopia_http::{Aborted, Response};
@@ -195,19 +195,15 @@ pub(crate) async fn file(
 /// may finish after the request disconnects.
 #[derive(Clone)]
 pub(super) struct PreviewRead {
-    pub original: usize,
-    pub stored: usize,
+    pub hint: usize,
+    pub decoded_limit: usize,
+    pub stored_limit: usize,
     pub permit: Arc<OwnedSemaphorePermit>,
 }
 
 impl PreviewRead {
-    /// Room for the decoder's growth rounds and its final output check.
-    pub(super) fn decode_capacity_for(original: usize) -> usize {
-        original.saturating_mul(2).saturating_add(1 << 20)
-    }
-
     pub(super) fn check(&self, bytes: Bytes) -> Result<Bytes> {
-        if bytes.len() > self.original {
+        if bytes.len() > self.decoded_limit {
             return Err(Error::new(ErrorType::StorageInvalidFileSize));
         }
         Ok(bytes)
@@ -413,13 +409,14 @@ fn decode_whole(
     };
     let input = decrypted.as_deref().unwrap_or(stored);
     if let (Some(preview), Some(compression)) = (&preview, &compression) {
-        let mut output = PreviewOutput { bytes: Vec::new(), limit: PreviewRead::decode_capacity_for(preview.original) };
-        match compression {
-            CompressionKind::Zstd => Zstd::new().decompress_into(input, &mut output),
-            CompressionKind::Gzip => Gzip::new().decompress_into(input, &mut output),
-        }
-        .map_err(|error| Error::internal(error.to_string()))?;
-        return Ok(output.bytes);
+        return match compression {
+            CompressionKind::Gzip => decode_preview(flate2::bufread::GzDecoder::new(input), preview, false),
+            CompressionKind::Zstd => {
+                let reader = zstd::stream::read::Decoder::with_buffer(input)
+                    .map_err(|error| Error::internal(error.to_string()))?;
+                decode_preview(reader.single_frame(), preview, true)
+            }
+        };
     }
     match compression {
         Some(CompressionKind::Zstd) => {
@@ -432,43 +429,30 @@ fn decode_whole(
     }
 }
 
-struct PreviewOutput {
-    bytes: Vec<u8>,
-    limit: usize,
-}
-
-// SAFETY: the vector provides writable storage and reallocations preserve its initialized prefix.
-unsafe impl CompressionSink for PreviewOutput {
-    fn len(&self) -> usize {
-        self.bytes.len()
+fn decode_preview(reader: impl Read, preview: &PreviewRead, allow_short_frame: bool) -> Result<Vec<u8>> {
+    let limit = preview.decoded_limit;
+    let mut output = Vec::new();
+    output.try_reserve_exact(preview.hint.min(limit)).map_err(|error| Error::internal(error.to_string()))?;
+    let result = reader.take((limit as u64).saturating_add(1)).read_to_end(&mut output);
+    if output.len() > limit {
+        return Err(Error::new(ErrorType::StorageInvalidFileSize));
     }
-
-    fn capacity(&self) -> usize {
-        self.bytes.capacity().min(self.limit)
+    if let Err(error) = result {
+        // The PHP-compatible Zstd decoder returns the decoded prefix of a short first frame.
+        if !(allow_short_frame && error.kind() == io::ErrorKind::UnexpectedEof && !output.is_empty()) {
+            return Err(Error::internal(error.to_string()));
+        }
     }
-
-    fn grow(&mut self, capacity: usize) -> bool {
-        capacity <= self.limit
-            && (capacity <= self.capacity() || self.bytes.try_reserve_exact(capacity - self.len()).is_ok())
-    }
-
-    fn as_mut_ptr(&mut self) -> *mut u8 {
-        self.bytes.as_mut_ptr()
-    }
-
-    unsafe fn set_len(&mut self, len: usize) {
-        // SAFETY: the sink contract guarantees the prefix has been written.
-        unsafe { self.bytes.set_len(len) }
-    }
+    Ok(output)
 }
 
 async fn read_stored(device: &dyn Device, path: &str, preview: Option<&PreviewRead>) -> Result<Bytes> {
     let Some(preview) = preview else { return read(device, path, 0, None).await };
     let mut bytes = Vec::new();
-    bytes.try_reserve_exact(preview.stored).map_err(|error| Error::internal(error.to_string()))?;
+    bytes.try_reserve_exact(preview.hint).map_err(|error| Error::internal(error.to_string()))?;
     let mut exceeded = false;
     let mut sink = |chunk: Bytes| {
-        if chunk.len() > preview.stored - bytes.len() {
+        if chunk.len() > preview.stored_limit - bytes.len() {
             exceeded = true;
             return Err(io::Error::other("Preview source exceeds its stored size bound"));
         }

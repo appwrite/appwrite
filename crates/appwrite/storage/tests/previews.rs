@@ -513,8 +513,8 @@ async fn php_errors() {
 
     let sizes = Document::from_pairs([("sizeOriginal", Value::Int(1)), ("sizeActual", Value::Int(1))]).unwrap();
     db.update_document("bucket_1", "png", sizes).await.unwrap();
-    let exceeds_metadata = preview(&platform, "png", "width=10", &[ADA]).await;
-    assert_eq!((exceeds_metadata.status, exceeds_metadata.kind().as_str()), (400, "storage_invalid_file_size"));
+    let stale_metadata = preview(&platform, "png", "width=10", &[ADA]).await;
+    assert_eq!(stale_metadata.status, 200);
 
     cleanup("previews-errors");
 }
