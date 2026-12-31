@@ -25,6 +25,7 @@ bytes.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 http-body-util.workspace = true
+rusqlite.workspace = true
 sha2.workspace = true
 tower.workspace = true
 utopia-async.workspace = true

@@ -1,5 +1,6 @@
 //! The Git provider a resource is linked to: its client (`Appwrite\Vcs\Factory`), the repository
 //! (`Compute\Base::resolveInstallationRepository()`) and the link itself.
+use crate::locks::Lock;
 use appwrite_core::config::Config;
 use appwrite_core::database::documents::{Attributes, sequence_text, strings};
 use appwrite_core::database::unique_id;
@@ -7,7 +8,7 @@ use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result};
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
-use utopia_database::{Database, Document, Query};
+use utopia_database::{Document, Query};
 use utopia_vcs::{Bitbucket, Entire, Git, GitHub, GitLab, Gitea, Origin, WebhookScope};
 
 /// Whether this process has what the provider of `installation` asks of it. One that does not is
@@ -159,37 +160,50 @@ pub async fn link(
         ("resourceType", kind.into()),
         ("providerPullRequestIds", strings(&[])),
     ])?;
-    let link = db.create_document("repositories", link).await?;
-    if let Err(error) = ensure_webhook(context.config(), &db, adapter, installation, id, repository).await {
-        // A link left behind would count as one that has the webhook when this is tried again.
-        db.delete_document("repositories", link.id()).await?;
-        return Err(error);
-    }
-    Ok(link)
-}
-
-/// `RepositoryWebhooks::ensure()`: creates the webhook of a repository whose provider has none for
-/// the whole installation, with the first link to it.
-async fn ensure_webhook(
-    config: &Config,
-    db: &Database,
-    adapter: &dyn Git,
-    installation: &Document,
-    id: &str,
-    repository: &Repository,
-) -> Result<()> {
     let scopes = adapter.supported_webhook_scopes();
     if scopes.contains(&WebhookScope::Installation) || !scopes.contains(&WebhookScope::Repository) {
-        return Ok(());
-    }
-    let links = vec![
-        Query::equal("installationInternalId", [sequence_text(installation)]),
-        Query::equal("providerRepositoryId", [id]),
-    ];
-    if db.count("repositories", links, Some(2)).await? > 1 {
-        return Ok(());
+        return Ok(db.create_document("repositories", link).await?);
     }
 
+    // PHP's RepositoryWebhooks::link takes the same lock before inserting its row.
+    let sequence = sequence_text(installation);
+    let digest = hex::encode(Sha256::digest(format!("{sequence}:{id}")));
+    let key = format!("hook-{}", &digest[..30]);
+    let lock = Lock::acquire(&db, &key).await.map_err(|_| Error::new(ErrorType::GeneralResourceLocked))?;
+    let result = async {
+        let read = db.with_transaction(|| {
+            db.find_one(
+                "repositories",
+                vec![
+                    Query::equal("installationInternalId", [sequence.as_str()]),
+                    Query::equal("providerRepositoryId", [id]),
+                ],
+            )
+        });
+        let existing = db.authorization().skip(read).await?;
+        if !lock.is_held(&db, &key).await? {
+            return Err(Error::new(ErrorType::GeneralResourceLocked));
+        }
+        let link = db.create_document("repositories", link).await?;
+        if existing.is_empty()
+            && let Err(error) = create_webhook(context.config(), adapter, installation, repository).await
+        {
+            db.delete_document("repositories", link.id()).await?;
+            return Err(error);
+        }
+        Ok(link)
+    }
+    .await;
+    lock.release(&db).await;
+    result
+}
+
+async fn create_webhook(
+    config: &Config,
+    adapter: &dyn Git,
+    installation: &Document,
+    repository: &Repository,
+) -> Result<()> {
     let vcs = &config.vcs;
     let provider = installation.string_or_empty("provider");
     let secret = match provider.as_str() {

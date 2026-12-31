@@ -958,12 +958,41 @@ async fn a_site_is_created_from_a_repository() {
     let answer = stack.send("POST", "/v1/sites", site("locked", "gitea", "78")).await;
     assert_eq!(answer.refusal(), (400, "general_provider_failure"), "{}", answer.body);
     assert!(stack.links("78").await.is_empty());
+    assert!(stack.stored("sites", "locked").await.is_empty());
+    let again = stack.send("POST", "/v1/sites", site("locked", "gitea", "78")).await;
+    assert_eq!(again.refusal(), (400, "general_provider_failure"), "{}", again.body);
 
     for installation in ["gitea", "entire"] {
         let answer = stack.send("POST", "/v1/sites", site("missing", installation, "404")).await;
         assert_eq!(answer.refusal(), (404, "provider_repository_not_found"), "{installation}");
     }
     assert!(stack.stored("sites", "missing").await.is_empty());
+}
+
+#[utopia_async::test]
+async fn a_repository_linked_twice_at_the_same_moment_gets_its_webhook() {
+    let stack = Stack::new("webhook_race").await;
+    // Another request stores its link between the link of this one and its look for others.
+    let connection = rusqlite::Connection::open(support::database_file("webhook_race", "console")).unwrap();
+    let fields = "installationInternalId, providerRepositoryId";
+    let trigger = format!(
+        "CREATE TRIGGER other AFTER INSERT ON _console_repositories WHEN NEW._uid != 'other' BEGIN
+            INSERT INTO _console_repositories (_uid, {fields})
+            VALUES ('other', NEW.installationInternalId, NEW.providerRepositoryId);
+        END"
+    );
+    connection.execute_batch(&trigger).unwrap();
+    drop(connection);
+
+    let site = json!({
+        "siteId": "web", "name": "Web", "framework": "astro", "buildRuntime": "node-22",
+        "installationId": "gitea", "providerRepositoryId": "77", "providerBranch": "main",
+    });
+    let answer = stack.send("POST", "/v1/sites", site).await;
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    assert_eq!(stack.links("77").await.len(), 2);
+    let [(request, _)] = &stack.asked()[..] else { panic!("{:?}", stack.asked()) };
+    assert_eq!(request, "POST /api/v1/repos/acme/web/hooks");
 }
 
 const COMMIT: [(&str, &str); 5] = [

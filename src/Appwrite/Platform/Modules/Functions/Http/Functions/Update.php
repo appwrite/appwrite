@@ -317,7 +317,7 @@ class Update extends Base
 
             $teamId = $project->getAttribute('teamId', '');
 
-            $repository = $dbForPlatform->createDocument('repositories', new Document([
+            $repository = new Document([
                 '$id' => Id::unique(),
                 '$permissions' => $this->getPermissions($teamId, $project->getId()),
                 'installationId' => $installation->getId(),
@@ -329,17 +329,10 @@ class Update extends Base
                 'resourceInternalId' => $function->getSequence(),
                 'resourceType' => 'function',
                 'providerPullRequestIds' => [],
-            ]));
-
+            ]);
+            $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
             $repositoryId = $repository->getId();
             $repositoryInternalId = $repository->getSequence();
-
-            try {
-                $repositoryWebhooks->ensure($providerAdapter, $installation, $dbForPlatform, $providerRepositoryId, $owner, $repositoryName);
-            } catch (\Throwable $error) {
-                $dbForPlatform->deleteDocument('repositories', $repository->getId());
-                throw $error;
-            }
         }
 
         // Reconnecting a connected function only moves the function to the new installation, while
