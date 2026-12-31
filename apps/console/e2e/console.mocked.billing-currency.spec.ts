@@ -331,11 +331,8 @@ test.describe('prices by country', () => {
       await page.goto('/pricing')
 
       // Test for SUCCESS: the hero card and the closing card.
-      await expect(page.getByText(visitor.annual, { exact: true })).toHaveCount(
-        2,
-      )
       await expect(
-        page.getByText(`${visitor.total} billed annually`),
+        page.getByText(visitor.monthly, { exact: true }),
       ).toHaveCount(2)
       await expect(interval(page, 'Annual')).toContainText(visitor.savings)
       // Database tiers and the comparison table.
@@ -345,9 +342,12 @@ test.describe('prices by country', () => {
       await expect(
         page.getByText(visitor.bandwidth, { exact: true }).first(),
       ).toBeVisible()
-      await interval(page, 'Monthly').click()
+      await interval(page, 'Annual').click()
+      await expect(page.getByText(visitor.annual, { exact: true })).toHaveCount(
+        2,
+      )
       await expect(
-        page.getByText(visitor.monthly, { exact: true }),
+        page.getByText(`${visitor.total} billed annually`),
       ).toHaveCount(2)
 
       // Test for FAILURE: no amount in another currency, except extra users,
@@ -382,12 +382,14 @@ test.describe('prices by country', () => {
       .first()
     await expect(savings).toHaveCSS('opacity', '0')
     await expect(tier).toHaveCSS('opacity', '0')
-    await expect(page.getByText('billed annually')).toHaveCount(0)
+    await expect(page.getByText('Billed monthly', { exact: true })).toHaveCount(
+      0,
+    )
     const room = await interval(page, 'Annual').boundingBox()
 
     // Test for SUCCESS: it all shows on the one answer, and nothing moves.
     locale.open()
-    await expect(page.getByText('€228 billed annually')).toHaveCount(2)
+    await expect(page.getByText('€23', { exact: true })).toHaveCount(2)
     await expect(savings).toHaveText('Save 17%')
     await expect(savings).toHaveCSS('opacity', '1')
     await expect(tier).toHaveText('From €9/mo per database')
@@ -411,21 +413,21 @@ test.describe('prices by country', () => {
     const { changes } = await mockAppwriteApi(page, { countryCode: 'GB' })
     await page.goto(`/upgrade?orgId=${ORG_ID}`)
 
-    await expect(page.getByText('£16', { exact: true })).toBeVisible()
+    await expect(page.getByText('£20', { exact: true })).toBeVisible()
     await expect(
-      page.getByText('Billed annually', { exact: true }),
+      page.getByText('Billed monthly', { exact: true }),
     ).toBeVisible()
     await proCta(page).click()
     await expect(
-      page.getByText('Then £192.00 / year', { exact: false }),
+      page.getByText('Then £20.00 / month', { exact: false }),
     ).toBeVisible()
     await page
-      .getByRole('button', { name: 'Upgrade to Pro · Pay £192.00' })
+      .getByRole('button', { name: 'Upgrade to Pro · Pay £20.00' })
       .click()
     await expect(page.getByText('Currency Org is on Pro')).toBeVisible()
     expect(changes).toEqual([
       expect.objectContaining({
-        billingPlan: 'tier-1-annual',
+        billingPlan: 'tier-1',
         currency: 'GBP',
       }),
     ])
@@ -445,7 +447,7 @@ test.describe('prices by country', () => {
       .poll(() => estimates.map((asked) => asked.currency))
       .toEqual(['GBP'])
     organization.open()
-    await expect(page.getByText('£16', { exact: true })).toBeVisible()
+    await expect(page.getByText('£20', { exact: true })).toBeVisible()
     expect(estimates).toHaveLength(1)
   })
 
@@ -458,7 +460,7 @@ test.describe('prices by country', () => {
       hold: { [`/organizations/${ORG_ID}/plan/estimations`]: gate().opened },
     })
     await page.goto(`/upgrade?orgId=${ORG_ID}`)
-    await expect(page.getByText('£16', { exact: true })).toBeVisible()
+    await expect(page.getByText('£20', { exact: true })).toBeVisible()
   })
 
   test('a new euro organization is created in euros', async ({ page }) => {
@@ -467,15 +469,15 @@ test.describe('prices by country', () => {
     })
     await page.goto('/upgrade')
 
-    await expect(page.getByText('€19', { exact: true })).toBeVisible()
+    await expect(page.getByText('€23', { exact: true })).toBeVisible()
     await proCta(page).click()
     await page.getByLabel('Organization name').fill('Currency Org')
-    await page.getByRole('button', { name: /Pay €228\.00/ }).click()
+    await page.getByRole('button', { name: /Pay €23\.00/ }).click()
     await expect
       .poll(() => changes)
       .toEqual([
         expect.objectContaining({
-          billingPlan: 'tier-1-annual',
+          billingPlan: 'tier-1',
           currency: 'EUR',
         }),
       ])
@@ -492,11 +494,11 @@ test.describe('prices by country', () => {
     await page.goto(`/upgrade?orgId=${ORG_ID}`)
 
     // Test for FAILURE: euros never show, not even while Cloud is asked.
-    await expect(page.getByText('$20', { exact: true })).toBeVisible()
+    await expect(page.getByText('$25', { exact: true })).toBeVisible()
     await expect(page.getByText('€', { exact: false })).toHaveCount(0)
     await proCta(page).click()
     await page
-      .getByRole('button', { name: 'Upgrade to Pro · Pay $240.00' })
+      .getByRole('button', { name: 'Upgrade to Pro · Pay $25.00' })
       .click()
     await expect(page.getByText('Currency Org is on Pro')).toBeVisible()
     expect(changes).toEqual([expect.objectContaining({ currency: 'USD' })])
@@ -511,7 +513,7 @@ test.describe('prices by country', () => {
       locked: true,
     })
     await page.goto(`/upgrade?orgId=${ORG_ID}`)
-    await expect(page.getByText('€19', { exact: true })).toBeVisible()
+    await expect(page.getByText('€23', { exact: true })).toBeVisible()
   })
 
   test('a coupon moves a UK checkout to dollars, and removing it back', async ({
@@ -519,6 +521,7 @@ test.describe('prices by country', () => {
   }) => {
     const { estimates } = await mockAppwriteApi(page, { countryCode: 'GB' })
     await page.goto(`/upgrade?orgId=${ORG_ID}`)
+    await interval(page, 'Annual').click()
     await proCta(page).click()
     await expect(
       page.getByText('Then £192.00 / year', { exact: false }),
@@ -555,8 +558,8 @@ test.describe('prices by country', () => {
       await page.goto(path)
       const price = (amount: string) =>
         page.getByText(amount, { exact: true }).first()
-      const start = page.getByText('$8', { exact: true })
-      await expect(price('$20')).toBeVisible()
+      const start = page.getByText('$10', { exact: true })
+      await expect(price('$25')).toBeVisible()
 
       await page.keyboard.type('pink')
       await page.getByRole('button', { name: 'Debug menu' }).click()
@@ -568,12 +571,12 @@ test.describe('prices by country', () => {
 
       // Test for SUCCESS: every price follows, without a reload.
       await pick('United Kingdom')
-      await expect(price('£16')).toBeVisible()
-      await expect(price('$20')).toHaveCount(0)
+      await expect(price('£20')).toBeVisible()
+      await expect(price('$25')).toHaveCount(0)
       await pick('Germany')
-      await expect(price('€19')).toBeVisible()
+      await expect(price('€23')).toBeVisible()
       await pick('India')
-      await expect(price('$20')).toBeVisible()
+      await expect(price('$25')).toBeVisible()
       await expect(start.first()).toBeVisible()
       await pick('Auto')
       await expect(start).toHaveCount(0)
@@ -581,7 +584,7 @@ test.describe('prices by country', () => {
       // Test for SUCCESS: and it holds after one.
       await pick('United Kingdom')
       await page.reload()
-      await expect(price('£16')).toBeVisible()
+      await expect(price('£20')).toBeVisible()
       // Test for FAILURE: the panel never leaves the window.
       const box = await page.getByLabel('Locale', { exact: true }).boundingBox()
       expect(box!.x).toBeGreaterThanOrEqual(0)

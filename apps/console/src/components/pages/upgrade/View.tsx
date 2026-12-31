@@ -44,6 +44,7 @@ import {
   getAnnualSavings,
   getIntervalCounterpart,
   getPlanInterval,
+  isAnnualPlanId,
   isIntervalSwitch,
   type BillingInterval,
 } from '@/lib/billing/annual-plans'
@@ -254,12 +255,12 @@ function Checkout({
   if (!submitting && !completion) checkoutPlanIdRef.current = requestedPlanId
   const checkoutPlanId = checkoutPlanIdRef.current
 
-  // A plan already named in the URL says how it is paid.
-  const [interval, setInterval] = useState<BillingInterval>(() =>
-    requestedPlanId
-      ? getPlanInterval(requestedPlanId)
-      : DEFAULT_BILLING_INTERVAL,
-  )
+  // A plan already named in the URL says how it is paid, and an organization
+  // that pays by the year opens on its own price.
+  const [interval, setInterval] = useState<BillingInterval>(() => {
+    if (requestedPlanId) return getPlanInterval(requestedPlanId)
+    return isAnnualPlanId(currentPlanId) ? 'annual' : DEFAULT_BILLING_INTERVAL
+  })
 
   const hasFreeOrgs = organizations.some(
     (org) => usesFreeOrganizationSlot(org) && org.$id !== orgId,
