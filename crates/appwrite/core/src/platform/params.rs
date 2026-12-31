@@ -422,6 +422,10 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.function_attributes(self.0)
     }
 
+    pub fn key_attributes(&self) -> &'static [ModelAttribute] {
+        self.0.state.hooks.key_attributes(self.0)
+    }
+
     pub fn site_attributes(&self) -> &'static [ModelAttribute] {
         self.0.state.hooks.site_attributes(self.0)
     }

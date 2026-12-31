@@ -80,5 +80,5 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     ctx.forget_project(&db).await?;
     ctx.event_param("keyId", created.id());
 
-    Ok(ctx.created(&Key::new(&created)))
+    Ok(ctx.created(&Key::new(&created, ctx.key_attributes())))
 }

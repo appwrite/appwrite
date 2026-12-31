@@ -989,6 +989,13 @@ pub trait Hooks: Send + Sync + 'static {
         &[]
     }
 
+    /// The attributes an edition's `key` model adds after CE's to a project key, each rendered as
+    /// the key document holds it or as its default. Cloud's `Key` model adds `guardrailIds`. None by
+    /// default.
+    fn key_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
+        &[]
+    }
+
     /// The permissions of a function, a site, or a variable or repository link of either, for the
     /// project's `team` (`Permission::getPermissions()`), CE's list by default. Only these ask the
     /// hook: other resources with the same list in CE keep it in every edition.

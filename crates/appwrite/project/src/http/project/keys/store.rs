@@ -50,5 +50,6 @@ pub(super) fn show(ctx: &ActionContext<'_>, key: &KeyRow) -> Key {
         && ctx.api_key().is_none_or(|own| key.may_be_created_by(own))
         && grant_covers(ctx, key.0.datetime("expire"));
 
-    if shows_secret { Key::new(&key.0) } else { Key::without_secret(&key.0) }
+    let attributes = ctx.key_attributes();
+    if shows_secret { Key::new(&key.0, attributes) } else { Key::without_secret(&key.0, attributes) }
 }
