@@ -90,7 +90,8 @@ fn every_documented_account_route_is_exported() {
     assert_eq!(entries.len(), 69);
     let mut entries = entries.iter();
     for route in appwrite_account::Account.routes() {
-        if matches!(route.name(), "getOAuth2Callback" | "createOAuth2Callback" | "getOAuth2Redirect") {
+        if matches!(route.name(), "getOAuth2Callback" | "createOAuth2Callback" | "getOAuth2Redirect" | "updateReceipts")
+        {
             assert!(route.is_rust() && route.spec().is_none());
             continue;
         }
