@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use utopia_async::sync::{Mutex, watch};
 use utopia_cache::redis::{
     self,
-    aio::{ConnectionLike, ConnectionManager, ConnectionManagerConfig},
+    aio::{ConnectionLike, ConnectionManager, MultiplexedConnection},
 };
 use utopia_circuit_breaker::{CircuitBreaker, Options, State};
 
@@ -23,20 +23,27 @@ static RECOVERY_INTERVAL: LazyLock<Duration> = LazyLock::new(|| {
     Duration::from_secs(OPEN_SECONDS as u64) + Duration::from_millis(RandomState::new().hash_one(()) % 500)
 });
 
-/// A cache slot shared by its callers. An issued command holds a clone of its original manager.
+#[derive(Clone)]
+enum Socket {
+    Startup(ConnectionManager),
+    // After recovery, only the breaker can reconnect this slot.
+    Recovered(MultiplexedConnection),
+}
+
+/// A cache slot shared by its callers. An issued command holds a clone of its original socket.
 #[derive(Clone)]
 pub(crate) struct ServingConnection {
-    manager: Arc<RwLock<ConnectionManager>>,
+    socket: Arc<RwLock<Socket>>,
     client: redis::Client,
 }
 
 impl ServingConnection {
     pub(crate) fn new(manager: ConnectionManager, client: redis::Client) -> Self {
-        Self { manager: Arc::new(RwLock::new(manager)), client }
+        Self { socket: Arc::new(RwLock::new(Socket::Startup(manager))), client }
     }
 
-    fn current(&self) -> ConnectionManager {
-        self.manager.read().expect("cache manager").clone()
+    fn current(&self) -> Socket {
+        self.socket.read().expect("cache socket").clone()
     }
 
     pub(crate) async fn replace(&self) -> Result<bool, utopia_cache::Error> {
@@ -46,14 +53,13 @@ impl ServingConnection {
             return Err(deferred());
         }
         let result = async {
-            let config = ConnectionManagerConfig::new().set_number_of_retries(0);
-            let open = ConnectionManager::new_with_config(self.client.clone(), config);
+            let open = self.client.get_multiplexed_async_connection();
             let mut fresh = utopia_async::timeout(CONNECT, open)
                 .await
                 .map_err(|_| utopia_cache::Error::Timeout("Cache reconnect timed out".into()))?
                 .map_err(|error| utopia_cache::Error::Redis(error.to_string()))?;
             ping(&mut fresh, PROBE).await?;
-            *self.manager.write().expect("cache manager") = fresh;
+            *self.socket.write().expect("cache socket") = Socket::Recovered(fresh);
             Ok(true)
         }
         .await;
@@ -64,8 +70,13 @@ impl ServingConnection {
 
 impl ConnectionLike for ServingConnection {
     fn req_packed_command<'a>(&'a mut self, cmd: &'a redis::Cmd) -> redis::RedisFuture<'a, redis::Value> {
-        let mut manager = self.current();
-        Box::pin(async move { manager.req_packed_command(cmd).await })
+        let socket = self.current();
+        Box::pin(async move {
+            match socket {
+                Socket::Startup(mut socket) => socket.req_packed_command(cmd).await,
+                Socket::Recovered(mut socket) => socket.req_packed_command(cmd).await,
+            }
+        })
     }
 
     fn req_packed_commands<'a>(
@@ -74,12 +85,20 @@ impl ConnectionLike for ServingConnection {
         offset: usize,
         count: usize,
     ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
-        let mut manager = self.current();
-        Box::pin(async move { manager.req_packed_commands(cmd, offset, count).await })
+        let socket = self.current();
+        Box::pin(async move {
+            match socket {
+                Socket::Startup(mut socket) => socket.req_packed_commands(cmd, offset, count).await,
+                Socket::Recovered(mut socket) => socket.req_packed_commands(cmd, offset, count).await,
+            }
+        })
     }
 
     fn get_db(&self) -> i64 {
-        self.current().get_db()
+        match self.current() {
+            Socket::Startup(socket) => socket.get_db(),
+            Socket::Recovered(socket) => socket.get_db(),
+        }
     }
 }
 
@@ -168,7 +187,7 @@ impl Health {
                     .await;
             }
             // Only a successful probe can close the circuit. A serving slot
-            // probes a fresh manager and publishes it before allowing new commands.
+            // probes a fresh socket and publishes it before allowing new commands.
             loop {
                 utopia_async::sleep(*RECOVERY_INTERVAL).await;
                 let Some(health) = health.upgrade() else { return };

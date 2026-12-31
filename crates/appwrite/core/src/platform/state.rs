@@ -932,7 +932,7 @@ async fn connection_engines(pools: &HashMap<String, Connections>) -> HashMap<Str
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicU8, Ordering};
 
     fn dsn(scheme: &str, port: u16) -> DatabaseDsn {
         DatabaseDsn {
@@ -1193,14 +1193,21 @@ mod tests {
         listener: std::net::TcpListener,
         received: Received,
         ping_reply: &'static [u8],
-        pause_first: Option<Arc<AtomicBool>>,
+        fault: Option<Arc<AtomicU8>>,
     ) -> u16 {
         use std::io::{BufRead, BufReader, Read, Write};
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
             for (n, stream) in listener.incoming().flatten().enumerate() {
                 let received = received.clone();
-                let pause_first = pause_first.clone();
+                let fault = fault.clone();
+                if let Some(fault) = &fault {
+                    received.lock().unwrap().push((n, "CONNECT".to_owned()));
+                    if n >= 3 && fault.load(Ordering::Relaxed) == 2 {
+                        socket2::Socket::from(stream).set_linger(Some(Duration::ZERO)).unwrap();
+                        continue;
+                    }
+                }
                 std::thread::spawn(move || {
                     let mut writer = stream.try_clone().unwrap();
                     let mut reader = BufReader::new(stream);
@@ -1231,8 +1238,14 @@ mod tests {
                             _ => b"+OK\r\n",
                         };
                         received.lock().unwrap().push((n, name));
-                        if n == 0 && pause_first.as_ref().is_some_and(|pause| pause.load(Ordering::Relaxed)) {
-                            continue;
+                        if let Some(fault) = &fault {
+                            let fault = fault.load(Ordering::Relaxed);
+                            if n == 0 && fault != 0 {
+                                continue;
+                            }
+                            if n == 2 && fault == 2 {
+                                return;
+                            }
                         }
                         if writer.write_all(reply).is_err() {
                             return;
@@ -1340,12 +1353,12 @@ mod tests {
         use utopia_cache::redis::cmd;
 
         let received = Received::default();
-        let pause = Arc::new(AtomicBool::new(false));
+        let fault = Arc::new(AtomicU8::new(0));
         let port = tagging_redis_on(
             std::net::TcpListener::bind("127.0.0.1:0").unwrap(),
             received.clone(),
             b"+PONG\r\n",
-            Some(pause.clone()),
+            Some(fault.clone()),
         );
         let client = redis_client(&local("_APP_CONNECTIONS_CACHE", port).url()).unwrap();
         let manager = ConnectionManager::new(client.clone()).await.unwrap();
@@ -1377,7 +1390,7 @@ mod tests {
         assert_eq!(sent.len(), 2, "one connection each: {sent:?}");
 
         // The first socket accepts SET and stays connected without answering.
-        pause.store(true, Ordering::Relaxed);
+        fault.store(1, Ordering::Relaxed);
         assert!(cmd("SET").arg("first").arg("v").exec_async(&mut cache).await.unwrap_err().is_timeout());
         utopia_async::timeout(Duration::from_secs(8), async {
             while health.before_update().await {
@@ -1392,6 +1405,28 @@ mod tests {
         assert!(senders(&received, "PING").contains(&2), "recovery probed the replacement");
         assert!(serving.replace().await.is_err(), "a second replacement waits for the cooldown");
         drop(timed);
+
+        // Disconnect the recovered socket, then immediately reset each new TCP connection.
+        fault.store(2, Ordering::Relaxed);
+        let concurrent_reads = || {
+            futures_util::future::join_all((0..32).map(|_| {
+                let mut cache = cache.clone();
+                async move { cmd("HGET").arg("key").arg("field").exec_async(&mut cache).await }
+            }))
+        };
+        assert!(concurrent_reads().await.into_iter().all(|reply| reply.is_err()));
+        assert_eq!(senders(&received, "CONNECT"), [0, 1, 2], "no driver reconnect during cooldown");
+
+        utopia_async::timeout(Duration::from_secs(8), async {
+            while senders(&received, "CONNECT").len() < 4 {
+                utopia_async::sleep(every).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(concurrent_reads().await.into_iter().all(|reply| reply.is_err()));
+        utopia_async::sleep(every * 5).await;
+        assert_eq!(senders(&received, "CONNECT"), [0, 1, 2, 3], "only the breaker attempts a replacement");
     }
 
     /// A spare that can't connect counts as failed and is tried ever less often, while the cache's
