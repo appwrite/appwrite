@@ -430,7 +430,7 @@ async fn stat(client: &MemcachedClient, name: &str) -> i64 {
 }
 
 /// Entries in Hazelcast through its Memcached endpoint: one item per key
-/// holding an [`Envelope`] (JSON by default), as the Redis adapters store
+/// holding an [`Envelope`] (MessagePack by default), as the Redis adapters store
 /// it. Hazelcast cannot flush, so [`Adapter::flush`] returns `false`.
 ///
 /// ```no_run
@@ -452,7 +452,7 @@ pub struct Hazelcast<K = MessagePack> {
 }
 
 impl Hazelcast<MessagePack> {
-    /// Entries through `client`, stored as JSON.
+    /// Entries through `client`, stored as MessagePack.
     pub fn new(client: MemcachedClient) -> Self {
         Self::with_codec(client, MessagePack)
     }

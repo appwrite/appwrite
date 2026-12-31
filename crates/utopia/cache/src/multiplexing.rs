@@ -201,7 +201,7 @@ pub struct Multiplexing<K = MessagePack> {
 }
 
 impl Multiplexing<MessagePack> {
-    /// Connects with `options`, storing entries as JSON.
+    /// Connects with `options`, storing entries as MessagePack.
     pub async fn connect(options: MultiplexingOptions) -> Result<Self> {
         Self::connect_with_codec(options, MessagePack).await
     }

@@ -54,7 +54,7 @@ pub struct Redis<C = ConnectionManager, K = MessagePack> {
 }
 
 impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C, MessagePack> {
-    /// Entries over `connection`, stored as JSON.
+    /// Entries over `connection`, stored as MessagePack.
     pub fn new(connection: C) -> Self {
         Self::with_codec(connection, MessagePack)
     }

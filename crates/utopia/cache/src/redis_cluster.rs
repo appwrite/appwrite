@@ -38,7 +38,7 @@ pub struct RedisCluster<C = ClusterConnection, K = MessagePack> {
 }
 
 impl<C: ConnectionLike + Clone + Send + Sync + 'static> RedisCluster<C, MessagePack> {
-    /// Entries over a cluster `connection` made from `seeds`, stored as JSON.
+    /// Entries over a cluster `connection` made from `seeds`, stored as MessagePack.
     pub fn new(connection: C, seeds: Vec<String>, name: Option<String>) -> Self {
         Self::with_codec(connection, seeds, name, MessagePack)
     }
