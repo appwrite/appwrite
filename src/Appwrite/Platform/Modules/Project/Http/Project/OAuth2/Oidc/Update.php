@@ -219,7 +219,7 @@ class Update extends Base
         // so that the OIDC OAuth2 adapter can extract each endpoint individually.
         // Merge new values with what's already stored so that submitting only a
         // subset of fields leaves the others untouched.
-        $encodeSecret = function (Document $project) use ($providerId, $clientSecret, $wellKnownURL, $authorizationURL, $tokenURL, $userInfoURL, $prompt, $maxAge, $enabled): ?string {
+        $encodeSecret = function (Document $project) use ($providerId, $clientSecret, $wellKnownURL, $authorizationURL, $tokenURL, $userInfoURL, $prompt, $maxAge, $enabled): string {
             $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
             $existing = [];
             if (!empty($storedRaw)) {

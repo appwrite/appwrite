@@ -25,14 +25,14 @@ use Utopia\Validator\WhiteList;
 
 abstract class Base extends Action
 {
-    private const int UPDATE_ATTEMPTS = 3;
-
     use HTTP;
 
     /**
      * Most native client IDs a provider with native sign-in accepts.
      */
     public const NATIVE_CLIENT_IDS_MAX = 20;
+
+    private const int UPDATE_ATTEMPTS = 3;
 
     /**
      * Provider ID used in paths, database keys and event labels.

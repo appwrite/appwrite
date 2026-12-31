@@ -182,7 +182,7 @@ class Update extends Base
 
         $this->validatePrompt($prompt);
 
-        $encodeSecret = function (Document $project) use ($providerId, $clientSecret, $prompt): ?string {
+        $encodeSecret = function (Document $project) use ($providerId, $clientSecret, $prompt): string {
             $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
             $existing = $this->decodeStoredSecret($project);
 

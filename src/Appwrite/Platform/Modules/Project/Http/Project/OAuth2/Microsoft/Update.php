@@ -181,7 +181,7 @@ class Update extends Base
         // to match the shape Microsoft's OAuth2 adapter expects (getTenantID()).
         // The `tenant` param is optional; if omitted, the existing stored tenant is preserved.
         // `applicationSecret` is optional; if omitted, the existing stored secret is preserved.
-        $encodeSecret = function (Document $project) use ($providerId, $applicationSecret, $tenant, $prompt): ?string {
+        $encodeSecret = function (Document $project) use ($providerId, $applicationSecret, $tenant, $prompt): string {
             $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
             $existing = [];
             if (!empty($storedRaw)) {

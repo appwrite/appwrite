@@ -166,7 +166,7 @@ class Update extends Base
         // to match the shape Keycloak's OAuth2 adapter expects (getKeycloakDomain(), getKeycloakRealm()).
         // The `endpoint` and `realmName` params are optional; if omitted, existing stored values are preserved.
         // `clientSecret` is optional; if omitted, the existing stored secret is preserved.
-        $encodeSecret = function (Document $project) use ($providerId, $clientSecret, $endpoint, $realmName): ?string {
+        $encodeSecret = function (Document $project) use ($providerId, $clientSecret, $endpoint, $realmName): string {
             $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
             $existing = [];
             if (!empty($storedRaw)) {

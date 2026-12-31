@@ -156,7 +156,7 @@ class Update extends Base
         // to match the shape FusionAuth's OAuth2 adapter expects (getFusionAuthDomain()).
         // The `endpoint` param is optional; if omitted, the existing stored endpoint is preserved.
         // `clientSecret` is optional; if omitted, the existing stored secret is preserved.
-        $encodeSecret = function (Document $project) use ($providerId, $clientSecret, $endpoint): ?string {
+        $encodeSecret = function (Document $project) use ($providerId, $clientSecret, $endpoint): string {
             $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
             $existing = [];
             if (!empty($storedRaw)) {
