@@ -195,9 +195,9 @@ pub(crate) async fn file(
 /// may finish after the request disconnects.
 #[derive(Clone)]
 pub(super) struct PreviewRead {
-    pub hint: usize,
     pub decoded_limit: usize,
     pub stored_limit: usize,
+    pub retry_at_limit: bool,
     pub permit: Arc<OwnedSemaphorePermit>,
 }
 
@@ -430,11 +430,11 @@ fn decode_whole(
 }
 
 fn decode_preview(reader: impl Read, preview: &PreviewRead, allow_short_frame: bool) -> Result<Vec<u8>> {
-    let limit = preview.decoded_limit;
+    let max_read = preview.decoded_limit.saturating_add(1);
     let mut output = Vec::new();
-    output.try_reserve_exact(preview.hint.min(limit)).map_err(|error| Error::internal(error.to_string()))?;
-    let result = reader.take((limit as u64).saturating_add(1)).read_to_end(&mut output);
-    if output.len() > limit {
+    output.try_reserve_exact(max_read).map_err(|error| Error::internal(error.to_string()))?;
+    let result = reader.take(max_read as u64).read_to_end(&mut output);
+    if output.len() > preview.decoded_limit {
         return Err(Error::new(ErrorType::StorageInvalidFileSize));
     }
     if let Err(error) = result {
@@ -449,7 +449,7 @@ fn decode_preview(reader: impl Read, preview: &PreviewRead, allow_short_frame: b
 async fn read_stored(device: &dyn Device, path: &str, preview: Option<&PreviewRead>) -> Result<Bytes> {
     let Some(preview) = preview else { return read(device, path, 0, None).await };
     let mut bytes = Vec::new();
-    bytes.try_reserve_exact(preview.hint).map_err(|error| Error::internal(error.to_string()))?;
+    bytes.try_reserve_exact(preview.stored_limit).map_err(|error| Error::internal(error.to_string()))?;
     let mut exceeded = false;
     let mut sink = |chunk: Bytes| {
         if chunk.len() > preview.stored_limit - bytes.len() {

@@ -520,6 +520,52 @@ async fn php_errors() {
 }
 
 #[utopia_async::test]
+async fn stale_source_sizes_retry_within_preview_limits() {
+    use utopia_compression::{Algorithm, Gzip, Zstd};
+
+    let test = "previews-stale-source-sizes";
+    let (platform, db) = serving(test).await;
+    let dir = directory(test);
+    let mut png = image(OutputFormat::Png);
+    // A private ancillary chunk keeps the PNG valid and crosses the initial 1 MiB allowance.
+    let mut chunk = b"prIV".to_vec();
+    chunk.resize(4 + 2 * 1024 * 1024, 0);
+    let mut crc = flate2::Crc::new();
+    crc.update(&chunk);
+    let mut padding = ((chunk.len() - 4) as u32).to_be_bytes().to_vec();
+    padding.extend_from_slice(&chunk);
+    padding.extend_from_slice(&crc.sum().to_be_bytes());
+    png.splice(png.len() - 12..png.len() - 12, padding);
+
+    for (algorithm, stored) in [
+        ("none", png.clone()),
+        ("gzip", Gzip::new().compress(&png).unwrap()),
+        ("zstd", Zstd::new().compress(&png).unwrap()),
+    ] {
+        let extra =
+            [("sizeOriginal", Value::Int(1)), ("sizeActual", Value::Int(1)), ("algorithm", Value::from(algorithm))];
+        put_with(&db, &dir, algorithm, "photo.png", "image/png", &stored, &extra).await;
+        let answer = preview(&platform, algorithm, "width=10", &[ADA]).await;
+        assert_eq!(answer.status, 200, "{algorithm}: {}", answer.kind());
+        assert_eq!(decoded(&answer.body).0, 10);
+    }
+
+    let oversized = vec![0; 20_000_001];
+    for (algorithm, stored) in
+        [("gzip", Gzip::new().compress(&oversized).unwrap()), ("zstd", Zstd::new().compress(&oversized).unwrap())]
+    {
+        let extra =
+            [("sizeOriginal", Value::Int(1)), ("sizeActual", Value::Int(1)), ("algorithm", Value::from(algorithm))];
+        let id = format!("{algorithm}-over-limit");
+        put_with(&db, &dir, &id, "photo.png", "image/png", &stored, &extra).await;
+        let answer = preview(&platform, &id, "width=10", &[ADA]).await;
+        assert_eq!((answer.status, answer.kind().as_str()), (400, "storage_invalid_file_size"), "{algorithm}");
+    }
+
+    cleanup(test);
+}
+
+#[utopia_async::test]
 async fn image_resolution_exceeded_reports_declared_dimensions() {
     let test = "previews-resolution-exceeded";
     let (platform, db) = serving(test).await;

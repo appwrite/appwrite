@@ -355,8 +355,18 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
     }
 
     let output = resolve_output(&req.output, &negotiated, logo_relative.unwrap_or(&file_path), &mime)?;
-    let input = reserve_source(context, &file, logo_relative, req.gravity == "auto").await?;
-    let source = load_source(context, &file, &file_path, logo_relative, &input).await?;
+    let auto_gravity = req.gravity == "auto";
+    let input = reserve_source(context, &file, logo_relative, auto_gravity, false).await?;
+    let (source, input) = match load_source(context, &file, &file_path, logo_relative, &input).await {
+        Ok(source) => (source, input),
+        Err(error) if input.retry_at_limit && error.kind == ErrorType::StorageInvalidFileSize => {
+            // Release both the first attempt's buffers and its permit before waiting to retry.
+            drop(input);
+            let input = reserve_source(context, &file, logo_relative, auto_gravity, true).await?;
+            (load_source(context, &file, &file_path, logo_relative, &input).await?, input)
+        }
+        Err(error) => return Err(error),
+    };
     let data = render_preview(context, &req, source, output.format, input.permit).await?;
 
     // A console user's view does not count as a transformation.
@@ -395,6 +405,7 @@ async fn reserve_source(
     file: &Document,
     logo: Option<&str>,
     auto_gravity: bool,
+    at_limit: bool,
 ) -> Result<contents::PreviewRead> {
     let (hint, decoded_limit, stored_limit, encrypted, compressed) = if let Some(logo) = logo {
         let path = context.state.config.asset(&format!("app/config/{logo}"));
@@ -410,14 +421,15 @@ async fn reserve_source(
         // Compression and encryption can add framing bytes to an input at the preview limit.
         let stored_limit =
             if encrypted || compressed { limit.saturating_add(MARGIN.max(limit.div_ceil(128))) } else { limit };
-        // Upload finalization and older rows can record different lengths. Only the preview
-        // limit is enforced on bytes read, while the metadata sizes the initial reservation.
+        // Upload finalization and older rows can record different lengths. Start with a
+        // reservation covering both, then retry with the full bounds if the hint is too small.
         let original = contents::int(file, file_attr::SIZE_ORIGINAL, 0);
         let actual = contents::int(file, file_attr::SIZE_ACTUAL, 0);
         let hint =
             positive(original.max(actual)).map_or(stored_limit, |size| size.saturating_add(MARGIN).min(stored_limit));
         (hint, limit, stored_limit, encrypted, compressed)
     };
+    let hint = if at_limit { stored_limit } else { hint };
     let copies = hint.saturating_mul(if auto_gravity { 3 } else { 2 });
     let decoded = if compressed { hint.saturating_mul(if encrypted { 4 } else { 3 }) } else { copies };
     let (semaphore, capacity) = &*SOURCES;
@@ -428,7 +440,12 @@ async fn reserve_source(
         .acquire_many_owned(permits as u32)
         .await
         .map_err(|error| Error::internal(error.to_string()))?;
-    Ok(contents::PreviewRead { hint, decoded_limit, stored_limit, permit: Arc::new(permit) })
+    Ok(contents::PreviewRead {
+        stored_limit: hint,
+        decoded_limit: decoded_limit.min(hint),
+        retry_at_limit: hint < stored_limit,
+        permit: Arc::new(permit),
+    })
 }
 
 fn source_error(error: std::io::Error) -> Error {
