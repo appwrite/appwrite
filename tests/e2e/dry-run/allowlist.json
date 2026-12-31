@@ -5,6 +5,11 @@
         "reason": "the otpauth URI embeds the TOTP secret, drawn at random for each authenticator by the write and by its dry run alike"
     },
     {
+        "route": "PATCH /v1/account/receipts/:type",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Account suite; the receipts write is tested in the Notifications suite"
+    },
+    {
         "route": "POST /v1/account/sessions/oauth2/callback/:provider/:projectId",
         "condition": "never-requested",
         "reason": "the suites' OAuth2 flows return to the callback with a GET; the POST is for providers that answer with form_post, which no mock provider does"
