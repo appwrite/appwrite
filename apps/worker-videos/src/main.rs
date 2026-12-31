@@ -239,10 +239,7 @@ async fn connect(
                 .get_connection_manager()
                 .await
                 .map_err(|e| start_err(format!("cache connect: {e}")))?;
-            let cache = configure_cache(
-                Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, Uncached))),
-                &config,
-            );
+            let cache = configure_cache(Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, Uncached))), &config);
             if let Some(telemetry) = telemetry {
                 cache.set_telemetry(telemetry);
             }
