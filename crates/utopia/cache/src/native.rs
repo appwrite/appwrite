@@ -9,8 +9,7 @@ use crate::{Error, Result};
 /// Typed Rust values as compact binary entries, for caches only Rust reads
 /// and writes.
 ///
-/// A cache shared with a PHP runtime keeps PHP's codec ([`Json`](crate::Json)
-/// or [`Igbinary`](crate::Igbinary)), so both runtimes read each other's
+/// A cache shared with a PHP runtime keeps PHP's codec ([`MessagePack`](crate::MessagePack)), so both runtimes read each other's
 /// entries; a cache only Rust reads uses this one. It stores any `serde`
 /// type with [postcard](https://docs.rs/postcard), without building PHP
 /// values first: the project store keeps its own `Project` struct, not a PHP
@@ -53,8 +52,8 @@ use crate::{Error, Result};
 pub struct Native;
 
 /// Header bytes before the time: a marker no PHP codec starts with (`0xF5`
-/// is never valid UTF-8, so never JSON or `serialize()` text, and igbinary
-/// starts with `0x00`), `N`, and the format version.
+/// is never valid UTF-8, so never JSON or `serialize()` text), `N`, and the
+/// format version.
 const HEADER: [u8; 3] = [0xF5, b'N', Native::VERSION];
 
 /// Bytes before the payload: the header and the time.

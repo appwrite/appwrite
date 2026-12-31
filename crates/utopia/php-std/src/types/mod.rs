@@ -4,7 +4,7 @@
 //! documents, cache entries, queue messages), with the engine's semantics:
 //! byte strings, ordered arrays with integer and string keys, `stdClass`,
 //! integers distinct from floats. The codecs ([`crate::json`],
-//! [`crate::serialize`], [`crate::igbinary`]), type juggling and comparison
+//! [`crate::serialize`], [`crate::msgpack`]), type juggling and comparison
 //! ([`Value::loose_eq`], [`Value::cmp_php`]) and sorting ([`crate::sort`])
 //! work on it.
 //!

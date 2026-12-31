@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { setAnalyticsPageProps } from '@/lib/analytics'
+import type { BillingInterval } from '@/lib/billing/annual-plans'
 import { getAbTestReportedId, getAbTestVariant } from '@/lib/ab-tests'
 import {
   UPGRADE_EXPERIMENT,
@@ -52,6 +53,8 @@ function claimVisit(): UpgradeVisit {
 export type UpgradeAttempt = {
   /** Canonical target plan (`pro`, `free`). */
   toPlan: string
+  /** How the target plan is paid; Free has none. */
+  interval?: BillingInterval
   direction: 'upgrade' | 'downgrade' | 'create' | 'same'
 }
 
@@ -173,6 +176,7 @@ export function useUpgradePageAnalytics({
   const planSelected = useCallback((attempt: UpgradeAttempt) => {
     trackUpgradePageEvent('upgrade-page-plan-selected', {
       to_plan: attempt.toPlan,
+      interval: attempt.interval ?? 'none',
       direction: attempt.direction,
     })
   }, [])
@@ -205,6 +209,7 @@ export function useUpgradePageAnalytics({
       visit.stage = 'submitted'
       trackUpgradePageEvent('upgrade-page-submitted', {
         to_plan: attempt.toPlan,
+        interval: attempt.interval ?? 'none',
         direction: attempt.direction,
         has_coupon: details.coupon,
         has_budget: details.budget,
@@ -217,6 +222,7 @@ export function useUpgradePageAnalytics({
   const authentication = useCallback((attempt: UpgradeAttempt) => {
     trackUpgradePageEvent('upgrade-page-authentication', {
       to_plan: attempt.toPlan,
+      interval: attempt.interval ?? 'none',
       direction: attempt.direction,
     })
   }, [])
@@ -234,6 +240,7 @@ export function useUpgradePageAnalytics({
       current.done = true
       trackUpgradePageEvent('upgrade-page-completed', {
         to_plan: attempt.toPlan,
+        interval: attempt.interval ?? 'none',
         direction: attempt.direction,
         authenticated: details.authenticated,
         via: details.via ?? 'page',
@@ -252,6 +259,7 @@ export function useUpgradePageAnalytics({
       visit.stage = 'failed'
       trackUpgradePageEvent('upgrade-page-failed', {
         to_plan: attempt.toPlan,
+        interval: attempt.interval ?? 'none',
         direction: attempt.direction,
         step,
         reason:

@@ -22,9 +22,10 @@ use Utopia\Query\Schema\ColumnType;
 
 class Action extends AppwriteAction
 {
-    public const string LIST_CACHE_FIELD_DOCUMENTS = 'documents';
+    // `:2` holds encrypted values as they are stored; a server from before it reads and writes the fields without it
+    public const string LIST_CACHE_FIELD_DOCUMENTS = 'documents:2';
     public const string LIST_CACHE_FIELD_TOTAL = 'total';
-    public const string LIST_CACHE_FIELD_OPERATIONS = 'operations';
+    public const string LIST_CACHE_FIELD_OPERATIONS = 'operations:2';
 
     private const string GRANT_REFUSED = 'Permissions must be one of';
 
@@ -234,15 +235,17 @@ class Action extends AppwriteAction
     /**
      * Hash field for a single variation of a cached list response.
      *
-     * Scoped by the collection schema (attributes + indexes), its permissions
-     * and documentSecurity, the caller's authorization roles, the exact query
-     * set, and the field type — so users with different permissions never
-     * share entries and permission changes take effect immediately.
+     * Scoped by the API (the legacy and TablesDB APIs serve the same collection
+     * under other attribute names), the collection schema (attributes + indexes),
+     * its permissions and documentSecurity, the caller's authorization roles, the
+     * exact query set, and the field type — so users with different permissions
+     * never share entries and permission changes take effect immediately.
      *
      * @param Document $collection Collection document (for schema and permissions hash)
      * @param array<mixed> $roles Caller authorization roles
      * @param array<Query|string> $queries Queries for this list call
-     * @param string $type LIST_CACHE_FIELD_DOCUMENTS, LIST_CACHE_FIELD_TOTAL or LIST_CACHE_FIELD_OPERATIONS
+     * @param string $type LIST_CACHE_FIELD_DOCUMENTS, LIST_CACHE_FIELD_TOTAL or LIST_CACHE_FIELD_OPERATIONS, the first
+     *                     and last followed by the schema of the encrypted rows, if any
      */
     protected function getListCacheField(Document $collection, array $roles, array $queries, string $type): string
     {
@@ -259,7 +262,8 @@ class Action extends AppwriteAction
         );
 
         return \sprintf(
-            '%s:%s:%s:%s',
+            '%s:%s:%s:%s:%s',
+            $this->getDatabaseType(),
             $schemaHash,
             \md5(\json_encode($roles)),
             \md5(\json_encode($serialized)),

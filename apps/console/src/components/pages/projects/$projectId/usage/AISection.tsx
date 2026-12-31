@@ -6,6 +6,9 @@ import type { DateRange } from 'react-day-picker'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
 import {
   AI_CACHED_INPUT_TOKENS_EVENT_METRIC,
+  AI_COST_BY_MODEL_DESCRIPTION,
+  AI_COST_DESCRIPTION,
+  AI_COST_EVENT_METRIC,
   AI_INPUT_TOKENS_DESCRIPTION,
   AI_INPUT_TOKENS_EVENT_METRIC,
   AI_OUTPUT_TOKENS_DESCRIPTION,
@@ -17,8 +20,12 @@ import {
   formatAICachedInputShare,
   formatAICount,
   getAICachedInputShare,
+  getAICostPerRequest,
+  getAIModelSpend,
   type AIUsageBreakdownDimension,
 } from '@/lib/usage/ai-usage'
+import { OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT } from '@/lib/usage/breakdown-limits'
+import { formatUsd, type UsageChartAxisFormat } from '@/lib/usage/format-metric'
 import { sumUsageChartPoints } from '@/lib/usage/usage-events-common'
 import { getUsageChartLoadingProps } from '@/lib/usage/usage-chart-loading'
 import {
@@ -53,6 +60,19 @@ export function AISection({
   const queryClient = useQueryClient()
   const { registerRefreshHandler, unregisterRefreshHandler } = useRefresh()
 
+  const costQuery = useProjectAIUsageChart(
+    projectId,
+    AI_COST_EVENT_METRIC,
+    dateRange,
+    true,
+    chartInterval,
+  )
+  const costByModelQuery = useProjectAIUsageBreakdown(
+    projectId,
+    AI_COST_EVENT_METRIC,
+    'resourceId',
+    dateRange,
+  )
   const requestsQuery = useProjectAIUsageChart(
     projectId,
     AI_REQUESTS_EVENT_METRIC,
@@ -114,35 +134,62 @@ export function AISection({
   return (
     <div className="space-y-6">
       <AIChartCard
-        title="Requests"
-        description={AI_REQUESTS_DESCRIPTION}
-        unitLabel="requests"
-        chartGradientId="usage-ai-requests-gradient"
-        query={requestsQuery}
+        title="Spend"
+        description={AI_COST_DESCRIPTION}
+        unitLabel=""
+        chartGradientId="usage-ai-cost-gradient"
+        query={costQuery}
         onRetry={handleRetryAll}
+        formatValue={formatUsd}
+        axisFormat="usd"
         headerAction={
-          hasRequests ? (
-            <ViewGenerationsButton
-              projectId={projectId}
-              filters={period ? [period] : []}
-            />
-          ) : null
+          <CostPerRequest
+            requestsQuery={requestsByModelQuery}
+            costQuery={costByModelQuery}
+          />
         }
       />
 
       <div className="grid items-stretch gap-6 lg:grid-cols-2">
         <AIBreakdownCard
-          title="By status"
-          description={AI_REQUESTS_BY_STATUS_DESCRIPTION}
-          dimension="status"
-          query={requestsByStatusQuery}
+          title="Spend by model"
+          description={AI_COST_BY_MODEL_DESCRIPTION}
+          dimension="resourceId"
+          query={costByModelQuery}
           onRetry={handleRetryAll}
+          formatValue={formatUsd}
         />
         <AIBreakdownCard
-          title="By model"
+          title="Requests by model"
           description={AI_REQUESTS_BY_MODEL_DESCRIPTION}
           dimension="resourceId"
           query={requestsByModelQuery}
+          onRetry={handleRetryAll}
+        />
+      </div>
+
+      <div className="grid items-stretch gap-6 lg:grid-cols-2">
+        <AIChartCard
+          title="Requests"
+          description={AI_REQUESTS_DESCRIPTION}
+          unitLabel="requests"
+          chartGradientId="usage-ai-requests-gradient"
+          query={requestsQuery}
+          onRetry={handleRetryAll}
+          headerAction={
+            hasRequests ? (
+              <ViewGenerationsButton
+                projectId={projectId}
+                filters={period ? [period] : []}
+              />
+            ) : null
+          }
+        />
+        <AIBreakdownCard
+          title="Requests by status"
+          description={AI_REQUESTS_BY_STATUS_DESCRIPTION}
+          dimension="status"
+          query={requestsByStatusQuery}
           onRetry={handleRetryAll}
         />
       </div>
@@ -182,6 +229,8 @@ type AIChartCardProps = {
   chartGradientId: string
   query: ReturnType<typeof useProjectAIUsageChart>
   onRetry: () => void
+  formatValue?: (value: number) => string
+  axisFormat?: UsageChartAxisFormat
   headerAction?: ReactNode
 }
 
@@ -193,6 +242,8 @@ function AIChartCard({
   chartGradientId,
   query,
   onRetry,
+  formatValue = formatAICount,
+  axisFormat,
   headerAction,
 }: AIChartCardProps) {
   const chartPoints = query.isError ? [] : (query.data?.chartPoints ?? [])
@@ -213,11 +264,39 @@ function AIChartCard({
       queryError={query.error}
       errorTitle={AI_USAGE_ERROR.title}
       errorMessage={AI_USAGE_ERROR.message}
-      formatTotal={formatAICount}
-      formatValue={formatAICount}
+      formatTotal={formatValue}
+      formatValue={formatValue}
+      axisFormat={axisFormat}
       onRetry={onRetry}
       headerAction={headerAction}
     />
+  )
+}
+
+/** What a request cost on average. Nothing until it is known. */
+function CostPerRequest({
+  requestsQuery,
+  costQuery,
+}: {
+  requestsQuery: ReturnType<typeof useProjectAIUsageBreakdown>
+  costQuery: ReturnType<typeof useProjectAIUsageBreakdown>
+}) {
+  const t = useT()
+  if (requestsQuery.isError || costQuery.isError) return null
+  const average = getAICostPerRequest(
+    getAIModelSpend(requestsQuery.data ?? [], costQuery.data ?? []),
+  )
+  if (average === null) return null
+
+  return (
+    <div className="shrink-0 sm:text-end">
+      <p className="text-[12px] text-muted-foreground">
+        {t('Average per request')}
+      </p>
+      <p className="mt-1 text-[14px] font-medium tabular-nums text-foreground">
+        {formatUsd(average)}
+      </p>
+    </div>
   )
 }
 
@@ -261,22 +340,28 @@ type AIBreakdownCardProps = {
   dimension: AIUsageBreakdownDimension
   query: ReturnType<typeof useProjectAIUsageBreakdown>
   onRetry: () => void
+  formatValue?: (value: number) => string
 }
 
-/** AI requests split by one dimension: HTTP status, or model. */
+/** AI requests, or what they cost, split by one dimension: HTTP status, or model. */
 function AIBreakdownCard({
   title,
   description,
   dimension,
   query,
   onRetry,
+  formatValue = formatAICount,
 }: AIBreakdownCardProps) {
   return (
     <UsageBreakdownCard
       title={title}
       description={description}
       dimension={dimension}
-      items={query.isError ? [] : (query.data ?? [])}
+      items={
+        query.isError
+          ? []
+          : (query.data ?? []).slice(0, OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT)
+      }
       labelVariant="default"
       countryLookups={null}
       isLoading={query.isLoading}
@@ -284,7 +369,7 @@ function AIBreakdownCard({
       error={query.error}
       errorTitle={AI_USAGE_ERROR.title}
       errorMessage={AI_USAGE_ERROR.message}
-      formatValue={formatAICount}
+      formatValue={formatValue}
       onRetry={onRetry}
     />
   )

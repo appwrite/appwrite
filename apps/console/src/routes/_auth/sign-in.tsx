@@ -13,7 +13,7 @@ import { AuthFlowShell } from '@/components/global/auth/AuthFlowShell'
 import { sdk } from '@/lib/appwrite/sdk'
 import { fetchConsoleAccount } from '@/lib/console-account-get'
 import { CONSOLE_ENTRY_PATH } from '@/lib/root-guest-redirect'
-import { AppwriteException } from '@appwrite.io/console'
+import { AppwriteException, OAuthProvider } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import {
   setLastLoginMethod,
@@ -24,6 +24,7 @@ import {
   CONSOLE_OAUTH_PROVIDERS,
   OAUTH_LOGIN_ERROR,
 } from '@/lib/utils/console-oauth'
+import { isPasswordResetRequiredError } from '@/lib/utils/breached-password'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import {
   isPasskeyAutofillAvailable,
@@ -150,7 +151,7 @@ function SignInPage() {
       setLastLoginMethod(provider)
 
       const url = await sdk.forConsole.account.createOAuth2Session({
-        provider: CONSOLE_OAUTH_PROVIDERS[provider],
+        provider: CONSOLE_OAUTH_PROVIDERS[provider] as OAuthProvider,
         success: successUrl,
         failure: failureUrl.toString(),
       })
@@ -254,8 +255,13 @@ function SignInPage() {
     },
     // Only called if account.get() succeeds (no MFA required)
     onSuccess: () => finishSignIn('email'),
-    onError: async (error: unknown) => {
+    onError: async (error: unknown, { email }) => {
       if (await openMfaIfRequired(error)) return
+
+      if (isPasswordResetRequiredError(error)) {
+        navigate({ to: '/recovery', search: { email, reason: 'breached' } })
+        return
+      }
 
       if (error instanceof AppwriteException && error.type === 'user_blocked') {
         showBlocked()

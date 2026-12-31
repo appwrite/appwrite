@@ -10,6 +10,7 @@ use utopia_http::Response;
 use appwrite_core::Result;
 use appwrite_core::bus::events::EmailVerified;
 use appwrite_core::database::documents::{self, Attributes, Token, User};
+use appwrite_core::database::reported;
 use appwrite_core::database::unique_id;
 use appwrite_core::platform::ActionContext;
 use appwrite_core::response::TokenModel;
@@ -172,13 +173,15 @@ pub(crate) async fn reset(
     user.update_history(&mut updates, &new_password, limit);
     updates.put("passwordPwned", pwned.map(Value::Bool).unwrap_or(Value::Null));
     updates.put("passwordUpdate", Timestamp::now().into());
+    updates.put("reset", Value::Bool(false));
     updates.put("hash", Value::from(proof.name()));
     updates.put("hashOptions", proofs::hash_options(proof.as_ref()));
 
     let db = context.db()?;
     let console = context.project().is_console();
+    let invalidate = context.project().auth_bool("invalidateSessions", true);
     context.commit();
-    let spent = Box::pin(db.with_transaction(|| {
+    let spent = Box::pin(reported(db.with_transaction(|| {
         let db = db.clone();
         let user = user.clone();
         let token_id = verified.id().to_owned();
@@ -202,10 +205,13 @@ pub(crate) async fn reset(
             if !guarded {
                 updates.put("emailVerification", Value::Bool(true));
             }
+            if invalidate {
+                crate::changes::invalidate_authentication(&db, &user, None).await?;
+            }
             db.update_document("users", &user.id, updates).await?;
             Ok(Some((document, claimed)))
         }
-    }))
+    })))
     .await?;
     let Some((document, claimed)) = spent else {
         return Err(Error::new(ErrorType::UserInvalidToken));
@@ -214,10 +220,7 @@ pub(crate) async fn reset(
     let stored = db.get_document("users", &user.id, Vec::new(), false).await?;
     let mut fresh = User::from(&stored);
     fresh.sessions = user.sessions.clone();
-    if context.project().auth_bool("invalidateSessions", true) {
-        crate::changes::invalidate_authentication(&db, &fresh, None).await?;
-    }
-    db.purge_cached_document("users", &fresh.id).await?;
+    reported(db.purge_cached_document("users", &fresh.id)).await?;
     if claimed {
         // The recovery verified the address it claimed the account with.
         context.dispatch(&EmailVerified { user: fresh.clone() }).await;

@@ -46,6 +46,20 @@ final class PhoneTest extends TestCase
         $this->assertTrue($this->object->isValid('+919367788755111'));
     }
 
+    public function testAcceptsEveryLocaleCountry(): void
+    {
+        /** @var array<string, string> $phones */
+        $phones = \json_decode((string) \file_get_contents(__DIR__ . '/../../../../app/config/locale/phones.json'), true, 512, JSON_THROW_ON_ERROR);
+
+        // Vatican City was assigned 379 but uses Italy's 39.
+        unset($phones['VA']);
+
+        $refused = \array_filter($phones, fn (string $code): bool => !$this->object->isValid('+' . $code . '1234567'));
+
+        $this->assertNotEmpty($phones);
+        $this->assertSame([], $refused);
+    }
+
     public function testNormalizeRecoversPathEncoding(): void
     {
         $this->assertSame('+15550102680', Phone::normalize('%2B15550102680'));

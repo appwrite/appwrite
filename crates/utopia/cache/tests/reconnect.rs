@@ -11,7 +11,7 @@ use php_std::types::Value;
 use utopia_async::io::{AsyncReadExt, AsyncWriteExt};
 use utopia_async::net::TcpListener;
 use utopia_cache::resp::{self, Reply};
-use utopia_cache::{Adapter, Error, Redis};
+use utopia_cache::{Adapter, Envelope, Error, MessagePack, Redis};
 #[cfg(feature = "memcached")]
 use utopia_cache::{Memcached, MemcachedClient};
 
@@ -68,8 +68,8 @@ async fn server(drops: usize, answer: fn(&[u8]) -> Vec<u8>, framed: bool) -> (u1
 
 fn redis_answer(command: &[u8]) -> Vec<u8> {
     if command.starts_with(b"HGET") {
-        let stored = br#"{"time":4102444800,"data":"reconnect"}"#;
-        [format!("${}\r\n", stored.len()).into_bytes(), stored.to_vec(), b"\r\n".to_vec()].concat()
+        let stored = Envelope::new(MessagePack).encode(&Value::from("reconnect"), 4_102_444_800).expect("encode");
+        [format!("${}\r\n", stored.len()).into_bytes(), stored, b"\r\n".to_vec()].concat()
     } else if command.starts_with(b"CLIENT") || command.starts_with(b"HELLO") {
         b"-ERR unknown command\r\n".to_vec()
     } else {

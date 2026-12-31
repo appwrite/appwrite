@@ -15,7 +15,7 @@ use crate::{Api, DOCUMENTS_WRITE, GROUPS, LABELS};
 use appwrite_core::Error;
 use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::params::SdkOptions;
-use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
+use appwrite_core::platform::{ActionContext, Audit, BoxFuture, Labels, Route};
 use appwrite_core::{Result, params};
 use http::StatusCode;
 use serde_json::Value as Json;
@@ -103,7 +103,16 @@ pub(crate) struct Mutation {
     pub transaction_id: Option<String>,
 }
 
-pub(crate) async fn save(
+pub(crate) fn save<'a>(
+    context: &'a mut ActionContext<'_>,
+    api: Api,
+    operation: Operation,
+    mutation: Mutation,
+) -> BoxFuture<'a, Result<Response>> {
+    Box::pin(save_document(context, api, operation, mutation))
+}
+
+async fn save_document(
     context: &mut ActionContext<'_>,
     api: Api,
     operation: Operation,
@@ -116,7 +125,7 @@ pub(crate) async fn save(
     let mut data = write::data(&data);
     if data.is_empty() && permissions.is_none() {
         return Err(Error::new(match api {
-            Api::Collections => appwrite_core::ErrorType::DocumentMissingPayload,
+            Api::Collections | Api::Documents | Api::Vectors => appwrite_core::ErrorType::DocumentMissingPayload,
             Api::Tables => appwrite_core::ErrorType::RowMissingPayload,
         }));
     }
@@ -142,10 +151,11 @@ pub(crate) async fn save(
     // Only PATCH requires an existing document. PUT reads it only to inherit permissions.
     let caller_provided = permissions.is_some();
     let mut transaction = Document::empty();
+    let mut known = Vec::new();
     let document = if let Some(transaction_id) = &transaction_id {
         transaction = staging::transaction(context, &db, transaction_id).await?;
         if operation == Operation::Update || !caller_provided {
-            let known = staging::known(&db, &transaction).await?;
+            known = staging::known(&db, &transaction).await?;
             staging::staged_document(context, &databases_db, &known, &parents.table, &document_id).await?
         } else {
             Document::default()
@@ -188,16 +198,20 @@ pub(crate) async fn save(
 
     let writes = write::writes(&parents.collection, &[&data], &mut catalog).await?;
     let database_sequence = parents.database_sequence();
-    context.resource_metric(write::METRIC_WRITES, writes.max(1), "database", parents.database.id(), &database_sequence);
+    context.resource_metric(api.writes_metric(), writes.max(1), "database", parents.database.id(), &database_sequence);
 
     if let Some(transaction_id) = &transaction_id {
         let not_ready = || Error::new(appwrite_core::ErrorType::TransactionNotReady);
-        let max = staging::check(context, &transaction, transaction_id, 1, not_ready)?;
+        let max = staging::check(context, api, &transaction, transaction_id, 1, not_ready)?;
         if !privileged {
             // An upsert's right to create or update the document is left to the commit, as in PHP.
             match operation {
                 Operation::Update => {
-                    databases_db.authorize_update(&parents.table, &document, &new_document, None).await
+                    let owner = (api, collection_id.as_str());
+                    let view =
+                        staging::staged_view(context, &databases_db, &known, &parents, owner, &document_id).await?;
+                    let old = view.as_ref().unwrap_or(&document);
+                    databases_db.authorize_update(&parents.table, old, &new_document, None).await
                 }
                 Operation::Upsert => databases_db.authorize_grants(&parents.table, &new_document, None).await,
             }
@@ -290,7 +304,9 @@ pub(crate) async fn save(
                             )
                             .await
                         }
-                        Api::Collections => utopia_database::database::readback::capture_update(write).await,
+                        Api::Collections | Api::Documents | Api::Vectors => {
+                            utopia_database::database::readback::capture_update(write).await
+                        }
                     }
                 };
                 crate::readback::capture_nested(context.extension(), &parents.table, capture).await

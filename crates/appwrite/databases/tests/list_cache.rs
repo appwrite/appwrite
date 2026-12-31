@@ -1,11 +1,13 @@
 //! The list cache's keys, fields and values against what PHP computed for the same inputs
 //! (`fixtures/list_cache.json`, written by `fixtures/list_cache.php` with the actual
-//! `getListCacheKey()`, `getListCacheField()` and the igbinary codec of the Redis cache), byte
+//! `getListCacheKey()`, `getListCacheField()` and the values it saves), byte
 //! for byte.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use appwrite_core::database::cursor::set_cursor;
+use appwrite_databases::Api;
 use appwrite_databases::list_cache::{self, DOCUMENTS, OPERATIONS, TOTAL};
 use php_std::json::Flags;
 use serde_json::Value as Json;
@@ -80,10 +82,21 @@ fn fields_match_php() {
             set_cursor(&mut parsed, cursor.clone());
         }
 
-        for kind in [DOCUMENTS, TOTAL, OPERATIONS] {
-            let field = list_cache::field(&collection, &authorization.roles(), &parsed, kind);
-            assert_eq!(field, format!("{expected}:{kind}"), "{row}");
+        let apis = [
+            ("databases", Api::Collections),
+            ("tablesdb", Api::Tables),
+            ("documentsdb", Api::Documents),
+            ("vectorsdb", Api::Vectors),
+        ];
+        let mut fields = HashSet::new();
+        for (name, api) in apis {
+            for kind in [DOCUMENTS, TOTAL, OPERATIONS] {
+                let field = list_cache::field(api, &collection, &authorization.roles(), &parsed, kind);
+                assert_eq!(field, format!("{}:{expected}:{kind}", text(&fixture["apis"][name])), "{row}");
+                fields.insert(field);
+            }
         }
+        assert_eq!(fields.len(), 4 * 3, "two APIs share a field: {row}");
         checked += 1;
     }
     assert_eq!(checked, 6 * 7 * 8);
@@ -93,16 +106,16 @@ fn fields_match_php() {
 fn values_match_php() {
     let fixture = fixture();
     let values = &fixture["values"];
-    let igbinary = |value: &php_std::Value| php_std::encoding::bin2hex(&php_std::igbinary::serialize(value));
+    let serialized = |value: &php_std::Value| php_std::encoding::bin2hex(&php_std::serialize::serialize(value));
 
     let documents = documents(text(&values["documentsJson"]));
-    assert_eq!(igbinary(&list_cache::documents_value(&documents)), text(&values["documents"]));
+    assert_eq!(serialized(&list_cache::documents_value(&documents)), text(&values["documents"]));
 
     let counts: Vec<i64> = values["operationsList"].as_array().unwrap().iter().map(|c| c.as_i64().unwrap()).collect();
-    assert_eq!(igbinary(&list_cache::operations_value(&counts)), text(&values["operations"]));
+    assert_eq!(serialized(&list_cache::operations_value(&counts)), text(&values["operations"]));
 
     let total = values["totalInt"].as_i64().unwrap();
-    assert_eq!(igbinary(&list_cache::total_value(total)), text(&values["total"]));
+    assert_eq!(serialized(&list_cache::total_value(total)), text(&values["total"]));
 }
 
 /// What a hit reads back: the documents as PHP's `new Document($row)` hydrates them, the counts
@@ -114,7 +127,7 @@ fn cached_values_read_back_as_php_reads_them() {
     let decode = |hex: &str| {
         let bytes =
             (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect::<Vec<_>>();
-        php_std::igbinary::unserialize(&bytes::Bytes::from(bytes)).unwrap()
+        php_std::serialize::unserialize(&bytes, &Default::default()).unwrap().value
     };
 
     let documents = documents(text(&values["documentsJson"]));

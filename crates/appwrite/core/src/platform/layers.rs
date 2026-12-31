@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use futures_util::future::{Either, Ready, ready};
 use http::Method;
 use tower::{Layer, Service};
+use tracing::Instrument;
 use utopia_http::{Request, Response};
 use utopia_pools::Timings;
 
@@ -19,7 +20,72 @@ use super::hooks::init::router;
 use super::hooks::{error, preflight, shutdown};
 use super::{BoxFuture, State};
 use crate::fallback::Fallback;
+use crate::request_id;
 use crate::telemetry::{self, HttpInstruments, Matched, Served};
+
+/// Gives each request its ID ([`crate::request_id`]): the one it arrived with when valid, a new
+/// one otherwise, set on the request for the layers, the routes and PHP ([`crate::fallback`]) and
+/// echoed on the response. Outermost, so every answer carries it. With `span`, the request runs
+/// in a `request` span with its `request.id` and `project.id`, which the lines it logs carry.
+#[derive(Clone)]
+pub(super) struct RequestIdLayer {
+    span: bool,
+}
+
+impl RequestIdLayer {
+    pub(super) fn new(span: bool) -> Self {
+        Self { span }
+    }
+}
+
+impl<S> Layer<S> for RequestIdLayer {
+    type Service = RequestId<S>;
+
+    fn layer(&self, inner: S) -> RequestId<S> {
+        RequestId { inner, span: self.span }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct RequestId<S> {
+    inner: S,
+    span: bool,
+}
+
+impl<S> Service<Request> for RequestId<S>
+where
+    S: Service<Request, Response = Response, Error = Infallible>,
+    S::Future: Send + 'static,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = BoxFuture<'static, Result<Response, Infallible>>;
+
+    fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        self.inner.poll_ready(context)
+    }
+
+    fn call(&mut self, mut request: Request) -> Self::Future {
+        let id = request_id::resolve(request.header(request_id::HEADER));
+        request.set_request_id(request_id::HEADER, id.clone());
+        let span = if self.span {
+            // The project the request names; the one it resolves to is recorded once known.
+            let project = request.header("x-appwrite-project").filter(|project| !project.is_empty());
+            tracing::info_span!("request", request.id = %id, project.id = project)
+        } else {
+            tracing::Span::none()
+        };
+        let response = span.in_scope(|| self.inner.call(request));
+        Box::pin(
+            async move {
+                let mut response = response.await?;
+                response.set_header(request_id::HEADER, id);
+                Ok(response)
+            }
+            .instrument(span),
+        )
+    }
+}
 
 /// Has the PHP API serve a request the inner service declined ([`crate::fallback`]); without a
 /// fallback the refusal is the answer.
@@ -343,11 +409,20 @@ where
 pub(super) struct TelemetryLayer {
     http: HttpInstruments,
     slow: Duration,
+    /// Whose [`super::Hooks::answered`] runs, if any.
+    hooks: Option<Arc<dyn super::Hooks>>,
+    /// The access log ([`telemetry::log_access`]), if on.
+    access: Option<AccessLog>,
 }
 
 impl TelemetryLayer {
-    pub(super) fn new(http: HttpInstruments, slow: Duration) -> Self {
-        Self { http, slow }
+    pub(super) fn new(
+        http: HttpInstruments,
+        slow: Duration,
+        hooks: Option<Arc<dyn super::Hooks>>,
+        access: Option<AccessLog>,
+    ) -> Self {
+        Self { http, slow, hooks, access }
     }
 }
 
@@ -355,14 +430,62 @@ impl<S> Layer<S> for TelemetryLayer {
     type Service = Telemetry<S>;
 
     fn layer(&self, inner: S) -> Telemetry<S> {
-        Telemetry { http: self.http.clone(), slow: self.slow, inner }
+        Telemetry {
+            http: self.http.clone(),
+            slow: self.slow,
+            hooks: self.hooks.clone(),
+            access: self.access.clone(),
+            inner,
+        }
     }
+}
+
+/// The access log's settings and what it reads of the process ([`telemetry::log_access`]).
+#[derive(Clone)]
+pub(super) struct AccessLog {
+    state: Arc<State>,
+    sample_authenticated_2xx_get: f64,
+}
+
+impl AccessLog {
+    /// The access log of `state`'s configuration (`_APP_RUST_ACCESS_LOG`). A shadow process
+    /// writes none: the live process already logs each request it gets a copy of.
+    pub(super) fn new(state: &Arc<State>) -> Option<Self> {
+        let config = state.config.access_log.filter(|_| !state.is_shadow())?;
+        Some(Self { state: state.clone(), sample_authenticated_2xx_get: config.sample_authenticated_2xx_get })
+    }
+
+    /// What the line needs of `request` as it arrived.
+    fn arrived(&self, request: &Request) -> Arrived {
+        let config = &self.state.config;
+        let remote = request.remote_addr().unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+        Arrived {
+            id: request.header(request_id::HEADER).unwrap_or_default().to_owned(),
+            trace_id: request.header(request_id::TRACEPARENT).and_then(request_id::trace_id).map(str::to_owned),
+            body_size: request.body().len(),
+            ip: crate::network::client_ip(remote, request.headers(), &config.trusted_headers, &config.trusted_proxies),
+            host: super::context::trusted_hostname(request, &config.trusted_proxies),
+            user_agent: request.header("user-agent").unwrap_or_default().to_owned(),
+        }
+    }
+}
+
+/// What the access log writes of a request as it arrived.
+struct Arrived {
+    id: String,
+    trace_id: Option<String>,
+    body_size: usize,
+    ip: String,
+    host: String,
+    user_agent: String,
 }
 
 #[derive(Clone)]
 pub(super) struct Telemetry<S> {
     http: HttpInstruments,
     slow: Duration,
+    hooks: Option<Arc<dyn super::Hooks>>,
+    access: Option<AccessLog>,
     inner: S,
 }
 
@@ -384,8 +507,12 @@ where
         let start = Instant::now();
         let method = request.method().to_owned();
         let scheme = request.protocol();
-        let request_size = request.size();
+        let request_size = request.incoming_size();
         let auth = telemetry::auth_scheme(|name| request.header(name).is_some_and(|value| !value.is_empty()));
+        let access = self.access.clone().map(|log| {
+            let arrived = log.arrived(&request);
+            (log, arrived)
+        });
         let mut unfinished = Unfinished {
             slow,
             start,
@@ -393,6 +520,7 @@ where
             path: request.path().to_owned(),
             project: request.header("x-appwrite-project").unwrap_or_default().to_owned(),
             pools: Arc::new(Timings::default()),
+            hooks: self.hooks.clone(),
         };
         let active = http.started(&method, &scheme);
         let pools = unfinished.pools.clone();
@@ -405,9 +533,16 @@ where
         );
         Box::pin(async move {
             let mut response = response.await?;
-            unfinished.finished();
+            let hooks = unfinished.finished();
             let matched = response.extensions_mut().remove::<Matched>();
+            // The request span named the project of the header: recorded when it resolved to another.
+            if let Some(project) =
+                matched.as_ref().map(|m| m.project.as_str()).filter(|p| !p.is_empty() && *p != unfinished.project)
+            {
+                tracing::Span::current().record("project.id", project);
+            }
             let forwarded = response.extensions_mut().remove::<crate::fallback::Forwarded>();
+            let undelivered = response.extensions_mut().remove::<crate::fallback::Undelivered>();
             let served = Served {
                 method: &method,
                 scheme: &scheme,
@@ -418,9 +553,11 @@ where
                 duration: start.elapsed(),
                 pool_wait: pools.wait(),
                 forwarded: forwarded.as_ref().map(|forwarded| forwarded.0.as_str()),
+                undelivered: undelivered.as_ref(),
                 auth: &auth,
             };
             http.ended(&served);
+            http.security(&served, response.extensions().get::<telemetry::ErrorKind>().copied());
             http.write_ended(&served, &pools);
             if served.status == 408 && http.list_timeouts_enabled() {
                 http.list_timeout(&served, response.extensions_mut().remove::<telemetry::ListTimeoutStage>());
@@ -434,13 +571,16 @@ where
                     .is_some_and(|error| error.0 == crate::ErrorType::DatabaseTimeout.name());
                 let (connected, longest) = (telemetry::connected(&pools), telemetry::longest_call(&pools));
                 let limit = answer.state.config.statement_timeout;
-                if telemetry::slow(served.duration, connected, longest, timed_out, limit) {
+                // Outside work takes the place of the time on a connection.
+                let worked = if answer.waits_outside { served.duration } else { connected };
+                if telemetry::slow(served.duration, worked, longest, timed_out, limit) {
                     let hooks = answer.state.hooks.clone();
                     let answer = super::SlowAnswer {
                         state: answer.state,
                         project: answer.project,
                         plan: answer.plan,
                         route: served.route.unwrap_or(""),
+                        waits_outside: answer.waits_outside,
                         status: served.status,
                         total: served.duration,
                         connected,
@@ -454,6 +594,33 @@ where
                 }
             }
             let matched = matched.unwrap_or_default();
+            let measure = response.extensions_mut().remove::<super::Measure>();
+            if let Some(measure) = measure.filter(|_| served.forwarded.is_none())
+                && let Err(panic) = catch_unwind(AssertUnwindSafe(|| measure(served.status, served.duration)))
+            {
+                let error = super::lifecycle::panicked(panic.as_ref()).message;
+                tracing::error!(%error, "An edition's measure of a request panicked");
+            }
+            if served.forwarded.is_none() {
+                answered(hooks.as_deref(), &matched.project, &pools);
+            }
+            if let Some((log, arrived)) = &access {
+                let line = telemetry::Access {
+                    id: &arrived.id,
+                    trace_id: arrived.trace_id.as_deref(),
+                    ip: &arrived.ip,
+                    user_agent: &arrived.user_agent,
+                    host: &arrived.host,
+                    project: &matched.project,
+                    auth: &matched.auth,
+                    resources: &matched.resources,
+                    error: response.extensions().get::<telemetry::ErrorKind>().map(|error| error.0),
+                    request_body_size: arrived.body_size,
+                    response_body_size: response.body_size(),
+                    mode: matched.mode,
+                };
+                telemetry::log_access(&served, &line, log.sample_authenticated_2xx_get);
+            }
             telemetry::log_if_slow(slow, &served, &matched.project, matched.mode, &matched.user, &pools);
             let error = response.extensions_mut().remove::<telemetry::ErrorKind>();
             telemetry::log_unauthorized(&served, &matched.project, matched.mode, error);
@@ -476,11 +643,23 @@ struct Unfinished {
     path: String,
     project: String,
     pools: Arc<Timings>,
+    hooks: Option<Arc<dyn super::Hooks>>,
 }
 
 impl Unfinished {
-    fn finished(&mut self) {
+    fn finished(&mut self) -> Option<Arc<dyn super::Hooks>> {
         self.slow = Duration::ZERO;
+        self.hooks.take()
+    }
+}
+
+/// Runs [`super::Hooks::answered`]. One that panics is reported, and the request ends as it would.
+fn answered(hooks: Option<&dyn super::Hooks>, project: &str, pools: &Timings) {
+    let Some(hooks) = hooks else { return };
+    let answered = super::Answered { project, pools };
+    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| hooks.answered(&answered))) {
+        let error = super::lifecycle::panicked(panic.as_ref()).message;
+        tracing::error!(%error, "A hook for an ended request panicked");
     }
 }
 
@@ -494,6 +673,7 @@ impl Drop for Unfinished {
             &self.project,
             &self.pools,
         );
+        answered(self.hooks.take().as_deref(), &self.project, &self.pools);
     }
 }
 
@@ -546,7 +726,10 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use futures_util::FutureExt;
+    use utopia_pools::Hold;
     use utopia_telemetry::{Kind, MemoryTelemetry, Telemetry};
 
     use super::*;
@@ -596,7 +779,7 @@ mod tests {
         assert!(!crate::shadow::was_shed(), "the mark stays with its request");
     }
 
-    /// Answers once `answer` is set; until then, its future is pending.
+    /// Answers once `answer` is set; until then, its future holds a connection and is pending.
     #[derive(Clone)]
     struct Inner {
         answer: bool,
@@ -612,7 +795,13 @@ mod tests {
         }
 
         fn call(&mut self, _request: Request) -> Self::Future {
-            if self.answer { Box::pin(async { Ok(Response::new()) }) } else { Box::pin(std::future::pending()) }
+            if self.answer {
+                return Box::pin(async { Ok(Response::new()) });
+            }
+            Box::pin(async {
+                Timings::held_for("console", Hold::Read, Duration::from_millis(1));
+                std::future::pending().await
+            })
         }
     }
 
@@ -1023,6 +1212,9 @@ mod tests {
             let mut service = FallbackLayer::new(Some(Arc::new(fallback))).layer(Declining { reason: "disabled" });
             let request = Request::new("POST", "/v1/users", [("host", "localhost")], bytes::Bytes::from_static(b"{}"));
             let response = service.call(request).await.unwrap();
+            let undelivered = response.extensions().get::<crate::fallback::Undelivered>().unwrap();
+            let kind = first_try.unwrap_or("unconfirmed");
+            assert_eq!((undelivered.reason.as_str(), undelivered.kind), ("disabled", kind), "{endpoint}");
             let answered = (response.status_code(), Fallback::declined(&response));
             assert_eq!(answered, (if unknown { 500 } else { 503 }, false), "{endpoint}");
             let body = response.into_http().into_body().collect().await.unwrap().to_bytes();
@@ -1136,24 +1328,43 @@ mod tests {
         Request::new("GET", "/v1/users", [("host", "localhost")], bytes::Bytes::new())
     }
 
+    /// The project and the pools of each request that ended.
+    #[derive(Default)]
+    struct Ended(Mutex<Vec<(String, Vec<String>)>>);
+
+    impl super::super::Hooks for Ended {
+        fn answered(&self, answered: &super::super::Answered<'_>) {
+            let mut pools: Vec<_> = answered.pools.seconds().iter().map(|second| second.pool().to_owned()).collect();
+            // A hold over the turn of a second counts in both.
+            pools.dedup();
+            self.0.lock().unwrap().push((answered.project.to_owned(), pools));
+        }
+    }
+
     #[test]
     fn a_request_dropped_mid_flight_is_no_longer_active() {
         let telemetry = MemoryTelemetry::new();
+        let ended = Arc::new(Ended::default());
         let mut service =
-            TelemetryLayer::new(HttpInstruments::new(&telemetry), Duration::ZERO).layer(Inner { answer: false });
-        let mut future = service.call(request());
+            TelemetryLayer::new(HttpInstruments::new(&telemetry), Duration::ZERO, Some(ended.clone()), None)
+                .layer(Inner { answer: false });
+        let mut request = request();
+        request.set_header("x-appwrite-project", "shop");
+        let mut future = service.call(request);
         assert!((&mut future).now_or_never().is_none());
         assert_eq!(active(&telemetry), 1.0);
+        assert!(ended.0.lock().unwrap().is_empty());
         drop(future);
         assert_eq!(active(&telemetry), 0.0);
+        assert_eq!(*ended.0.lock().unwrap(), [("shop".to_owned(), vec!["console".to_owned()])]);
         assert!(telemetry.values(Kind::Histogram, "http.server.request.duration").is_none());
     }
 
     #[test]
     fn a_completed_request_is_recorded_and_no_longer_active() {
         let telemetry = MemoryTelemetry::new();
-        let mut service =
-            TelemetryLayer::new(HttpInstruments::new(&telemetry), Duration::ZERO).layer(Inner { answer: true });
+        let mut service = TelemetryLayer::new(HttpInstruments::new(&telemetry), Duration::ZERO, None, None)
+            .layer(Inner { answer: true });
         assert!(service.call(request()).now_or_never().is_some());
         assert_eq!(active(&telemetry), 0.0);
         assert_eq!(telemetry.values(Kind::Histogram, "http.server.request.duration").unwrap().len(), 1);

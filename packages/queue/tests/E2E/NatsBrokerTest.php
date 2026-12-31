@@ -23,7 +23,6 @@ use Utopia\NATS\Transport\Transport;
 use Utopia\Queue\Adapter\Swoole;
 use Utopia\Queue\Broker\Nats;
 use Utopia\Queue\Broker\Provisioning;
-use Utopia\Queue\Codec\Igbinary;
 use Utopia\Queue\Message;
 use Utopia\Queue\Queue;
 
@@ -668,18 +667,6 @@ final class NatsBrokerTest extends TestCase
         // The batch writes one Headers per message; a shared one would carry the
         // first message's Nats-Msg-Id onto every later message and collapse them.
         $this->assertSame(2, $this->broker->getQueueSize($many));
-
-        if (!\function_exists('igbinary_serialize')) {
-            return;
-        }
-
-        $binary = new Queue('t_' . substr(md5(uniqid('', true)), 0, 8));
-        $broker = new Nats(Connection::connect($url), codec: new Igbinary());
-        $broker->publish($binary, ['task' => 'd']);
-
-        $stored = $js->getLastMessage('Q_' . strtoupper($binary->name), 'q.' . strtolower($binary->name) . '.normal');
-        $this->assertSame('application/vnd.php.igbinary', $stored->headers?->get('Content-Type'));
-        $broker->close();
     }
 
     public function testCollidingQueueNamesFailLoud(): void

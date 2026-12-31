@@ -12,7 +12,7 @@ publish = false
 appwrite-core.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
-crc32fast.workspace = true
+flate2.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 http.workspace = true
@@ -30,7 +30,6 @@ utopia-cache.workspace = true
 utopia-client.workspace = true
 utopia-compression = { workspace = true, default-features = false, features = ["zlib", "zstd"] }
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
-utopia-dsn.workspace = true
 utopia-http.workspace = true
 # Previews: pure-Rust codecs, libwebp (lossy WebP), ravif (pure-Rust AVIF encoding fallback),
 # and libheif (AVIF/HEIC decoding, AVIF encoding, and HEIC encoding when an HEVC plugin is present).
@@ -40,6 +39,8 @@ utopia-query.workspace = true
 utopia-storage = { workspace = true, features = ["s3"] }
 utopia-system.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
+
+zstd = { version = "0.14.3", default-features = false }
 
 [dev-dependencies]
 base64.workspace = true

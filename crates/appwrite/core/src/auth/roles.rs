@@ -6,6 +6,11 @@ pub const ADMIN: &str = "admin";
 pub const DEVELOPER: &str = "developer";
 pub const OWNER: &str = "owner";
 pub const KEYS: &str = "keys";
+/// The role an OAuth2 client has of its own.
+pub const OAUTH2_CLIENT: &str = "oauth2_client";
+
+/// The roles that say who is calling. No membership grants them.
+pub const RESERVED: &[&str] = &[GUESTS, USERS, KEYS, OAUTH2_CLIENT];
 
 const GUEST_SCOPES: &[&str] = &[
     "global",

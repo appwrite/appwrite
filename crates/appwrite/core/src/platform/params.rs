@@ -24,6 +24,7 @@ use crate::database::{
     collections::{self, Schema, StaticSchema},
     cursor,
     documents::{self, Device, Team, User},
+    filters,
 };
 use crate::locale::phones::Phones;
 use crate::locale::places::{Catalog, Places};
@@ -84,11 +85,25 @@ impl<'a> ActionContext<'a> {
         self.0.db()
     }
 
+    /// `$cache`: the cache every process of this server shares.
+    pub fn cache(&self) -> Arc<utopia_cache::Cache> {
+        self.0.state.cache.clone()
+    }
+
     /// [`super::Hooks::user_created`]: the edition's check of a user `Users\Base::createUser` just
-    /// inserted into `db`.
+    /// inserted into `db`. A user it refuses is not announced.
     pub async fn user_created(&mut self, db: &Database, user: &Document) -> Result<()> {
         let hooks = self.0.state.hooks.clone();
-        hooks.user_created(&*self.0, db, user).await
+        let checked = hooks.user_created(&*self.0, db, user).await;
+        if checked.is_err() {
+            self.forget_user(user.id());
+        }
+        checked
+    }
+
+    /// Leaves out the `users.[userId].create` event of a user the request created and removed again.
+    pub fn forget_user(&mut self, id: &str) {
+        self.0.listened.lock().unwrap_or_else(|e| e.into_inner()).users.retain(|created| created.id() != id);
     }
 
     /// [`Context::dispatch`]: runs the listeners of `event`.
@@ -107,12 +122,17 @@ impl<'a> ActionContext<'a> {
         if self.is_shadow() || !self.single_organization() {
             return section.await;
         }
-        let lock = Distributed::new(self.0.state.lock.redis().clone(), "console:organizations:create", 600);
+        let lock = Distributed::new(self.0.state.lock.leases(), "console:organizations:create", 600);
         match lock.with_lock(Wait::For(std::time::Duration::from_secs(3)), section).await {
             Ok(result) => result,
             Err(utopia_lock::Error::Contention(_)) => Err(crate::Error::new(crate::ErrorType::GeneralResourceLocked)),
             Err(_) => Err(crate::Error::new(crate::ErrorType::GeneralServerError)),
         }
+    }
+
+    /// The locks requests share with the PHP API and the workers.
+    pub fn locks(&self) -> &crate::locking::Locking {
+        &self.0.state.lock
     }
 
     pub async fn validate_membership_delete(&self, db: &Database, team: &Team, profile: &User) -> Result<()> {
@@ -141,6 +161,35 @@ impl<'a> ActionContext<'a> {
         self.0.platform_db()
     }
 
+    /// A later schedule write can fail after the function is durable. Invalidate
+    /// subscribers before that write, since an error skips normal shutdown.
+    pub async fn purge_function_events(&self, db: &Database) -> Result<()> {
+        let project = self.project();
+        if project.is_console() || project.id.is_empty() || self.is_shadow() || crate::shadow::dry_run().is_some() {
+            return Ok(());
+        }
+        let key = super::hooks::resources::database_listeners::function_events_key(db, &project.id).await;
+        // Redis returns the number of removed data fields. Zero still clears
+        // the lease, whereas a refused or failed command confirms nothing.
+        self.0
+            .state
+            .cache
+            .purge(&key, "")
+            .await
+            .map_err(|_| crate::Error::new(crate::ErrorType::GeneralCacheUnavailable))?;
+        self.0.listened.lock().unwrap_or_else(|e| e.into_inner()).functions = false;
+        Ok(())
+    }
+
+    /// Open a named project's database under the current request's scope and authorization.
+    pub fn project_db(&self, project: &Project) -> Result<Database> {
+        self.0.project_db(project)
+    }
+
+    pub fn provider_cache(&self) -> Arc<utopia_cache::Cache> {
+        Arc::clone(&self.0.state.cache)
+    }
+
     /// Ping the configured cache without exposing adapter errors.
     pub async fn cache_health(&self) -> Result<()> {
         check_cache_health(&self.0.state.cache).await
@@ -149,6 +198,12 @@ impl<'a> ActionContext<'a> {
     /// Check the publisher connection without publishing a message.
     pub async fn pubsub_health(&self) -> Result<()> {
         super::state::check_pubsub_health(self.0.state.pubsub.clone()).await
+    }
+
+    /// The jobs waiting on `queue`, or with `failed` those it could not get through. `None` when
+    /// the broker cannot count.
+    pub async fn queue_size(&self, queue: &str, failed: bool) -> std::result::Result<Option<u64>, String> {
+        self.0.state.publisher.size(queue, failed).await
     }
 
     /// Database health exposes pool aliases and elapsed milliseconds in configuration order.
@@ -163,6 +218,11 @@ impl<'a> ActionContext<'a> {
         self.0.commit();
     }
 
+    /// Run only after deciding this request can finish without handing it back to PHP.
+    pub async fn check_action_limit(&mut self, key: String, limit: i64, seconds: i64) -> Result<()> {
+        super::hooks::init::abuse::action_limit(self.0, key, limit, seconds).await
+    }
+
     /// Check this and [`crate::shadow::dry_run`] before external delivery.
     pub fn is_shadow(&self) -> bool {
         self.0.state.is_shadow()
@@ -171,6 +231,11 @@ impl<'a> ActionContext<'a> {
     /// The plan limit for a single transaction, if one is configured.
     pub fn transaction_size_limit(&self) -> Option<i64> {
         self.0.transaction_size_limit()
+    }
+
+    /// The most documents a bulk write answers with.
+    pub fn database_batch_limit(&self) -> i64 {
+        self.0.database_batch_limit()
     }
 
     /// Consume a value prepared by a request hook exactly once.
@@ -212,6 +277,24 @@ impl<'a> ActionContext<'a> {
         Ok((documents::all(&page), total))
     }
 
+    /// For plain platform lists, count only when the page cannot determine the total.
+    pub async fn search_platform_page<T: for<'d> From<&'d Document>>(
+        &self,
+        db: &Database,
+        collection: &str,
+        mut queries: Queries,
+        total: bool,
+    ) -> Result<(Vec<T>, i64)> {
+        queries.default_limit(25);
+        let (page, total) = self.0.search_with_page_total(db, collection, queries.into_inner(), total, true).await?;
+        Ok((documents::all(&page), total))
+    }
+
+    /// Observe other compute lists already using this project's read pool, without reserving a connection.
+    pub fn observe_compute_list(&self, db: &Database) -> Option<crate::share::ComputeList> {
+        self.0.state.compute_lists.as_ref()?.observe(db, &self.0.project.id, self.0.route.path())
+    }
+
     /// Reserve the project's share before taking a connection. Shadow reads
     /// already have a separate pool that bounds their concurrency.
     pub async fn list_share(&mut self, db: &Database) -> Result<Option<Arc<Share>>> {
@@ -221,12 +304,35 @@ impl<'a> ActionContext<'a> {
         self.0.state.shares.take(db, &self.0.project.id, self.0.route.path()).await
     }
 
+    /// A key that is not stored. It names the organization that owns the project now, so that a transfer
+    /// revokes it.
+    pub fn ephemeral_project_key(&self, scopes: &[String], duration: i64) -> String {
+        let project = self.project();
+        let claims = [
+            (crate::auth::PURPOSE_CLAIM, crate::auth::PURPOSE.into()),
+            ("projectId", project.id.as_str().into()),
+            ("projectSequence", project.sequence.as_str().into()),
+            ("teamInternalId", project.team_internal_id.as_str().into()),
+            ("scopes", scopes.into()),
+        ];
+        let claims = claims.into_iter().map(|(name, value)| (name.to_owned(), value)).collect();
+        let token = crate::auth::jwt::encode(&self.0.state.config.signing_key, claims, duration);
+
+        format!("ephemeral_{token}")
+    }
+
     pub fn session_jwt(&self, user_id: &str, session_id: &str, duration: i64) -> String {
         let mut claims = serde_json::Map::new();
         claims.insert("projectId".into(), Value::String(self.project().id.clone()));
         claims.insert("userId".into(), Value::String(user_id.to_owned()));
         claims.insert("sessionId".into(), Value::String(session_id.to_owned()));
         crate::auth::jwt::encode(&self.0.state.config.signing_key, claims, duration)
+    }
+
+    /// The `team` resource: the `$id` and `$sequence` of the organization the request acts on.
+    pub async fn team(&self) -> Result<Option<(String, String)>> {
+        let db = self.0.platform_db()?;
+        super::hooks::resources::team::load_team(&db, self.0).await
     }
 
     pub fn project(&self) -> &Project {
@@ -250,6 +356,16 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.account_model(self.0, user)
     }
 
+    /// [`super::Hooks::database_models`].
+    pub fn database_models<'b>(
+        &'b self,
+        db: &'b Database,
+        product: &'b str,
+        documents: &'b [Document],
+    ) -> BoxFuture<'b, Result<Option<Vec<crate::response::rules::Content>>>> {
+        self.0.state.hooks.database_models(self.0, db, product, documents)
+    }
+
     pub fn session_id(&self) -> Option<&str> {
         self.0.session.as_ref().map(|session| session.id.as_str())
     }
@@ -258,12 +374,27 @@ impl<'a> ActionContext<'a> {
         self.0.auth_device().await
     }
 
+    /// Effective request scopes for jobs that continue under the caller's grant.
+    pub fn request_scopes(&self) -> &[String] {
+        &self.0.scopes
+    }
+
+    pub fn has_key_header(&self) -> bool {
+        !self.0.request.header_or_empty("x-appwrite-key").is_empty()
+    }
+
     pub fn has_scope(&self, scope: &str) -> bool {
         self.0.scopes.iter().any(|granted| granted == scope)
     }
 
     pub fn is_key(&self) -> bool {
         self.0.is_key()
+    }
+
+    /// Whether the request may grant `scopes`, such as to a function or site: a key grants no scope
+    /// it does not hold (`Key::mayGrant()`).
+    pub fn may_grant<'s>(&self, scopes: impl IntoIterator<Item = &'s String>) -> bool {
+        self.0.key.as_ref().is_none_or(|key| scopes.into_iter().all(|scope| key.scopes.contains(scope)))
     }
 
     /// Whether the GraphQL API made the request for its caller.
@@ -291,6 +422,10 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.function_attributes(self.0)
     }
 
+    pub fn key_attributes(&self) -> &'static [ModelAttribute] {
+        self.0.state.hooks.key_attributes(self.0)
+    }
+
     pub fn site_attributes(&self) -> &'static [ModelAttribute] {
         self.0.state.hooks.site_attributes(self.0)
     }
@@ -301,6 +436,22 @@ impl<'a> ActionContext<'a> {
 
     pub fn team_model(&self, team: &Team) -> Option<Extension> {
         self.0.state.hooks.team_model(self.0, team)
+    }
+
+    pub fn alert_registry(&self) -> super::AlertRegistry {
+        self.0.state.hooks.alert_registry()
+    }
+
+    pub fn monitor_model(&self) -> Result<Option<super::ModelExtension>> {
+        self.0.state.hooks.monitor_model(self.0)
+    }
+
+    pub fn alert_model(&self) -> Result<Option<super::ModelExtension>> {
+        self.0.state.hooks.alert_model(self.0)
+    }
+
+    pub fn policies(&self) -> &'static [super::ProjectPolicy] {
+        self.0.state.hooks.policies()
     }
 
     pub fn render(&self) -> Render {
@@ -331,6 +482,13 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.password_validator(self.0, password, user).await
     }
 
+    /// The range of a file the request asks for: `None` without a `Range` header, `Some(None)` when
+    /// it is malformed.
+    pub fn range(&self) -> Option<Option<utopia_http::Range>> {
+        let header = self.0.request.header_line("range").unwrap_or_default();
+        (!header.is_empty() && header != "0").then(|| self.0.request.range())
+    }
+
     pub fn user_agent(&self, default: &str) -> String {
         self.0.user_agent(default)
     }
@@ -350,6 +508,26 @@ impl<'a> ActionContext<'a> {
     pub fn queue_delete(&mut self, kind: &str, document: Value) {
         let message = crate::event::delete_message(&self.project().message_payload(), kind, document);
         self.0.events.deletes.push(message);
+    }
+
+    /// [`Self::queue_delete`], published now rather than after the answer.
+    pub async fn enqueue_delete(&self, kind: &str, document: Value) {
+        let message = crate::event::delete_message(&self.project().message_payload(), kind, document);
+        self.0.enqueue(&self.0.state.config.queue_deletes, &message).await;
+    }
+
+    /// Publish once after a committed write. An error may follow broker acceptance,
+    /// so never retry, and answer only a full queue in the broker's words. While the
+    /// queue is known to be disconnected the job is not kept for the next connection.
+    pub async fn enqueue_required<T: Serialize>(&self, queue: &str, message: &T) -> Result<()> {
+        Ok(self.0.state.publisher.publish_required(queue, message).await?)
+    }
+
+    /// Synchronous cleanup for actions where a publisher exception fails the request. What it cleans up
+    /// after is already deleted, so the job may be kept for the next connection.
+    pub async fn enqueue_delete_required(&self, kind: &str, document: Value) -> Result<()> {
+        let message = crate::event::delete_message(&self.project().message_payload(), kind, document);
+        Ok(self.0.state.publisher.publish(&self.0.state.config.queue_deletes, &message).await?)
     }
 
     pub fn event_param(&mut self, key: &str, value: impl Into<String>) {
@@ -423,6 +601,31 @@ impl<'a> ActionContext<'a> {
         &self.0.state.runtime_stages
     }
 
+    pub fn site_frameworks(&self) -> Option<&[crate::sites::Framework]> {
+        self.0.state.site_frameworks.as_deref()
+    }
+
+    pub fn site_templates(&self) -> Option<&[crate::sites::Template]> {
+        self.0.state.site_templates.as_deref()
+    }
+
+    /// The frameworks and templates of Functions; `None` when this server lacks their files.
+    pub fn compute(&self) -> Option<&crate::compute::Catalogs> {
+        self.0.state.compute.as_ref()
+    }
+
+    /// The plan of the request's project ([`super::Hooks::plan`]).
+    pub fn plan(&self) -> Option<serde_json::Map<String, Value>> {
+        self.0.state.hooks.plan(self.0)
+    }
+
+    /// The permissions of a function, a site or a variable of either in the request's project
+    /// ([`super::Hooks::compute_permissions`]).
+    pub fn compute_permissions(&self) -> Vec<String> {
+        let project = self.project();
+        self.0.state.hooks.compute_permissions(project.team_id.as_deref().unwrap_or_default(), &project.id)
+    }
+
     pub fn organization_scopes(&self) -> Option<&[crate::console::Scope]> {
         self.0.state.organization_scopes.as_deref()
     }
@@ -433,6 +636,100 @@ impl<'a> ActionContext<'a> {
         locale: String,
     ) -> Option<crate::console::email::EmailTemplate> {
         crate::console::email::render(&self.0.state, template_id, locale).await
+    }
+
+    /// The built-in texts a project's email template falls back to.
+    pub async fn email_texts(&self, template_id: &str, locale: &str) -> Option<crate::console::email::Texts> {
+        crate::console::email::texts(&self.0.state, template_id, locale, true).await
+    }
+
+    /// The answer of every route that shows the project, `row` being it as stored. Formats before 1.9.5
+    /// have another shape, which PHP serves.
+    pub fn project_answer(&self, row: &Document) -> Result<serde_json::Map<String, Value>> {
+        let render = self.render();
+        let model = crate::response::project::ProjectModel::new(row, &self.0.state.switches, render);
+        let Value::Object(mut answer) =
+            serde_json::to_value(&model).map_err(|error| crate::Error::internal(error.to_string()))?
+        else {
+            return Err(crate::Error::internal("The project is not an object"));
+        };
+        self.0.state.hooks.project_model(self.0, row, &mut answer);
+        if render.before(2, 3, 0) {
+            answer.insert("devKeys".to_owned(), Value::Array(Vec::new()));
+        }
+
+        Ok(answer)
+    }
+
+    pub fn video_codec_enabled(&self, codec: &str) -> bool {
+        self.0.state.video_codecs.iter().any(|enabled| enabled == codec)
+    }
+
+    /// Write `updates` to the request's project. The next request of any process reads them.
+    /// The stored row after the update, without its platforms, keys and webhooks.
+    pub async fn update_project(&mut self, updates: Document) -> Result<Document> {
+        let db = self.platform_db()?;
+        let id = self.project().id.clone();
+        self.commit();
+        let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
+        let write = db.skip_filters(Some(skipped.as_slice()), db.update_document("projects", &id, updates));
+        let project = db.authorization().skip(write).await?;
+        self.forget_project(&db).await?;
+        Ok(project)
+    }
+
+    /// Work the updates out from the locked row, so concurrent changes to the same attribute are kept.
+    pub async fn change_project<T: Send>(
+        &mut self,
+        change: impl Fn(&Document) -> Result<(Document, T)> + Send + Sync,
+    ) -> Result<(Document, T)> {
+        let db = self.platform_db()?;
+        let id = self.project().id.clone();
+        db.authorization().skip(self.change_project_by_id(&db, &id, change)).await
+    }
+
+    /// [`Self::change_project`] for a console route, which names the project in its path: with the
+    /// permissions `db` has, so that a caller reaches only the projects they may change.
+    pub async fn change_project_by_id<T: Send>(
+        &mut self,
+        db: &Database,
+        id: &str,
+        change: impl Fn(&Document) -> Result<(Document, T)> + Send + Sync,
+    ) -> Result<(Document, T)> {
+        self.commit();
+        let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
+        let transaction = db.with_transaction(|| async {
+            let row = db.get_document("projects", id, Vec::new(), true).await?;
+            if row.is_empty() {
+                return Ok(Err(crate::Error::new(crate::ErrorType::ProjectNotFound)));
+            }
+            let (updates, result) = match change(&row) {
+                Ok(changed) => changed,
+                Err(error) => return Ok(Err(error)),
+            };
+            let project = db.update_document("projects", id, updates).await?;
+            Ok(Ok((project, result)))
+        });
+        let changed = db.skip_filters(Some(skipped.as_slice()), transaction).await??;
+        // A concurrent read can cache the old row before the transaction commits.
+        self.forget_project_by_id(db, id).await?;
+        Ok(changed)
+    }
+
+    /// The project's document carries its platforms, keys and webhooks. Call this after changing one.
+    pub async fn forget_project(&self, db: &Database) -> Result<()> {
+        self.forget_project_by_id(db, &self.project().id).await
+    }
+
+    pub async fn forget_project_by_id(&self, db: &Database, id: &str) -> Result<()> {
+        db.purge_cached_document("projects", id).await?;
+        self.forget_local_project(id);
+        Ok(())
+    }
+
+    /// Drop the in-process copy when the database has already purged its document cache.
+    pub fn forget_local_project(&self, id: &str) {
+        self.0.state.projects.forget(id);
     }
 
     pub async fn check_rule_domain(&self, domain: &str) -> Result<()> {
@@ -451,15 +748,11 @@ impl<'a> ActionContext<'a> {
         self.0.state.avatars.font.clone()
     }
 
-    pub fn generated_avatar_png(&mut self, data: Vec<u8>) -> super::Reply {
-        self.0.response_headers.push(("cache-control", "private, max-age=3888000".to_owned()));
-        super::Reply::with_body(utopia_http::StatusCode::OK, "image/png", data)
-    }
-
-    pub fn avatar_png(&mut self, data: Vec<u8>) -> super::Reply {
+    /// An image, kept by clients as `cache_control` says.
+    pub fn image(&mut self, mime_type: &str, data: impl Into<bytes::Bytes>, cache_control: &str) -> super::Reply {
         // PHP appends this after the cache hook's miss headers.
-        self.0.response_headers.push(("cache-control", "private, max-age=2592000".to_owned()));
-        super::Reply::with_body(utopia_http::StatusCode::OK, "image/png", data)
+        self.0.response_headers.push(("cache-control", cache_control.to_owned()));
+        super::Reply::with_body(utopia_http::StatusCode::OK, mime_type, data)
     }
 
     pub fn console_variables(&self) -> Option<&crate::console::variables::Settings> {
@@ -572,6 +865,36 @@ impl Input for ProjectUid {
 impl Parameter for ProjectUid {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "UID", "injections": ["dbForProject"]})
+    }
+}
+
+/// UID length depends on the platform database adapter.
+pub struct PlatformUid;
+impl Input for PlatformUid {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.platform_db()?;
+        context.required_str(name, &crate::validators::uid_for(&db))
+    }
+}
+impl Parameter for PlatformUid {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "UID", "injections": ["dbForPlatform"]})
+    }
+}
+
+/// A [`CustomId`] whose length depends on the platform database adapter.
+pub struct PlatformCustomId;
+impl Input for PlatformCustomId {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.platform_db()?;
+        context.required_str(name, &crate::validators::ProjectCustomId(db.max_uid_length()))
+    }
+}
+impl Parameter for PlatformCustomId {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "CustomId", "injections": ["dbForPlatform"]})
     }
 }
 
@@ -693,6 +1016,42 @@ impl Parameter for StaticQueries {
     }
 }
 
+/// Only `limit` and `offset`: `new Base([new Limit(), new Offset()])`.
+pub struct LimitOffset;
+
+impl Parameter for LimitOffset {
+    fn metadata(&self) -> Value {
+        StaticQueries("LimitOffset").metadata()
+    }
+}
+
+impl Input for LimitOffset {
+    type Output = Slice;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Slice> {
+        use utopia_database::validator::{queries::base, query};
+        let validator = base::Queries::new(
+            vec![Arc::new(query::limit::Limit::default()), Arc::new(query::offset::Offset::default())],
+            0,
+        );
+        let queries = Query::group_by_type(&context.named_queries(name, &validator)?)?;
+        let size = |value: i64| usize::try_from(value).unwrap_or_default();
+        Ok(Slice { offset: queries.offset.map_or(0, size), limit: queries.limit.map_or(usize::MAX, size) })
+    }
+}
+
+/// The part of a list a caller asked for.
+pub struct Slice {
+    offset: usize,
+    limit: usize,
+}
+
+impl Slice {
+    pub fn of<T>(&self, items: Vec<T>) -> Vec<T> {
+        items.into_iter().skip(self.offset).take(self.limit).collect()
+    }
+}
+
 /// Runtime counterpart of the PHP-only static query declaration.
 pub struct StaticQueryList(pub &'static StaticSchema, pub &'static str);
 
@@ -734,6 +1093,25 @@ impl Parameter for ExtendedQueries {
     }
 }
 
+/// A [`QueryList`] whose fields the API names differently than the collection stores them, as
+/// `(name, stored)`. Both names are accepted.
+pub struct AliasedQueries(pub QueryList, pub &'static [(&'static str, &'static str)]);
+
+impl Input for AliasedQueries {
+    type Output = Queries;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Queries> {
+        let Self(QueryList(schema, _), aliases) = self;
+        context.aliased_queries(name, &schema.validator(), aliases).map(Queries)
+    }
+}
+
+impl Parameter for AliasedQueries {
+    fn metadata(&self) -> Value {
+        self.0.metadata()
+    }
+}
+
 /// Accept select queries only for fields exposed by this route.
 pub struct SelectableQueries(pub QueryList, pub &'static [&'static str]);
 
@@ -762,6 +1140,24 @@ impl Queries {
     pub fn search(&mut self, term: &str) {
         if !term.is_empty() {
             self.push(Query::search("search", term));
+        }
+    }
+
+    /// Name the stored attribute in filters and orders, also inside `and` and `or`.
+    pub fn rename(&mut self, public: &[&str], stored: &str) {
+        self.0.iter_mut().for_each(|query| rename(query, public, stored));
+    }
+
+    /// Convert the values of filters on `attributes`, also inside `and` and `or`. `convert` gets the
+    /// filter's method, the position of the value and the value.
+    pub fn convert(&mut self, attributes: &[&str], convert: fn(utopia_query::Method, usize, i64) -> i64) {
+        self.0.iter_mut().for_each(|query| convert_values(query, attributes, convert));
+    }
+
+    /// Apply a limit only when the caller supplied none.
+    pub fn default_limit(&mut self, limit: i64) {
+        if !self.0.iter().any(|query| query.method() == utopia_query::Method::Limit) {
+            self.push(Query::limit(limit));
         }
     }
 
@@ -802,10 +1198,55 @@ impl Queries {
     }
 }
 
+fn convert_values(
+    query: &mut utopia_query::Query,
+    attributes: &[&str],
+    convert: fn(utopia_query::Method, usize, i64) -> i64,
+) {
+    use utopia_query::{Array, Method, Object, Value};
+
+    let method = query.method();
+    let nested = matches!(method, Method::And | Method::Or);
+    if !nested && !attributes.contains(&query.attribute()) {
+        return;
+    }
+
+    let mut values = Array::with_capacity(query.values().len());
+    for (position, (key, value)) in query.values().iter().enumerate() {
+        let mut value = value.clone();
+        match &mut value {
+            Value::Ext(Object::Query(child)) if nested => convert_values(child, attributes, convert),
+            Value::Int(number) if !nested => *number = convert(method, position, *number),
+            _ => {}
+        }
+        values.set(key.to_owned(), value);
+    }
+    query.set_values(values);
+}
+
+fn rename(query: &mut utopia_query::Query, public: &[&str], stored: &str) {
+    use utopia_query::{Array, Method, Object, Value};
+
+    if matches!(query.method(), Method::And | Method::Or) {
+        let mut values = Array::with_capacity(query.values().len());
+        for (index, value) in query.values().iter() {
+            let mut value = value.clone();
+            if let Value::Ext(Object::Query(child)) = &mut value {
+                rename(child, public, stored);
+            }
+            values.set(index.to_owned(), value);
+        }
+        query.set_values(values);
+    } else if public.contains(&query.attribute()) {
+        query.set_attribute(stored);
+    }
+}
+
 pub struct Param<K> {
     pub name: &'static str,
     pub input: K,
     pub description: &'static str,
+    pub example: Option<&'static str>,
 }
 
 impl<K: Input> Param<K> {
@@ -819,6 +1260,9 @@ impl<K: Parameter> Param<K> {
         let mut value = self.input.metadata();
         value["name"] = self.name.into();
         value["description"] = self.input.description(self.description).into();
+        if let Some(example) = self.example {
+            value["example"] = example.into();
+        }
         value
     }
 }
@@ -826,7 +1270,15 @@ impl<K: Parameter> Param<K> {
 #[macro_export]
 macro_rules! param {
     ($name:literal, $input:expr, $description:literal) => {
-        $crate::platform::params::Param { name: $name, input: $input, description: $description }
+        $crate::platform::params::Param { name: $name, input: $input, description: $description, example: None }
+    };
+    ($name:literal, $input:expr, $description:literal, example: $example:literal) => {
+        $crate::platform::params::Param {
+            name: $name,
+            input: $input,
+            description: $description,
+            example: Some($example),
+        }
     };
 }
 
@@ -841,7 +1293,7 @@ macro_rules! param {
 /// params! { Params {
 ///     team_id: param!("teamId", Uid, "Team ID."),
 ///     queries: param!("queries", QueryList(&collections::MEMBERSHIPS, "Memberships"), "Filters."),
-///     search: param!("search", Text(256, ""), "Search term."),
+///     search: param!("search", Text(256, ""), "Search term.", example: "admins"),
 ///     total: param!("total", Bool(true), "Count results."),
 /// } }
 /// async fn action(_: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
@@ -859,6 +1311,7 @@ macro_rules! param {
 /// let spec = ROUTE.spec().unwrap();
 /// assert_eq!(spec["params"][0]["name"], "teamId");
 /// assert_eq!(spec["params"][2]["max"], 256);
+/// assert_eq!(spec["params"][2]["example"], "admins");
 /// assert_eq!(spec["params"][3]["default"], true);
 /// assert_eq!(spec["responses"][0]["model"], "membershipList");
 /// ```
@@ -877,17 +1330,18 @@ macro_rules! params {
             const FIELDS: &'static [$crate::platform::params::Field] = &[$(|| $param.metadata(),)*];
         }
     };
-    ($params:ident { $($field:ident: param!($name:literal, $kind:ident $(($($arg:expr),*))?, $doc:literal)),* $(,)? }) => {
+    // A unit variant selects a validator while the enum supplies its Input::Output.
+    ($params:ident { $($field:ident: param!($name:literal, $kind:ident $(:: $variant:ident)? $(($($arg:expr),*))?, $doc:literal $(, example: $example:literal)?)),* $(,)? }) => {
         pub struct $params {
             $(pub $field: <$kind as $crate::platform::params::Input>::Output,)*
         }
         impl $params {
             pub fn read(context: &mut $crate::platform::Context) -> $crate::Result<Self> {
                 let _ = context;
-                Ok(Self { $($field: $crate::param!($name, $kind $(($($arg),*))?, $doc).read(context)?,)* })
+                Ok(Self { $($field: $crate::param!($name, $kind $(:: $variant)? $(($($arg),*))?, $doc $(, example: $example)?).read(context)?,)* })
             }
             pub const FIELDS: &'static [$crate::platform::params::Field] = &[
-                $(|| $crate::param!($name, $kind $(($($arg),*))?, $doc).metadata(),)*
+                $(|| $crate::param!($name, $kind $(:: $variant)? $(($($arg),*))?, $doc $(, example: $example)?).metadata(),)*
             ];
         }
     };
@@ -1019,6 +1473,7 @@ impl Route {
                     "limit": limit.limit,
                     "seconds": limit.seconds,
                     "failures": limit.failures,
+                    "successes": limit.successes,
                     "everyone": limit.everyone,
                 })
             })

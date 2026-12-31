@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Tests\E2E\Services\Projects;
 
 use Appwrite\Event\Event;
-use Appwrite\Maintenance\Cohort;
-use Appwrite\Maintenance\Cycle;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
@@ -119,19 +117,38 @@ final class ProjectsCustomServerTest extends Scope
         // Test for SUCCESS: POST /v1/projects writes the project with key version 1 and that key
         $project = $this->getProject(true);
 
-        [$version, $keys] = $this->withFactory(function ($factory) use ($project): array {
+        [$version, $keys, $sequence, $encrypted] = $this->withFactory(function ($factory) use ($project): array {
             $platform = $factory->platform();
             $stored = $platform->getDocument('projects', $project['$id']);
+            $raw = $platform->skipFilters(fn () => $platform->getDocument('projects', $project['$id']), ['encrypt']);
+            $encrypted = [];
+            foreach (Collection::fromDocument($platform->getCollection('projects'))->attributes() as $attribute) {
+                if (\in_array('encrypt', $attribute->filters, true)) {
+                    $encrypted[$attribute->key] = $raw->getAttribute($attribute->key);
+                }
+            }
 
             return [
                 $stored->getAttribute('encryptionKeyVersion'),
                 $platform->find('projectKeys', [Query::equal('projectInternalId', [$stored->getSequence()])]),
+                $stored->getSequence(),
+                $encrypted,
             ];
         });
 
         $this->assertSame(1, $version);
         $this->assertCount(1, $keys);
         $this->assertSame(1, $keys[0]->getAttribute('version'));
+        // Every encrypted attribute with a value is stored under that key, the empty ones too. One an extending schema adds may be null
+        $this->assertArrayHasKey('smtp', $encrypted);
+        $this->assertArrayHasKey('oAuthProviders', $encrypted);
+        foreach ($encrypted as $attribute => $value) {
+            if ($value !== null || \in_array($attribute, ['smtp', 'oAuthProviders'], true)) {
+                // Without the json filter a skipped read returns the stored string
+                $value = \is_string($value) ? \json_decode($value, true) : $value;
+                $this->assertSame($sequence . ':1', $value['key'] ?? null, $attribute);
+            }
+        }
         $this->assertSame($project['$id'], $keys[0]->getAttribute('projectId'));
         $this->assertSame('active', $keys[0]->getAttribute('status'));
     }
@@ -313,130 +330,47 @@ final class ProjectsCustomServerTest extends Scope
         $this->assertSame(204, $response['headers']['status-code']);
     }
 
-    private const string SCHEDULER = 'appwrite-task-scheduler';
-
-    private const string RUST_SCHEDULER = 'appwrite-task-schedule-maintenance';
-
-    private const string WORKER = 'appwrite-worker';
+    private const string SCHEDULER = 'appwrite-task-schedule-maintenance';
 
     private const int TIMEOUT = 300;
 
-    /**
-     * @var array<string, string> each container's restart count when the test first asked for it
-     */
-    private array $restarts = [];
-
     public function testActiveProjectGetsMaintenance(): void
     {
-        $this->assertMaintained(Cohort::Active);
+        $this->assertMaintained('active');
     }
 
     public function testInactiveProjectGetsMaintenance(): void
     {
-        $this->assertMaintained(Cohort::Inactive);
+        $this->assertMaintained('inactive');
     }
 
     /**
-     * CI starts the Rust scheduler beside the PHP one before this test.
+     * @param 'active'|'inactive' $cohort
      */
-    #[Group('maintenanceStandby')]
-    public function testInactiveMaintenanceStandsBy(): void
-    {
-        $scheduler = $this->containerHostname(self::SCHEDULER);
-        $this->containerHostname(self::RUST_SCHEDULER);
-        $covered = $this->maintenanceClaim()['coveredUntil'];
-
-        // Longer than the lease, so the claim is one the PHP scheduler renewed with the Rust one running.
-        $until = \time() + Cycle::LEASE + 10;
-        while (\time() < $until) {
-            $this->assertStringStartsWith($scheduler . ':', $this->maintenanceClaim()['token'], 'the PHP scheduler keeps the claim');
-            \sleep(1);
-        }
-
-        $this->assertGreaterThan($covered, $this->maintenanceClaim()['coveredUntil']);
-        $this->containerHostname(self::SCHEDULER);
-        $this->containerHostname(self::RUST_SCHEDULER);
-    }
-
-    /**
-     * CI recreates the PHP scheduler with _APP_MAINTENANCE_INACTIVE_LOOP=disabled before this test, then runs
-     * the cohort tests again, whose inactive projects only the Rust scheduler reaches.
-     */
-    #[Group('maintenanceTakeover')]
-    public function testInactiveMaintenanceTakeover(): void
-    {
-        $this->assertSame('disabled', $this->containerEnvironment(self::SCHEDULER)['_APP_MAINTENANCE_INACTIVE_LOOP'] ?? null);
-        $this->containerHostname(self::SCHEDULER);
-        $rust = $this->containerHostname(self::RUST_SCHEDULER);
-        $covered = $this->maintenanceClaim()['coveredUntil'];
-
-        // The PHP scheduler was killed holding the claim, so the Rust one waits out the lease.
-        $this->assertEventually(function () use ($rust, $covered): void {
-            $claim = $this->maintenanceClaim();
-            $this->assertStringStartsWith($rust . ':', $claim['token'], 'the Rust scheduler holds the claim');
-            $this->assertGreaterThan($covered, $claim['coveredUntil'], 'and goes on from the stored watermark');
-        }, (Cycle::LEASE + 60) * 1_000, 1_000);
-        $this->containerHostname(self::SCHEDULER);
-        $this->containerHostname(self::RUST_SCHEDULER);
-    }
-
-    /**
-     * @return array{token: string, coveredUntil: float} the inactive cohort's claim, which both schedulers share
-     */
-    private function maintenanceClaim(): array
-    {
-        $redis = $this->redis();
-
-        try {
-            $claim = $redis->hGetAll('schedule-maintenance-default');
-        } finally {
-            $redis->close();
-        }
-
-        return ['token' => (string) ($claim['token'] ?? ''), 'coveredUntil' => (float) ($claim['coveredUntil'] ?? 0)];
-    }
-
-    /**
-     * The hostname a scheduler's claim token starts with, of a container that is up and has not restarted since
-     * the test first asked. A restart before the test, while the database was starting, is not the test's matter.
-     */
-    private function containerHostname(string $container): string
-    {
-        $stdout = '';
-        $stderr = '';
-        $command = (new Command('docker'))
-            ->argument('inspect')
-            ->argument('--format')
-            ->argument('{{.State.Running}} {{.RestartCount}} {{.Config.Hostname}}')
-            ->argument($container);
-
-        $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), $stderr);
-        [$running, $restarts, $hostname] = \explode(' ', \trim($stdout));
-        $this->restarts[$container] ??= $restarts;
-        $this->assertSame(['true', $this->restarts[$container]], [$running, $restarts], $container . ' runs without restarting');
-
-        return $hostname;
-    }
-
-    private function assertMaintained(Cohort $cohort): void
+    private function assertMaintained(string $cohort): void
     {
         [$variable, $default] = match ($cohort) {
-            Cohort::Active => ['_APP_MAINTENANCE_INTERVAL', '86400'],
-            Cohort::Inactive => ['_APP_MAINTENANCE_INACTIVE_INTERVAL', '604800'],
+            'active' => ['_APP_MAINTENANCE_INTERVAL', '86400'],
+            'inactive' => ['_APP_MAINTENANCE_INACTIVE_INTERVAL', '604800'],
         };
 
         $scheduler = $this->containerEnvironment(self::SCHEDULER);
         if ($scheduler === null) {
-            $this->requireContainer('The ' . self::SCHEDULER . ' container is not running, so nothing schedules project maintenance');
+            $this->requireContainer('The ' . self::SCHEDULER . ' container is not running, so nothing schedules ' . $cohort . ' project maintenance');
         }
 
-        $worker = $this->containerEnvironment(self::WORKER);
+        // The active projects' maintenance goes to the deletes queue directly, the inactive ones' through its own worker.
+        $container = match ($cohort) {
+            'active' => 'appwrite-worker',
+            'inactive' => 'appwrite-worker-maintenance',
+        };
+        $worker = $this->containerEnvironment($container);
         if ($worker === null) {
-            $this->requireContainer('The ' . self::WORKER . ' container is not running, so nothing consumes the maintenance queue');
+            $this->requireContainer('The ' . $container . ' container is not running, so nothing maintains ' . $cohort . ' projects');
         }
         $queue = match ($cohort) {
-            Cohort::Active => ($worker['_APP_DELETE_QUEUE_NAME'] ?? '') ?: Event::DELETE_QUEUE_NAME,
-            Cohort::Inactive => ($worker['_APP_MAINTENANCE_QUEUE_NAME'] ?? '') ?: Event::MAINTENANCE_QUEUE_NAME,
+            'active' => ($worker['_APP_DELETE_QUEUE_NAME'] ?? '') ?: Event::DELETE_QUEUE_NAME,
+            'inactive' => ($worker['_APP_MAINTENANCE_QUEUE_NAME'] ?? '') ?: 'v1-maintenance',
         };
 
         $interval = (int) (($scheduler[$variable] ?? '') ?: $default);
@@ -447,23 +381,23 @@ final class ProjectsCustomServerTest extends Scope
         // For the inactive cohort, keep the presence unexpired past one active snapshot after backdating accessedAt so
         // the active scheduler evicts the newly created project before the row becomes eligible for deletion.
         $activeInterval = (int) (($scheduler['_APP_MAINTENANCE_INTERVAL'] ?? '') ?: '86400');
-        $evictionWait = $cohort === Cohort::Inactive && $activeInterval <= self::TIMEOUT ? $activeInterval : 0;
-        $settleSeconds = $cohort === Cohort::Inactive ? 4 : 0;
+        $evictionWait = $cohort === 'inactive' && $activeInterval <= self::TIMEOUT ? $activeInterval : 0;
+        $settleSeconds = $cohort === 'inactive' ? 4 : 0;
 
         $project = $this->getProject(true);
         $settleUntil = \time() + $settleSeconds;
-        [$presenceId, $expiresAt] = $this->createExpiringPresence($project['$id'], $cohort === Cohort::Inactive ? $settleSeconds + $evictionWait + 2 : 2);
+        [$presenceId, $expiresAt] = $this->createExpiringPresence($project['$id'], $cohort === 'inactive' ? $settleSeconds + $evictionWait + 2 : 2);
 
         // The calls above stamp accessedAt as they finish, so let that settle before overwriting it. The row still
         // expires after the project is placed in its cohort (and evicted from the active scheduler), so no other
         // cohort can reach it first. From here on any API call to an inactive project would refresh accessedAt and
         // move it back to the active projects.
-        while ($cohort === Cohort::Inactive && \time() < $settleUntil) {
+        while ($cohort === 'inactive' && \time() < $settleUntil) {
             \usleep(100_000);
         }
         $accessedAt = match ($cohort) {
-            Cohort::Active => DateTime::now(),
-            Cohort::Inactive => DateTime::addSeconds(new \DateTime(), -60 * 86400),
+            'active' => DateTime::now(),
+            'inactive' => DateTime::addSeconds(new \DateTime(), -60 * 86400),
         };
         $this->withFactory(function ($factory) use ($project, $accessedAt): void {
             $factory->platform()->updateDocument('projects', $project['$id'], new Document([
@@ -478,7 +412,7 @@ final class ProjectsCustomServerTest extends Scope
         }
 
         $this->assertEventually(function () use ($project, $presenceId, $cohort, $queue, $processed): void {
-            $this->assertSame(0, $this->countPresenceRows($project['$id'], $presenceId), 'the scheduler maintained the ' . $cohort->value . ' project and deleted its expired presence');
+            $this->assertSame(0, $this->countPresenceRows($project['$id'], $presenceId), 'the scheduler maintained the ' . $cohort . ' project and deleted its expired presence');
             // The job deletes the presence before the broker counts it as committed.
             $this->assertGreaterThan($processed, $this->countProcessedJobs($queue), 'a worker committed at least one job from the ' . $queue . ' queue while the test waited');
         }, self::TIMEOUT * 1_000, 1_000);
@@ -489,7 +423,7 @@ final class ProjectsCustomServerTest extends Scope
         });
         $cutoff = \time() - 30 * 86400;
         $stamp = (new \DateTime($stored))->getTimestamp();
-        if ($cohort === Cohort::Active) {
+        if ($cohort === 'active') {
             $this->assertGreaterThanOrEqual($cutoff, $stamp, 'the project stayed active for the whole wait');
         } else {
             $this->assertLessThan($cutoff, $stamp, 'the project stayed inactive for the whole wait');

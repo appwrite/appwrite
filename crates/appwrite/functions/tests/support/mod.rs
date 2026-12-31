@@ -319,7 +319,7 @@ pub async fn pools(test: &str) -> HashMap<String, Connections> {
 }
 
 /// A collection whose documents carry their own permissions, as Appwrite's do.
-fn collection(id: &str, attributes: Vec<Attribute>) -> Collection {
+pub fn collection(id: &str, attributes: Vec<Attribute>) -> Collection {
     Collection::create(id, id, attributes, vec![], None, true, Default::default()).unwrap()
 }
 
@@ -514,6 +514,13 @@ pub async fn seed_with_admin(pools: &HashMap<String, Connections>, admin: bool) 
         Attribute::string("type", 64),
         Attribute::string("projectId", 64),
         Attribute::string("projectInternalId", 64),
+        Attribute::string("status", 64),
+        Attribute::string("trigger", 64),
+        Attribute::string("deploymentId", 64),
+        Attribute::string("deploymentInternalId", 64),
+        Attribute::string("deploymentResourceType", 64),
+        Attribute::string("deploymentResourceInternalId", 64),
+        Attribute::string("deploymentVcsProviderBranch", 64),
     ];
     platform.create_collection(collection("rules", rules)).await.unwrap();
     let mut fields = vec![

@@ -36,7 +36,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].sessions.[sessionId].create",
     audit: audit("session.create", "user/{response.userId}"),
     groups: GROUPS_AUTH_SESSION,
-    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailPassword), log_refusals: true, ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailPassword), log_refusals: true, audit_method: "email-password", ..Labels::NONE },
     dry_run: true,
     summary: "Create email password session",
     description: "/docs/references/account/create-session-email-password.md",
@@ -68,6 +68,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     };
 
     let profile = base::user_by(context, "email", &email).await?;
+    if let Some(profile) = &profile {
+        context.attempted(&User::from(profile));
+    }
     context.log_password_kind(if profile.is_some() { "none" } else { "no_user" });
     let has_password = |p: &Document| p.string("passwordUpdate").is_some_and(|at| !at.is_empty() && at != "0");
     let Some(profile) = profile.filter(has_password) else {
@@ -114,6 +117,10 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     if let (Some(invalidated), Some(updated)) = (invalidated, updated)
         && updated <= invalidated
     {
+        return Err(Error::new(ErrorType::UserPasswordResetRequired));
+    }
+    // So does a reset of this user's own password, until they set a new one.
+    if user.reset == Some(true) {
         return Err(Error::new(ErrorType::UserPasswordResetRequired));
     }
     context.validate_password(&password, Some(&user)).await?;

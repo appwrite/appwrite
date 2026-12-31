@@ -32,7 +32,12 @@ static UNKNOWN: CustomType =
 struct Edition;
 
 impl Hooks for Edition {
-    fn database_failure(&self, failure: DatabaseFailure, may_have_applied: bool) -> Option<ErrorType> {
+    fn database_failure(
+        &self,
+        failure: DatabaseFailure,
+        _pool: Option<&str>,
+        may_have_applied: bool,
+    ) -> Option<ErrorType> {
         match failure {
             DatabaseFailure::Contention if !may_have_applied => Some(ErrorType::Custom(&RETRY)),
             DatabaseFailure::Contention => Some(ErrorType::Custom(&UNKNOWN)),

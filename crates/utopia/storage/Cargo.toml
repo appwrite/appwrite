@@ -1,10 +1,10 @@
 [package]
 name = "utopia-storage"
 description = "File storage devices: the local disk and S3-compatible object stores (AWS, DigitalOcean Spaces, Backblaze, Linode, Wasabi), with chunked uploads, conditional writes, telemetry and upload validators."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository = "https://github.com/utopia-rs/storage"
 publish.workspace = true
 

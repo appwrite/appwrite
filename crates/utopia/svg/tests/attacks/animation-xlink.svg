@@ -1,0 +1,2 @@
+<!-- An animation that sets a link -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><a id="l" href="#x"><rect width="200" height="200" fill="red"/><animate attributeName="xlink:href" from="javascript:alert(1)" to="javascript:alert(1)" dur="1s" fill="freeze"/></a></svg>

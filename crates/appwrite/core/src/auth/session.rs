@@ -22,7 +22,6 @@ pub async fn new_session(
     let user_agent = context.user_agent("UNKNOWN");
     let ip = context.client_ip();
     let record = context.geo().record(&ip).await.unwrap_or_default();
-    let detected = crate::detector::detect(&user_agent);
     let string = |value: &Option<String>| text(value.as_deref());
     let mut session = Document::default();
     session.put("$id", Value::from(crate::database::unique_id().as_str()));
@@ -52,17 +51,24 @@ pub async fn new_session(
     session.put("connectionOrganization", string(&record.connection_organization));
     session.put("isp", string(&record.isp));
     session.put("expire", expire.into());
-    session.put("osCode", Value::from(detected.os_code.as_str()));
-    session.put("osName", Value::from(detected.os_name.as_str()));
-    session.put("osVersion", Value::from(detected.os_version.as_str()));
-    session.put("clientType", Value::from(detected.client_type.as_str()));
-    session.put("clientCode", Value::from(detected.client_code.as_str()));
-    session.put("clientName", Value::from(detected.client_name.as_str()));
-    session.put("clientVersion", Value::from(detected.client_version.as_str()));
-    session.put("clientEngine", Value::from(detected.client_engine.as_str()));
-    session.put("clientEngineVersion", Value::from(detected.client_engine_version.as_str()));
-    session.put("deviceName", text(detected.device_name.as_deref()));
-    session.put("deviceBrand", text(detected.device_brand.as_deref()));
-    session.put("deviceModel", text(detected.device_model.as_deref()));
+    put_client(&mut session, &user_agent);
     Ok(session)
+}
+
+/// The operating system, client and device `user_agent` names
+/// (`Detector::getOS()`, `getClient()` and `getDevice()`).
+pub fn put_client(document: &mut Document, user_agent: &str) {
+    let detected = crate::detector::detect(user_agent);
+    document.put("osCode", Value::from(detected.os_code.as_str()));
+    document.put("osName", Value::from(detected.os_name.as_str()));
+    document.put("osVersion", Value::from(detected.os_version.as_str()));
+    document.put("clientType", Value::from(detected.client_type.as_str()));
+    document.put("clientCode", Value::from(detected.client_code.as_str()));
+    document.put("clientName", Value::from(detected.client_name.as_str()));
+    document.put("clientVersion", Value::from(detected.client_version.as_str()));
+    document.put("clientEngine", Value::from(detected.client_engine.as_str()));
+    document.put("clientEngineVersion", Value::from(detected.client_engine_version.as_str()));
+    document.put("deviceName", text(detected.device_name.as_deref()));
+    document.put("deviceBrand", text(detected.device_brand.as_deref()));
+    document.put("deviceModel", text(detected.device_model.as_deref()));
 }

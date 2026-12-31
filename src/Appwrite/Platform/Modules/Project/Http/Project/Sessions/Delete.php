@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Project\Http\Project\Sessions;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
+use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
@@ -70,14 +71,26 @@ class Delete extends Action
         DeletePublisher $publisherForDeletes,
         Authorization $authorization,
     ): void {
-        $invalidatedAt = DateTime::formatTz(DateTime::now());
+        $invalidatedAt = $authorization->skip(fn () => $dbForPlatform->withTransaction(function () use ($dbForPlatform, $project): string {
+            $current = $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true);
+            if ($current->isEmpty()) {
+                throw new Exception(Exception::PROJECT_NOT_FOUND);
+            }
 
-        $auths = $project->getAttribute('auths', []);
-        $auths['sessionsInvalidatedAt'] = $invalidatedAt;
+            $auths = $current->getAttribute('auths', []);
+            $invalidatedAt = DateTime::formatTz(DateTime::now());
+            $previous = $auths['sessionsInvalidatedAt'] ?? '';
+            if ($previous !== '' && $previous > $invalidatedAt) {
+                $invalidatedAt = $previous;
+            }
+            $auths['sessionsInvalidatedAt'] = $invalidatedAt;
 
-        $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
-            'auths' => $auths,
-        ])));
+            $dbForPlatform->updateDocument('projects', $current->getId(), new Document([
+                'auths' => $auths,
+            ]));
+
+            return $invalidatedAt;
+        }));
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $publisherForDeletes->enqueue(new DeleteMessage(

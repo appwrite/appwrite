@@ -1,4 +1,4 @@
-use crate::http::avatars::{AUTH, GROUPS, LOCATION_AUTH};
+use crate::http::avatars::{AUTH, DRAWN_CACHE_CONTROL, GROUPS, LOCATION_AUTH};
 use crate::qr;
 use appwrite_core::avatars::{AvatarRange, Unavailable};
 use appwrite_core::platform::params::{Bool, RequiredText};
@@ -39,7 +39,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Ok(Some(bytes)) = image else {
         return Err(ctx.refuse(Unavailable));
     };
-    let mut reply = ctx.generated_avatar_png(bytes);
+    let mut reply = ctx.image("image/png", bytes, DRAWN_CACHE_CONTROL);
     if download {
         reply.set_header("Content-Disposition", r#"attachment; filename="qr.png""#);
     }

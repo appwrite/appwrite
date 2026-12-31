@@ -10,10 +10,6 @@ inputs:
     description: Docker Hub token; pulls run anonymously without it
     required: false
     default: ''
-  maintenance:
-    description: Also pull the inactive cohort's maintenance scheduler; 'true' pulls it
-    required: false
-    default: 'false'
   services:
     description: Also pull the compose service images and the job sidecar; 'false' pulls the Appwrite image only
     required: false
@@ -29,11 +25,23 @@ runs:
         username: ${{ inputs.username }}
         password: ${{ inputs.token }}
 
+    # The build jobs upload their local registry on GitHub-hosted runners.
+    - name: Download the images
+      if: runner.environment == 'github-hosted'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: images-*
+        path: ${{ runner.temp }}/registry
+        merge-multiple: true
+
+    - name: Start a local registry
+      if: runner.environment == 'github-hosted'
+      uses: $/.github/actions/registry
+
     - name: Pull images
       shell: bash
       env:
         SERVICES: ${{ inputs.services }}
-        MAINTENANCE: ${{ inputs.maintenance }}
       run: |
         # A registry that resets the connection fails a pull now and then.
         pull() {
@@ -47,10 +55,13 @@ runs:
 
         image="${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
         stats_resources_image="${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}"
+        maintenance_image="${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}"
         exec_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
         functions_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-functions-${GITHUB_SHA}"
         mails_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}"
+        worker_maintenance_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-maintenance-${GITHUB_SHA}"
         screenshots_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${GITHUB_SHA}"
+        videos_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-videos-${GITHUB_SHA}"
         webhooks_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}"
         (
           pull "$image" &
@@ -65,9 +76,15 @@ runs:
           p5=$!
           pull "$screenshots_image" &
           p6=$!
-          pull "$webhooks_image" &
+          pull "$videos_image" &
           p7=$!
-          wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4" && wait "$p5" && wait "$p6" && wait "$p7"
+          pull "$webhooks_image" &
+          p8=$!
+          pull "$maintenance_image" &
+          p9=$!
+          pull "$worker_maintenance_image" &
+          p10=$!
+          wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4" && wait "$p5" && wait "$p6" && wait "$p7" && wait "$p8" && wait "$p9" && wait "$p10"
         ) &
         pull=$!
 
@@ -101,10 +118,8 @@ runs:
         docker tag "$exec_image" appwrite-worker-executions-dev
         docker tag "$functions_image" appwrite-worker-functions-dev
         docker tag "$mails_image" appwrite-worker-mails-dev
+        docker tag "$worker_maintenance_image" appwrite-worker-maintenance-dev
         docker tag "$screenshots_image" appwrite-worker-screenshots-dev
+        docker tag "$videos_image" appwrite-worker-videos-dev
         docker tag "$webhooks_image" appwrite-worker-webhooks-dev
-        if [ "$MAINTENANCE" = true ]; then
-          maintenance_image="${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}"
-          pull "$maintenance_image"
-          docker tag "$maintenance_image" appwrite-task-schedule-maintenance-dev
-        fi
+        docker tag "$maintenance_image" appwrite-task-schedule-maintenance-dev

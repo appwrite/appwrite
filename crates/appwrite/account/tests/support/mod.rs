@@ -37,8 +37,8 @@ pub const SECRET_HASH: &str = "2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a
 /// The session cookies of `u1` (Ada), `u2` (Bob, blocked), `u3` (Cy, an
 /// impersonator), `u4` (Dee) and `u5` (Eve) in project `p1`, of the console
 /// user, and `p1`'s device cookie: each `base64({"id": ..., "secret": "secret"})`.
-/// Project `p1`'s OAuth2 providers: the mock provider, and Amazon, which has no port.
-pub const OAUTH_PROVIDERS: &str = r#"{"mockEnabled":true,"mockAppid":"1","mockSecret":"123456","amazonEnabled":true,"amazonAppid":"a","amazonSecret":"b"}"#;
+/// Project `p1`'s OAuth2 providers: the mock provider, and Zoho, which has no port.
+pub const OAUTH_PROVIDERS: &str = r#"{"mockEnabled":true,"mockAppid":"1","mockSecret":"123456","googleNativeEnabled":true,"googleClientIds":["app-1"],"zohoEnabled":true,"zohoAppid":"a","zohoSecret":"b"}"#;
 
 pub const ADA: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUxIiwic2VjcmV0Ijoic2VjcmV0In0=");
 pub const BOB: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUyIiwic2VjcmV0Ijoic2VjcmV0In0=");
@@ -424,6 +424,9 @@ async fn user_collections(db: &Database) {
         Attribute::string("ip", 45),
     ];
     let authenticators = vec![
+        Attribute::string("identifier", 128),
+        Attribute::integer("algorithm"),
+        Attribute::string("userId", 64),
         Attribute::string("userInternalId", 64),
         Attribute::string("type", 64),
         Attribute::string("name", 128),
@@ -500,6 +503,7 @@ async fn user_collections(db: &Database) {
                 Attribute::string("code", 64),
                 Attribute::datetime("expire"),
                 filtered("qr", "json"),
+                filtered("passkey", "json"),
             ],
         ),
         ("authenticators", authenticators),
@@ -573,8 +577,14 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
         Attribute::string("domain", 256),
         Attribute::string("projectId", 64),
         Attribute::string("projectInternalId", 64),
+        Attribute::string("certificateId", 64),
+        filtered("records", "subQueryRuleRecords"),
     ];
     platform.create_collection(collection("rules", rules)).await.unwrap();
+    let records =
+        vec![Attribute::string("ruleInternalId", 64), Attribute::string("type", 16), Attribute::boolean("required")];
+    platform.create_collection(collection("ruleRecords", records)).await.unwrap();
+    platform.create_collection(collection("certificates", vec![Attribute::datetime("issueDate")])).await.unwrap();
     let fields = [
         ("name", Value::from("Account")),
         ("database", Value::from("database_db_main")),
@@ -960,6 +970,23 @@ pub async fn stack_configured(test: &str, auths: &str, configure: impl FnOnce(&m
     let cache = Arc::new(CountingCache::default());
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
+    let dispatched = Dispatched::default();
+    let hooks: Arc<dyn Hooks> = Arc::new(dispatched.clone());
+    let metrics = Arc::new(MemoryTelemetry::new());
+    let platform = platform_measured(&pools, cache.clone(), redis, None, "cloud", hooks, metrics.clone(), configure)
+        .await
+        .module(&appwrite_account::Account);
+    Stack { platform, console, db, cache, sent, pools, metrics, dispatched }
+}
+
+/// [`stack_configured`] over a Redis whose rate limit scripts answer that nothing was counted
+/// yet, so every limit admits the request (a failed attempt's audit window among them).
+pub async fn stack_counted(test: &str, auths: &str, configure: impl FnOnce(&mut Config)) -> Stack {
+    let pools = pools(test).await;
+    let (console, db) = seed(&pools, auths).await;
+    let cache = Arc::new(CountingCache::default());
+    let sent = Arguments::default();
+    let redis = serving_redis(Commands::default(), sent.clone(), b":0\r\n");
     let dispatched = Dispatched::default();
     let hooks: Arc<dyn Hooks> = Arc::new(dispatched.clone());
     let metrics = Arc::new(MemoryTelemetry::new());

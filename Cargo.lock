@@ -130,6 +130,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "any_ascii"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "90c6333e01ba7235575b6ab53e5af10f1c327927fd97c36462917e289557ea64"
+
+[[package]]
 name = "anyhow"
 version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -140,6 +146,8 @@ name = "appwrite"
 version = "0.1.0"
 dependencies = [
  "appwrite-account",
+ "appwrite-advisor",
+ "appwrite-alerts",
  "appwrite-avatars",
  "appwrite-console",
  "appwrite-core",
@@ -148,9 +156,11 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-migrations",
  "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",
+ "appwrite-project",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
@@ -158,8 +168,11 @@ dependencies = [
  "appwrite-sites",
  "appwrite-storage",
  "appwrite-teams",
+ "appwrite-tokens",
  "appwrite-users",
  "appwrite-vcs",
+ "appwrite-videos",
+ "appwrite-webhooks",
  "appwrite-worker",
  "task-schedule-alerts",
  "task-schedule-executions",
@@ -196,6 +209,7 @@ dependencies = [
  "utopia-telemetry",
  "utopia-user-agent",
  "utopia-validators",
+ "worker-functions",
 ]
 
 [[package]]
@@ -210,12 +224,14 @@ dependencies = [
  "hmac 0.12.1",
  "http-body-util",
  "p256",
+ "rsa",
  "serde_json",
  "sha2 0.10.9",
  "tower",
  "tracing",
  "tracing-subscriber",
  "utopia-async",
+ "utopia-auth",
  "utopia-cache",
  "utopia-client",
  "utopia-database",
@@ -229,15 +245,64 @@ dependencies = [
 ]
 
 [[package]]
-name = "appwrite-avatars"
+name = "appwrite-advisor"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
- "qrcodegen",
+ "serde",
  "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+]
+
+[[package]]
+name = "appwrite-alerts"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "appwrite-notifications",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-query",
+ "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-avatars"
+version = "0.1.0"
+dependencies = [
+ "any_ascii",
+ "appwrite-core",
+ "bytes",
+ "flate2",
+ "futures-util",
+ "hex",
+ "html5ever",
+ "http-body-util",
+ "image",
+ "qrcodegen",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.24",
+ "tower",
+ "tracing",
  "utopia-async",
+ "utopia-cache",
+ "utopia-client",
+ "utopia-database",
+ "utopia-dns",
  "utopia-http",
  "utopia-image",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-storage",
+ "utopia-svg",
+ "utopia-system",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -245,10 +310,25 @@ name = "appwrite-compute"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "appwrite-executor",
+ "appwrite-runtimes",
+ "async-trait",
+ "bytes",
+ "futures-util",
+ "hex",
+ "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tracing",
+ "utopia-async",
+ "utopia-clickhouse",
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
+ "utopia-query",
+ "utopia-storage",
+ "utopia-validators",
+ "utopia-vcs",
 ]
 
 [[package]]
@@ -272,6 +352,7 @@ dependencies = [
  "backtrace",
  "base64 0.22.1",
  "bytes",
+ "crc32fast",
  "flate2",
  "futures-util",
  "getrandom 0.3.4",
@@ -279,21 +360,19 @@ dependencies = [
  "hmac 0.12.1",
  "http",
  "http-body-util",
- "hyper",
- "hyper-rustls",
- "hyper-util",
  "indexmap",
  "libc",
  "lru 0.19.2",
  "md-5 0.10.6",
  "mimalloc",
  "pprof",
- "rustls",
+ "rustix",
  "serde",
  "serde_json",
  "sha1 0.10.7",
  "sha2 0.10.9",
  "socket2",
+ "time",
  "tower",
  "tracing",
  "tracing-subscriber",
@@ -301,10 +380,12 @@ dependencies = [
  "utopia-async",
  "utopia-auth",
  "utopia-cache",
+ "utopia-circuit-breaker",
  "utopia-clickhouse",
  "utopia-client",
  "utopia-config",
  "utopia-database",
+ "utopia-dns",
  "utopia-domains",
  "utopia-dsn",
  "utopia-emails",
@@ -316,7 +397,10 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
+ "utopia-queue",
+ "utopia-schedule",
  "utopia-span",
+ "utopia-storage",
  "utopia-system",
  "utopia-telemetry",
  "utopia-user-agent",
@@ -346,6 +430,8 @@ dependencies = [
  "utopia-async",
  "utopia-cache",
  "utopia-database",
+ "utopia-dsn",
+ "utopia-emails",
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
@@ -360,9 +446,11 @@ version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
  "hex",
+ "memchr",
  "serde_json",
  "tokio",
  "utopia-client",
+ "utopia-php-std",
 ]
 
 [[package]]
@@ -386,6 +474,7 @@ dependencies = [
  "utopia-query",
  "utopia-telemetry",
  "utopia-validators",
+ "utopia-vcs",
 ]
 
 [[package]]
@@ -393,10 +482,20 @@ name = "appwrite-health"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "rustix",
+ "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-rustls",
+ "utopia-dns",
+ "utopia-domains",
  "utopia-http",
+ "utopia-php-std",
+ "utopia-system",
+ "utopia-validators",
+ "x509-parser",
 ]
 
 [[package]]
@@ -432,10 +531,29 @@ dependencies = [
  "tracing-subscriber",
  "utopia-async",
  "utopia-cache",
+ "utopia-client",
  "utopia-database",
+ "utopia-emails",
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
+ "utopia-smtp",
+ "utopia-system",
+ "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-migrations"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-system",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -474,6 +592,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-project"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-client",
+ "utopia-database",
+ "utopia-domains",
+ "utopia-emails",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-query",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-projects"
 version = "0.1.0"
 dependencies = [
@@ -482,6 +617,8 @@ dependencies = [
  "serde_json",
  "utopia-database",
  "utopia-http",
+ "utopia-php-std",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -493,6 +630,38 @@ dependencies = [
  "serde_json",
  "utopia-database",
  "utopia-http",
+ "utopia-php-std",
+ "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-realtime"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "base64 0.22.1",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "mimalloc",
+ "rand 0.10.5",
+ "serde",
+ "serde_json",
+ "sha1 0.10.7",
+ "tokio",
+ "tokio-websockets",
+ "tracing",
+ "utopia-abuse",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-query",
+ "utopia-span",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -500,11 +669,14 @@ name = "appwrite-reviews"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "hex",
  "indexmap",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "utopia-database",
  "utopia-http",
+ "utopia-php-std",
  "utopia-validators",
 ]
 
@@ -558,6 +730,8 @@ name = "appwrite-server"
 version = "0.1.0"
 dependencies = [
  "appwrite-account",
+ "appwrite-advisor",
+ "appwrite-alerts",
  "appwrite-avatars",
  "appwrite-console",
  "appwrite-core",
@@ -566,9 +740,11 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-migrations",
  "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",
+ "appwrite-project",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
@@ -576,8 +752,11 @@ dependencies = [
  "appwrite-sites",
  "appwrite-storage",
  "appwrite-teams",
+ "appwrite-tokens",
  "appwrite-users",
  "appwrite-vcs",
+ "appwrite-videos",
+ "appwrite-webhooks",
  "async-trait",
  "mimalloc",
  "serde_json",
@@ -591,9 +770,14 @@ version = "0.1.0"
 dependencies = [
  "appwrite-compute",
  "appwrite-core",
+ "appwrite-executor",
+ "appwrite-runtimes",
  "bytes",
+ "futures-util",
+ "hex",
  "http-body-util",
  "serde_json",
+ "sha2 0.10.9",
  "tower",
  "utopia-async",
  "utopia-cache",
@@ -614,7 +798,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
- "crc32fast",
+ "flate2",
  "futures-util",
  "hex",
  "http",
@@ -632,7 +816,6 @@ dependencies = [
  "utopia-client",
  "utopia-compression",
  "utopia-database",
- "utopia-dsn",
  "utopia-http",
  "utopia-image",
  "utopia-lock",
@@ -642,6 +825,7 @@ dependencies = [
  "utopia-storage",
  "utopia-system",
  "utopia-validators",
+ "zstd",
 ]
 
 [[package]]
@@ -661,6 +845,18 @@ dependencies = [
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
+]
+
+[[package]]
+name = "appwrite-tokens"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -696,6 +892,7 @@ name = "appwrite-vcs"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "base64 0.22.1",
  "hex",
  "hmac 0.12.1",
  "serde",
@@ -704,9 +901,54 @@ dependencies = [
  "utopia-async",
  "utopia-cache",
  "utopia-database",
+ "utopia-detector",
  "utopia-dsn",
  "utopia-http",
  "utopia-php-std",
+ "utopia-query",
+ "utopia-system",
+ "utopia-validators",
+ "utopia-vcs",
+]
+
+[[package]]
+name = "appwrite-videos"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "appwrite-storage",
+ "bytes",
+ "hex",
+ "http",
+ "http-body-util",
+ "serde_json",
+ "sha1 0.10.7",
+ "tower",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-http",
+ "utopia-image",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-query",
+ "utopia-storage",
+ "utopia-system",
+ "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-webhooks"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "tracing",
+ "utopia-database",
+ "utopia-domains",
+ "utopia-http",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -794,6 +1036,45 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "516b6b4f0e40d50dcda9365d53964ec74560ad4284da2e7fc97122cd83174516"
 dependencies = [
  "stable_deref_trait",
+]
+
+[[package]]
+name = "asn1-rs"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7f43a50ac4fdca5df8e885c21b835997f0a1cdee65494a6847694a98652d9d8"
+dependencies = [
+ "asn1-rs-derive",
+ "asn1-rs-impl",
+ "displaydoc",
+ "nom 7.1.3",
+ "num-traits",
+ "rusticata-macros",
+ "thiserror 2.0.24",
+ "time",
+]
+
+[[package]]
+name = "asn1-rs-derive"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3109e49b1e4909e9db6515a30c633684d68cdeaa252f215214cb4fa1a5bfee2c"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+ "synstructure 0.13.2",
+]
+
+[[package]]
+name = "asn1-rs-impl"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b18050c2cd6fe86c3a76584ef5e0baf286d038cda203eb6223df2cc413565f7"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -999,30 +1280,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bitcode"
-version = "0.6.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0a6ed1b54d8dc333e7be604d00fa9262f4635485ffea923647b6521a5fff045d"
-dependencies = [
- "arrayvec",
- "bitcode_derive",
- "bytemuck",
- "glam",
- "serde",
-]
-
-[[package]]
-name = "bitcode_derive"
-version = "0.6.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "238b90427dfad9da4a9abd60f3ec1cdee6b80454bde49ed37f1781dd8e9dc7f9"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "bitflags"
 version = "1.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1166,29 +1423,6 @@ name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
-
-[[package]]
-name = "bytecheck"
-version = "0.8.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "26333eeac754f0ad8a6bcd0eb0ac012156302e4e16b852b72ee399aea4f12c29"
-dependencies = [
- "bytecheck_derive",
- "ptr_meta",
- "rancor",
- "simdutf8",
-]
-
-[[package]]
-name = "bytecheck_derive"
-version = "0.8.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "46d07918caa9eeaaf06b7873925c53a61daac173539b4f7715090745e44e4e69"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
 
 [[package]]
 name = "bytecount"
@@ -1388,26 +1622,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "codec-bench"
-version = "0.1.0"
-dependencies = [
- "appwrite-core",
- "bitcode",
- "bytes",
- "flate2",
- "mimalloc",
- "postcard",
- "rkyv",
- "rmp",
- "serde",
- "serde_json",
- "utopia-cache",
- "utopia-database",
- "utopia-php-std",
- "zstd",
-]
-
-[[package]]
 name = "color_quant"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1529,6 +1743,12 @@ name = "core-foundation-sys"
 version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
+
+[[package]]
+name = "core_detect"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
 name = "cpubits"
@@ -1796,6 +2016,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "der-parser"
+version = "10.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "07da5016415d5a3c4dd39b11ed26f915f52fc4e0dc197d87908bc916e51bc1a6"
+dependencies = [
+ "asn1-rs",
+ "displaydoc",
+ "nom 7.1.3",
+ "num-bigint",
+ "num-traits",
+ "rusticata-macros",
+]
+
+[[package]]
 name = "deranged"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1950,6 +2184,20 @@ name = "embedded-io"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
+
+[[package]]
+name = "encoding_rs"
+version = "0.8.44"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "89253175e704ab869b04f9db224d38630e0211a53841a79181deae0889e169f5"
+dependencies = [
+ "cfg-if",
+ "core_detect",
+ "multiversion_no_op",
+ "rustversion",
+ "scopeguard",
+ "simdutf8",
+]
 
 [[package]]
 name = "enumn"
@@ -2367,12 +2615,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b83c778dfa203a4d6e56e6669997027f9ff599f84068cb77b1384f4f2a6628b"
 
 [[package]]
-name = "glam"
-version = "0.34.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b93da4f759d49f7398a60c73c09a2a417115ca8056950037a3a7a8fa236ae73c"
-
-[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2533,6 +2775,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
 dependencies = [
  "digest 0.11.3",
+]
+
+[[package]]
+name = "html5ever"
+version = "0.40.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "456a1a377e608e555d22ddab27ac0114bc7a7b4199078108e34c2aeae6c9b130"
+dependencies = [
+ "log",
+ "markup5ever",
+ "memchr",
 ]
 
 [[package]]
@@ -2952,6 +3205,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "jpeg-decoder"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
+
+[[package]]
 name = "jpeg-encoder"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3253,6 +3512,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "markup5ever"
+version = "0.40.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ab3dc68ac4a0f5719e560136778c1ee716e296030d75dbd4484e37e39e3a842"
+dependencies = [
+ "log",
+ "tendril",
+ "web_atoms",
+]
+
+[[package]]
+name = "markup5ever_rcdom"
+version = "0.40.1+unofficial"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "64206f12eb431c03d9b6f293846f8b0517578905b6c0cac266aa52f09c11ad7c"
+dependencies = [
+ "html5ever",
+ "markup5ever",
+ "tendril",
+ "xml5ever",
+]
+
+[[package]]
 name = "matchers"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3463,24 +3745,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "munge"
-version = "0.4.7"
+name = "multiversion_no_op"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e17401f259eba956ca16491461b6e8f72913a0a114e39736ce404410f915a0c"
-dependencies = [
- "munge_macro",
-]
-
-[[package]]
-name = "munge_macro"
-version = "0.4.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4568f25ccbd45ab5d5603dc34318c1ec56b117531781260002151b8530a9f931"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
+checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "mutate_once"
@@ -3757,6 +4025,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oid-registry"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12f40cff3dde1b6087cc5d5f5d4d65712f34016a03ed60e9c08dcc392736b5b7"
+dependencies = [
+ "asn1-rs",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3982,8 +4259,38 @@ version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c1562dc717473dbaa4c1f85a36410e03c047b2e7df7f45ee938fbef64ae7fadf"
 dependencies = [
- "phf_shared",
+ "phf_shared 0.13.1",
  "serde",
+]
+
+[[package]]
+name = "phf"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "010378780309880b08997fae13be7834dba947d36393bd372f2b1556deb2a2f6"
+dependencies = [
+ "phf_shared 0.14.0",
+ "serde",
+]
+
+[[package]]
+name = "phf_codegen"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41b585a510fb76fdebead6897982ef2a03a21d8e6cbcca904999742a4afc6ffe"
+dependencies = [
+ "phf_generator",
+ "phf_shared 0.14.0",
+]
+
+[[package]]
+name = "phf_generator"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aeb62e0959d5a1bebc965f4d15d9e2b7cea002b6b0f5ba8cde6cc26738467100"
+dependencies = [
+ "fastrand",
+ "phf_shared 0.14.0",
 ]
 
 [[package]]
@@ -3991,6 +4298,15 @@ name = "phf_shared"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e57fef6bc5981e38c2ce2d63bfa546861309f875b8a75f092d1d54ae2d64f266"
+dependencies = [
+ "siphasher",
+]
+
+[[package]]
+name = "phf_shared"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6fd9027e2d9319be6349febd1db4e8d02aa544921200c9b777720ac34a3aa89"
 dependencies = [
  "siphasher",
 ]
@@ -4181,6 +4497,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "precomputed-hash"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
+
+[[package]]
 name = "prefix-trie"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4259,26 +4581,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ptr_meta"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "743da816b98c921cdbe8628ef7381b76f25ecf4da599fc80aca90eae7ef70cc0"
-dependencies = [
- "ptr_meta_derive",
-]
-
-[[package]]
-name = "ptr_meta_derive"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c8d9ca532f185d5d4db7a7c9d51420b452168ea1c2b913953281bd6fe1fcbd0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
 name = "pulldown-cmark"
 version = "0.9.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4342,15 +4644,6 @@ name = "radium"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc33ff2d4973d518d823d61aa239014831e521c75da58e3df4840d3f47749d09"
-
-[[package]]
-name = "rancor"
-version = "0.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b534442d0fcdb55d66f373d9cac6d33b6293a2335bc2136dbd06ce0e87d2572"
-dependencies = [
- "ptr_meta",
-]
 
 [[package]]
 name = "rand"
@@ -4602,15 +4895,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
-name = "rend"
-version = "0.5.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "663ba70707f96e871406fe10d68128412e619b06d1d47cb91c3a4c6501176240"
-dependencies = [
- "bytecheck",
-]
-
-[[package]]
 name = "resolv-conf"
 version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4656,42 +4940,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "rkyv"
-version = "0.8.18"
+name = "roxmltree"
+version = "0.21.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9776093b7ca170454ab1406954f7b7d97a57c51dc6c0642957fb2ef25c2d399"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
 dependencies = [
- "bytecheck",
- "bytes",
- "hashbrown",
- "indexmap",
- "munge",
- "ptr_meta",
- "rancor",
- "rend",
- "rkyv_derive",
- "tinyvec",
- "uuid",
-]
-
-[[package]]
-name = "rkyv_derive"
-version = "0.8.18"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c25ef604ac7dd839d44d64648952ea23c97866f124ff671b0ed2cf3ad9bb06e"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
-name = "rmp"
-version = "0.8.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ba8be72d372b2c9b35542551678538b562e7cf86c3315773cae48dfbfe7790c"
-dependencies = [
- "num-traits",
+ "memchr",
 ]
 
 [[package]]
@@ -4768,6 +5022,15 @@ checksum = "2dd18cd2bae1820af0b6ad5e54f4a51d0f3fcc53b05f845675074efcc7af071d"
 dependencies = [
  "rustc_version",
  "semver",
+]
+
+[[package]]
+name = "rusticata-macros"
+version = "4.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "faf0c4a6ece9950b9abdb62b1cfcf2a68b3b67a10ba445b3bb85be2a293d0632"
+dependencies = [
+ "nom 7.1.3",
 ]
 
 [[package]]
@@ -5294,6 +5557,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "string_cache"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ffa8a5dbe8b3f0bbe29d4c3225daafaeead63afdc1b65fc4c01a1384166038e6"
+dependencies = [
+ "new_debug_unreachable",
+ "parking_lot 0.12.5",
+ "phf_shared 0.14.0",
+ "precomputed-hash",
+ "serde",
+]
+
+[[package]]
+name = "string_cache_codegen"
+version = "0.11.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "928dcdf75e47626b3617a976ec205d9f057584c371c1f23b782129268d0e6edc"
+dependencies = [
+ "phf_generator",
+ "phf_shared 0.14.0",
+ "proc-macro2",
+ "quote",
+]
+
+[[package]]
 name = "stringprep"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5365,6 +5653,17 @@ name = "sync_wrapper"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "38e2e59f9899319b8392d162b49e5c1aa92bea310f46378de43eba6e47f5aebb"
+
+[[package]]
+name = "synstructure"
+version = "0.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "728a70f3dbaf5bab7f0c4b1ac8d7ae5ea60a4b5549c8a5914361c99147a709d2"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "synstructure"
@@ -5561,6 +5860,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tendril"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5fed54709c5b3a53d09bb1c113ea4f5ceafd1e772ddcb0030a82e1d56c087b08"
+dependencies = [
+ "new_debug_unreachable",
+]
+
+[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5707,7 +6015,7 @@ dependencies = [
  "log",
  "parking_lot 0.12.5",
  "percent-encoding",
- "phf",
+ "phf 0.13.1",
  "pin-project-lite",
  "postgres-protocol",
  "postgres-types",
@@ -5761,6 +6069,7 @@ version = "0.13.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c0b2bf81da5942ea4a3754b29770ad29a37c37b87de363977814d1c8773cee8"
 dependencies = [
+ "aws-lc-rs",
  "base64 0.22.1",
  "bytes",
  "futures-core",
@@ -5862,6 +6171,19 @@ name = "tracing-core"
 version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
+dependencies = [
+ "valuable",
+]
+
+[[package]]
+name = "tracing-serde"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "704b1aeb7be0d0a84fc9828cae51dab5970fee5088f83d1dd7ee6f6246fc6ff1"
+dependencies = [
+ "serde",
+ "tracing-core",
+]
 
 [[package]]
 name = "tracing-subscriber"
@@ -5873,10 +6195,13 @@ dependencies = [
  "nu-ansi-term",
  "once_cell",
  "regex-automata",
+ "serde",
+ "serde_json",
  "sharded-slab",
  "thread_local",
  "tracing",
  "tracing-core",
+ "tracing-serde",
 ]
 
 [[package]]
@@ -6065,7 +6390,7 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "utopia-abuse"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "hex",
@@ -6086,7 +6411,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-async"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bytes",
  "futures-util",
@@ -6104,7 +6429,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-async-macros"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6113,9 +6438,10 @@ dependencies = [
 
 [[package]]
 name = "utopia-auth"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "aes 0.8.4",
+ "aws-lc-rs",
  "getrandom 0.3.4",
  "hex",
  "hmac 0.12.1",
@@ -6136,7 +6462,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-balancer"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "thiserror 2.0.24",
  "utopia-php-std",
@@ -6144,7 +6470,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-cache"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "crc32fast",
@@ -6171,7 +6497,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-cdn"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "getrandom 0.3.4",
  "hmac 0.12.1",
@@ -6188,8 +6514,9 @@ dependencies = [
 
 [[package]]
 name = "utopia-circuit-breaker"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
+ "event-listener",
  "hex",
  "redis",
  "sha1 0.10.7",
@@ -6201,7 +6528,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-clickhouse"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "thiserror 2.0.24",
@@ -6214,7 +6541,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-client"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -6236,7 +6563,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-compression"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "brotlic-sys",
  "libz-sys",
@@ -6250,7 +6577,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-config"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "utopia-config-derive",
  "utopia-php-std",
@@ -6259,7 +6586,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-config-derive"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6268,7 +6595,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-database"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -6304,7 +6631,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-detector"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "memchr",
  "thiserror 2.0.24",
@@ -6313,7 +6640,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-dns"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aws-lc-rs",
  "bytes",
@@ -6327,6 +6654,7 @@ dependencies = [
  "serde_json",
  "tokio-rustls",
  "utopia-async",
+ "utopia-client",
  "utopia-domains",
  "utopia-php-std",
  "utopia-telemetry",
@@ -6335,7 +6663,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-domains"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "indexmap",
@@ -6353,7 +6681,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-dsn"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "thiserror 2.0.24",
  "utopia-php-std",
@@ -6361,7 +6689,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-emails"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6415,7 +6743,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-feed"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "redis",
@@ -6428,7 +6756,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-geo"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-util",
  "lru 0.19.2",
@@ -6442,7 +6770,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-http"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "brotli",
  "bytes",
@@ -6452,6 +6780,7 @@ dependencies = [
  "hyper",
  "indexmap",
  "libz-sys",
+ "opentelemetry",
  "serde_json",
  "thiserror 2.0.24",
  "tower",
@@ -6465,7 +6794,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-image"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "crc32fast",
  "fast_image_resize",
@@ -6473,6 +6802,7 @@ dependencies = [
  "gif",
  "image",
  "image-webp",
+ "jpeg-decoder",
  "jpeg-encoder",
  "kamadak-exif",
  "libheif-rs",
@@ -6487,7 +6817,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-locale"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "foldhash",
  "indexmap",
@@ -6499,7 +6829,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-lock"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "getrandom 0.3.4",
  "redis",
@@ -6511,7 +6841,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-messaging"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -6530,7 +6860,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-mongo"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "bson",
@@ -6547,14 +6877,14 @@ dependencies = [
 
 [[package]]
 name = "utopia-mqtt"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "thiserror 2.0.24",
 ]
 
 [[package]]
 name = "utopia-php-std"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "argon2",
  "blake2",
@@ -6568,7 +6898,6 @@ dependencies = [
  "indexmap",
  "md-5 0.10.6",
  "md2",
- "mimalloc",
  "ripemd",
  "rustix",
  "ryu",
@@ -6585,7 +6914,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-pools"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "thiserror 2.0.24",
  "utopia-async",
@@ -6595,7 +6924,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-query"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "md-5 0.10.6",
  "thiserror 2.0.24",
@@ -6604,7 +6933,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-queue"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-nats",
  "bytes",
@@ -6617,12 +6946,13 @@ dependencies = [
  "serde_json",
  "tokio",
  "utopia-dsn",
+ "utopia-system",
  "xxhash-rust",
 ]
 
 [[package]]
 name = "utopia-schedule"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "getrandom 0.3.4",
  "redis",
@@ -6636,7 +6966,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-smtp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -6653,7 +6983,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-span"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "getrandom 0.3.4",
@@ -6669,7 +6999,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-storage"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -6699,8 +7029,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-svg"
+version = "0.1.1"
+dependencies = [
+ "encoding_rs",
+ "html5ever",
+ "markup5ever_rcdom",
+ "memchr",
+ "quick-xml",
+ "roxmltree",
+ "serde_json",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "utopia-system"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "indexmap",
  "rustix",
@@ -6711,7 +7055,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-telemetry"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-executor",
  "opentelemetry",
@@ -6724,7 +7068,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-user-agent"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aho-corasick",
  "memchr",
@@ -6733,11 +7077,52 @@ dependencies = [
 
 [[package]]
 name = "utopia-validators"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "utopia-php-std",
+]
+
+[[package]]
+name = "utopia-vcs"
+version = "0.2.0"
+dependencies = [
+ "async-trait",
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "flate2",
+ "getrandom 0.3.4",
+ "hex",
+ "hmac 0.12.1",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rsa",
+ "serde_json",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "thiserror 2.0.24",
+ "tokio",
+ "tracing",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-client",
+ "utopia-php-std",
+]
+
+[[package]]
+name = "utopia-video"
+version = "0.2.0"
+dependencies = [
+ "quick-xml",
+ "rustix",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
+ "utopia-async",
+ "zeroize",
 ]
 
 [[package]]
@@ -6772,6 +7157,12 @@ dependencies = [
  "num-traits",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "valuable"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "vcpkg"
@@ -6907,6 +7298,18 @@ checksum = "d7d179596ff5ec0f6de4db64d54011bde6289cc49603d3a6e4ce3f329207ab88"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "web_atoms"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7572660c8890448ba236b7376f27e389c6a7e1c70195622faced601f855c0ada"
+dependencies = [
+ "phf 0.14.0",
+ "phf_codegen",
+ "string_cache",
+ "string_cache_codegen",
 ]
 
 [[package]]
@@ -7164,6 +7567,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "worker-functions"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "appwrite-runtimes",
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "hex",
+ "md-5 0.10.6",
+ "mongodb",
+ "mysql_async",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "redis",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+ "tokio-postgres",
+ "utopia-auth",
+ "utopia-cache",
+ "utopia-client",
+ "utopia-config",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-lock",
+ "utopia-php-std",
+ "utopia-queue",
+ "utopia-span",
+ "utopia-system",
+ "utopia-telemetry",
+ "utopia-validators",
+ "zeroize",
+]
+
+[[package]]
 name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7176,6 +7615,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05f360fc0b24296329c78fda852a1e9ae82de9cf7b27dae4b7f62f118f77b9ed"
 dependencies = [
  "tap",
+]
+
+[[package]]
+name = "x509-parser"
+version = "0.18.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d43b0f71ce057da06bc0851b23ee24f3f86190b07203dd8f567d0b706a185202"
+dependencies = [
+ "asn1-rs",
+ "data-encoding",
+ "der-parser",
+ "lazy_static",
+ "nom 7.1.3",
+ "oid-registry",
+ "rusticata-macros",
+ "thiserror 2.0.24",
+ "time",
+]
+
+[[package]]
+name = "xml5ever"
+version = "0.40.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73290529dc9bc6c6155bf77fdd70ce0061f98ad387586aa3104cddab29206961"
+dependencies = [
+ "log",
+ "markup5ever",
 ]
 
 [[package]]
@@ -7219,7 +7685,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
- "synstructure",
+ "synstructure 0.14.0",
 ]
 
 [[package]]
@@ -7266,7 +7732,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
- "synstructure",
+ "synstructure 0.14.0",
 ]
 
 [[package]]

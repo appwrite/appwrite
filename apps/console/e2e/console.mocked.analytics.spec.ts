@@ -253,6 +253,16 @@ type MockOptions = {
     window: Models.AnalyticsMetric[]
     history?: Models.AnalyticsMetric[]
   }
+  /** Flags on every series response; not in the Console SDK model yet. */
+  seriesHistory?: {
+    summarized?: boolean
+    summarizedExcluded?: boolean
+    importedExcluded?: boolean
+  }
+  /** Start of imported history, which ends before the property was created. */
+  importedSince?: string
+  /** Limits `seriesHistory` to the comparison series, which ends before today. */
+  seriesHistoryOnComparisonOnly?: boolean
 }
 
 const MOBILE_EVENT_COUNTS: Record<string, number> = {
@@ -425,6 +435,13 @@ function metricsFor(url: URL, options: MockOptions): Models.AnalyticsMetric[] {
     if (options.agentProps) return [row('model', 3), row('plan', 2)]
     return [row('plan', 52), row('source', 9)]
   }
+  if (dimension === 'eventName' && options.importedSince)
+    return [
+      {
+        ...row('pageview', 50),
+        firstSeen: options.importedSince,
+      } as Models.AnalyticsMetric,
+    ]
   if (dimension === 'userId') {
     return options.hasUsers ? [row('user-a', 5), row('user-b', 2)] : []
   }
@@ -489,7 +506,15 @@ async function mockAppwriteApi(
     if (apiPath === `/analytics/properties/${PROPERTY_ID}/metrics`) {
       mock.metrics.push(url)
       const metrics = metricsFor(url, options)
-      return json(200, { total: metrics.length, metrics })
+      const endAt = new Date(url.searchParams.get('endAt') ?? '').getTime()
+      const flagged =
+        url.searchParams.get('interval') &&
+        (!options.seriesHistoryOnComparisonOnly || endAt < Date.now() - DAY_MS)
+      return json(200, {
+        total: metrics.length,
+        metrics,
+        ...(flagged ? options.seriesHistory : {}),
+      })
     }
     const annotationsPath = `/analytics/properties/${PROPERTY_ID}/annotations`
     if (apiPath === annotationsPath) {
@@ -1790,6 +1815,99 @@ test.describe('analytics property (mocked API)', () => {
     await expect(page.getByText('Note deleted')).toBeVisible()
     expect(mock.annotations).toEqual([])
     await expect(dialog).toHaveCount(0)
+  })
+
+  test('says when older days show daily totals', async ({ page }) => {
+    await mockAppwriteApi(page, { seriesHistory: { summarized: true } })
+    await openProperty(page)
+
+    await expect(
+      page.getByText('Days older than 180 days show daily totals'),
+    ).toBeVisible({ timeout: 30_000 })
+    await attachScreenshot(page, 'property-history-summarized')
+  })
+
+  test('says when a view stops at the last 180 days', async ({ page }) => {
+    await mockAppwriteApi(page, {
+      seriesHistory: { summarized: true, summarizedExcluded: true },
+    })
+    await openProperty(page)
+
+    const notice = page.getByTestId('analytics-history-notice')
+    await expect(notice).toHaveText('This view covers the last 180 days only', {
+      timeout: 30_000,
+    })
+    await expect(notice).toHaveAttribute(
+      'title',
+      'Hourly charts and some filters need event detail, which is kept for 180 days.',
+    )
+    await attachScreenshot(page, 'property-history-excluded')
+  })
+
+  test('says when imported data is left out', async ({ page }) => {
+    await mockAppwriteApi(page, { seriesHistory: { importedExcluded: true } })
+    await openProperty(page)
+
+    const notice = page.getByTestId('analytics-history-notice')
+    await expect(notice).toHaveText(
+      "Imported data isn't included with these filters",
+      { timeout: 30_000 },
+    )
+
+    // Hourly buckets need a range of 31 days or less.
+    await page
+      .getByRole('button', { name: /^Last / })
+      .first()
+      .click()
+    await page.getByText('Last 7 days', { exact: true }).last().click()
+    await page.getByRole('radio', { name: '1h', exact: true }).click()
+    await expect(notice).toHaveText('Imported data is only available by day')
+  })
+
+  test('starts All time at imported history', async ({ page }) => {
+    const importedSince = new Date(Date.now() - 700 * DAY_MS)
+    const mock = await mockAppwriteApi(page, {
+      importedSince: importedSince.toISOString(),
+    })
+    await openProperty(page)
+
+    await page
+      .getByRole('button', { name: /^Last / })
+      .first()
+      .click({ timeout: 30_000 })
+    await page.getByText('All time', { exact: true }).click()
+
+    await expect
+      .poll(() =>
+        mock.metrics.some((url) => {
+          const startAt = url.searchParams.get('startAt')
+          return (
+            !!url.searchParams.get('interval') &&
+            Math.abs(
+              new Date(startAt ?? 0).getTime() - importedSince.getTime(),
+            ) <= DAY_MS
+          )
+        }),
+      )
+      .toBe(true)
+  })
+
+  test('says when only the comparison shows daily totals', async ({ page }) => {
+    await mockAppwriteApi(page, {
+      seriesHistory: { summarized: true },
+      seriesHistoryOnComparisonOnly: true,
+    })
+    await openProperty(page)
+
+    const notice = page.getByTestId('analytics-history-notice')
+    await expect(notice).toHaveText(
+      'Days older than 180 days show daily totals',
+      { timeout: 30_000 },
+    )
+
+    await page.getByRole('button', { name: 'Compare', exact: true }).click()
+    await page.getByRole('menuitemradio', { name: 'No comparison' }).click()
+    await expect(notice).toHaveCount(0)
   })
 
   test('shows a note in the chart tooltip and offers to add one', async ({

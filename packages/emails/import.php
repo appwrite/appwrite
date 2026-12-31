@@ -39,11 +39,6 @@ const DISPOSABLE_SOURCES = [
         'url' => 'https://raw.githubusercontent.com/7c/fakefilter/main/txt/data.txt',
         'configFile' => CONFIG_DIR.'/disposable-domains-fakefilter.php',
     ],
-    'adamloving' => [
-        'name' => 'Adam Loving Temporary Email Domains',
-        'url' => 'https://gist.githubusercontent.com/adamloving/4401361/raw/e81212c3caecb54b87ced6392e0a0de2b6466287/temporary-email-address-domains',
-        'configFile' => CONFIG_DIR.'/disposable-domains-adamloving.php',
-    ],
 ];
 
 /**
@@ -292,8 +287,6 @@ function fetchSource(string $sourceKey, array $sourceConfig, string $type): arra
                 return fetchWesbosDomains($sourceConfig);
             case 'fakefilter':
                 return fetchFakeFilterDomains($sourceConfig);
-            case 'adamloving':
-                return fetchAdamLovingDomains($sourceConfig);
             default:
                 throw new \Exception("Unknown disposable source: {$sourceKey}");
         }
@@ -493,53 +486,6 @@ function fetchFakeFilterDomains(array $sourceConfig): array
     }
 
     Console::info("  Processed {$processed} lines, found {$valid} valid domains");
-
-    return $domains;
-}
-
-/**
- * Fetch domains from Adam Loving gist
- */
-function fetchAdamLovingDomains(array $sourceConfig): array
-{
-    try {
-        $client = new \Utopia\Fetch\Client();
-
-        $response = $client->fetch(
-            url: $sourceConfig['url'],
-            method: \Utopia\Fetch\Client::METHOD_GET
-        );
-
-        if ($response->getStatusCode() !== 200) {
-            throw new \Exception('HTTP '.$response->getStatusCode());
-        }
-
-        $content = $response->getBody();
-    } catch (\Exception $e) {
-        throw new \Exception('Network error: '.$e->getMessage());
-    }
-
-    $domains = [];
-    $processed = 0;
-    $valid = 0;
-
-    $domainList = preg_split('/\s+/', trim($content));
-
-    foreach ($domainList as $domain) {
-        $domain = trim($domain);
-        $processed++;
-
-        if (empty($domain)) {
-            continue;
-        }
-
-        if (isValidDomain($domain)) {
-            $domains[] = strtolower($domain);
-            $valid++;
-        }
-    }
-
-    Console::info("  Processed {$processed} domains, found {$valid} valid domains");
 
     return $domains;
 }

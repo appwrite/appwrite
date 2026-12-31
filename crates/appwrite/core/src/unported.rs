@@ -53,6 +53,20 @@ impl Reason for InvalidFormEncoding {
     }
 }
 
+/// PHP decodes a JSON number beyond the range of a float to `INF`. Rust parameters are finite.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InfiniteNumber;
+
+impl Reason for InfiniteNumber {
+    fn name(self) -> &'static str {
+        "infiniteNumber"
+    }
+
+    fn message(self) -> &'static str {
+        "Numbers in a JSON body must be within the range of a float."
+    }
+}
+
 /// A request no route matches (the wildcard route), declined only where something reads the
 /// header: a live process with a fallback, which has PHP serve it, or a shadow process. The
 /// answer stays `general_route_not_found`.

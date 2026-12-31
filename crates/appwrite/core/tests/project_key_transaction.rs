@@ -5,6 +5,7 @@
 //! platform database project keys are read from is the process's.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use appwrite_core::database::{filters, project_keys};
 use serde_json::Value as Json;
@@ -192,6 +193,26 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
         .map_err(|e| e.to_string());
     assert_eq!(read, Ok(Some(Value::from("shared"))));
 
+    // The platform is opened once per caller handle, as `filters.php` keeps it, not once per value;
+    // the clones of a handle are that handle.
+    let opens = Arc::new(AtomicUsize::new(0));
+    let (opener, keys_cache, opened) = (connections.clone(), cache.clone(), opens.clone());
+    project_keys::read_from(
+        PLATFORM,
+        Arc::new(move || {
+            opened.fetch_add(1, Ordering::Relaxed);
+            Ok(platform(&opener, &keys_cache, "platform"))
+        }),
+    );
+    for (caller, id, expected) in
+        [(&shared, "variable", 1), (&shared.clone(), "variable", 1), (&caller, "backup", 2), (&caller, "backup", 2)]
+    {
+        let table = if id == "backup" { "schedules" } else { "variables" };
+        caller.purge_cached_document(table, id).await.unwrap();
+        caller.authorization().skip(caller.get_document(table, id, vec![], false)).await.unwrap();
+        assert_eq!(opens.load(Ordering::Relaxed), expected, "{table}");
+    }
+
     // Own tables in the platform's namespace on another pool are no platform rows: as
     // `Owner::getProject()` tells, they belong to the project the namespace names.
     let sqlite: Arc<dyn Adapter> = Arc::new(Sql::connect(Engine::Sqlite, Config::memory()).await.unwrap());
@@ -216,6 +237,25 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
     let read = other.authorization().skip(other.get_document("webhooks", "hook", vec![], false)).await;
     let error = read.map(|document| document.get("httpPass").cloned()).unwrap_err().to_string();
     assert!(error.contains("but is stored in project console."), "{error}");
+
+    // A handle reads a key once: `shared` has it when the row is gone, a new handle does not, nor one
+    // that read it in a transaction, which might have been rolled back.
+    let reader = platform(&connections, &cache, "platform");
+    reader
+        .with_transaction(|| async {
+            reader.authorization().skip(reader.get_document("schedules", "backup", vec![], false)).await
+        })
+        .await
+        .unwrap();
+    setup.authorization().skip(setup.delete_document("projectKeys", "42-1")).await.unwrap();
+    shared.purge_cached_document("variables", "variable").await.unwrap();
+    let read = shared.authorization().skip(shared.get_document("variables", "variable", vec![], false)).await;
+    assert_eq!(read.unwrap().get("secret"), Some(&Value::from("shared")));
+    for handle in [reader, platform(&connections, &cache, "platform")] {
+        handle.purge_cached_document("schedules", "backup").await.unwrap();
+        let read = handle.authorization().skip(handle.get_document("schedules", "backup", vec![], false)).await;
+        assert!(read.is_err(), "a handle without the key read its row's value");
+    }
 }
 
 /// `Project\Cipher::encrypt()` of `plain` with version 1 of project 42's key, with no additional

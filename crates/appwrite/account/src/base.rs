@@ -157,12 +157,19 @@ pub(crate) async fn verify_token(
 ) -> Result<(Document, Option<Document>)> {
     let filed = verify_filed_token(context, token_id, secret, kind).await?;
     if filed.1.is_some() {
+        context.attempted(&User::from(&filed.0));
         return Ok(filed);
     }
     let db = context.db()?;
     let account = db.authorization().skip(db.get_document("users", token_id, Vec::new(), false)).await?;
     let verified = if account.is_empty() { None } else { token_verify_of(&account, kind, secret) };
-    Ok((account, verified))
+    // Unverified: the account the stored token belongs to, else the one the ID names. Either is found
+    // before its secret is checked, so a failure is audited against it.
+    let owner = if verified.is_none() && !filed.0.is_empty() { filed.0 } else { account };
+    if !owner.is_empty() {
+        context.attempted(&User::from(&owner));
+    }
+    Ok((owner, verified))
 }
 
 /// `createSession()`: the token `secret` proves, named by `token_id` (see `verify_token`),
@@ -381,7 +388,10 @@ pub(crate) async fn store_user(context: &mut ActionContext<'_>, user: Document) 
     let unchecked = db.authorization();
     context.commit();
     match unchecked.skip(db.skip_filters(Some(skipped.as_slice()), db.create_document("users", user))).await {
-        Ok(created) => Ok(created),
+        Ok(created) => {
+            context.user_created(&db, &created).await?;
+            Ok(created)
+        }
         Err(e) if e.is_a(Kind::Duplicate) => Err(Error::new(ErrorType::UserAlreadyExists)),
         Err(e) => Err(e.into()),
     }

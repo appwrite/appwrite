@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use appwrite_core::database::Connections;
-use appwrite_core::platform::{BoxFuture, Context, Hooks, SlowAnswer};
+use appwrite_core::platform::{Answered, BoxFuture, Context, Hooks, SlowAnswer, TimedOutQuery};
 use appwrite_core::shadow::Shadow;
 use utopia_cache::Memory;
 use utopia_database::adapter::pool::{Pool, Pooled};
@@ -48,6 +48,10 @@ impl Transform for Sleeping {
 struct Recording {
     sleeping: Arc<Sleeping>,
     answers: Mutex<Vec<SlowAnswer>>,
+    /// Each ended request's project and the time it held connections.
+    ended: Mutex<Vec<(String, Duration)>>,
+    /// The limit and the duration of each list `Hooks::query_timeout` was told of, in milliseconds.
+    timeouts: Mutex<Vec<(i64, f64)>>,
 }
 
 impl Hooks for Recording {
@@ -66,8 +70,18 @@ impl Hooks for Recording {
         })
     }
 
+    fn query_timeout(&self, _context: &Context, query: &TimedOutQuery<'_>) {
+        self.timeouts.lock().unwrap().push((query.timeout_ms, query.duration_ms));
+    }
+
     fn slow_answer(&self, answer: SlowAnswer) {
         self.answers.lock().unwrap().push(answer);
+        panic!("an edition's hook failed");
+    }
+
+    fn answered(&self, answered: &Answered<'_>) {
+        let held = answered.pools.seconds().iter().map(|second| second.held()).sum();
+        self.ended.lock().unwrap().push((answered.project.to_owned(), held));
         panic!("an edition's hook failed");
     }
 }
@@ -138,6 +152,14 @@ async fn an_edition_is_told_of_a_list_the_statement_limit_stopped() {
 
         let stopped = support::get(&platform, BOOKS, &[keyed]).await;
         assert_eq!((stopped.status, stopped.kind()), (408, "database_timeout"), "{}", stopped.raw);
+        // The edition is told of both, each with the limit it ran under.
+        let timeouts = std::mem::take(&mut *hooks.timeouts.lock().unwrap());
+        assert_eq!(timeouts.iter().map(|(limit, _)| *limit).collect::<Vec<_>>(), [100, 500], "live {live}");
+        assert!(timeouts.iter().all(|(limit, took)| *took >= *limit as f64), "{timeouts:?}");
+        let ended = std::mem::take(&mut *hooks.ended.lock().unwrap());
+        assert_eq!(ended.len(), if live { 3 } else { 0 }, "live {live}: {ended:?}");
+        assert!(ended.iter().all(|(project, held)| project == "p1" && !held.is_zero()), "{ended:?}");
+        assert!(ended.last().is_none_or(|(_, held)| *held >= LIMIT), "{ended:?}");
         let answers = std::mem::take(&mut *hooks.answers.lock().unwrap());
         assert_eq!(answers.len(), usize::from(live), "live {live}");
         for answer in answers {

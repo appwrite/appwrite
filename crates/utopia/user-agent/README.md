@@ -178,4 +178,4 @@ The utopia PHP extension serves this crate as `Utopia\UserAgent\UserAgent`, whic
 
 ## License
 
-BSD-3-Clause. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

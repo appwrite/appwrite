@@ -17,6 +17,8 @@ on:
       - 'apps/task-schedule-messages/src/lib.rs'
       - 'apps/task-stats-resources/Cargo.toml'
       - 'apps/task-stats-resources/src/lib.rs'
+      - 'apps/worker-functions/Cargo.toml'
+      - 'apps/worker-functions/src/lib.rs'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
@@ -26,7 +28,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: route-exporter-${{ github.ref }}
+  group: route-exporter-${{ github.sha }}
   queue: max
 
 permissions:

@@ -18,7 +18,6 @@ use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Functions\EventProcessor;
 use Appwrite\Locking\Lock;
 use Appwrite\Messaging\Adapter\Mqtt;
-use Appwrite\Platform\Modules\Videos\Base as VideosBase;
 use Appwrite\Reference\Renderer;
 use Appwrite\SDK\Method;
 use Appwrite\Usage\Context;
@@ -68,7 +67,8 @@ Http::init()
     ->inject('lock')
     ->inject('impersonatorUser')
     ->inject('targetUser')
-    ->action(function (Route $route, Request $request, Response $response, Database $dbForPlatform, Database $dbForProject, AuditContext $auditContext, Document $project, string $projectIdFromPath, User $user, ?Document $session, array $servers, string $mode, Document $team, ?Key $apiKey, Authorization $authorization, Lock $lock, Document $impersonatorUser, User $targetUser) {
+    ->inject('utopia')
+    ->action(function (Route $route, Request $request, Response $response, Database $dbForPlatform, Database $dbForProject, AuditContext $auditContext, Document $project, string $projectIdFromPath, User $user, ?Document $session, array $servers, string $mode, Document $team, ?Key $apiKey, Authorization $authorization, Lock $lock, Document $impersonatorUser, User $targetUser, Http $utopia) {
 
         /**
          * Handle user authentication and session validation.
@@ -276,6 +276,11 @@ Http::init()
                 }
 
                 $auditContext->user = $auditUser;
+
+                // Record the key itself too: an account key's audit names its owner, who
+                // later hooks re-type as a session user, so the key would otherwise be lost.
+                $auditContext->keyId = $dbKey->getId();
+                $auditContext->keyType = $auditUser->getAttribute('type');
             }
 
             // Apply permission
@@ -337,23 +342,9 @@ Http::init()
             // Base scopes for admin users to allow listing teams and projects.
             // Useful for those who have project-specific roles but don't have team-wide role.
             $scopes = ['teams.read', 'projects.read'];
-            foreach ($adminRoles as $adminRole) {
-                $isTeamWideRole = ! str_starts_with($adminRole, 'project-');
-                // Role names carry no '-', so everything before the last '-' must be exactly
-                // 'project-{projectId}': a prefix match would leak a grant on project 'app2' to project 'app'.
-                $isProjectSpecificRole = $projectId !== 'console'
-                    && ! $isTeamWideRole
-                    && \substr($adminRole, 0, (int) \strrpos($adminRole, '-')) === 'project-' . $projectId;
-
-                if ($isTeamWideRole || $isProjectSpecificRole) {
-                    $role = match (str_starts_with($adminRole, 'project-')) {
-                        true => substr($adminRole, strrpos($adminRole, '-') + 1),
-                        false => $adminRole,
-                    };
-                    $roleScopes = $roles[$role]['scopes'] ?? [];
-                    $scopes = \array_merge($scopes, $roleScopes);
-                    $authorization->addRole($role);
-                }
+            foreach (User::getOrganizationRoles($adminRoles, $projectId, $roles) as $role) {
+                $scopes = \array_merge($scopes, $roles[$role]['scopes']);
+                $authorization->addRole($role);
             }
 
             /**
@@ -368,6 +359,15 @@ Http::init()
                 // Otherwise, disable authorization checks.
                 $authorization->setStatus(false);
             }
+        }
+        // A console route acts on a project whose organization cannot be found
+        elseif (
+            $project->getId() === 'console'
+            && ! $user->isEmpty()
+            && str_starts_with($route->getPath(), '/v1/projects/:projectId')
+            && ! $authorization->skip(fn () => $dbForPlatform->getDocument('projects', (string) ($utopia->match($request)?->params['projectId'] ?? '')))->isEmpty()
+        ) {
+            throw new Exception(Exception::USER_UNAUTHORIZED);
         }
 
         $scopes = \array_unique($scopes);
@@ -445,15 +445,22 @@ Http::init()
             if (DateTime::formatTz(DateTime::addSeconds(new \DateTime(), -APP_PROJECT_ACCESS)) > $accessedAt) {
                 $lock->tryWithKey(
                     'lock:platform:projects:'.$project->getId().':accessedAt',
-                    // updateDocument never uses cache, so skip the subqueries.
-                    fn () => $authorization->skip(fn () => $dbForPlatform->skipFilters(
-                        fn () => $dbForPlatform->updateDocument(
-                            'projects',
-                            $project->getId(),
-                            new Document(['accessedAt' => DateTime::now()])
-                        ),
-                        APP_PROJECTS_SUBQUERIES
-                    )),
+                    function () use ($authorization, $dbForPlatform, $project): void {
+                        try {
+                            // updateDocument never uses cache, so skip the subqueries.
+                            $authorization->skip(fn () => $dbForPlatform->skipFilters(
+                                fn () => $dbForPlatform->updateDocument(
+                                    'projects',
+                                    $project->getId(),
+                                    new Document(['accessedAt' => DateTime::now()])
+                                ),
+                                APP_PROJECTS_SUBQUERIES
+                            ));
+                        } catch (\Throwable $error) {
+                            // A project with encrypted settings and no key yet cannot be written until `migrate` has run
+                            Console::error('Failed to update project access: ' . $error->getMessage());
+                        }
+                    },
                     target: 'projects'
                 );
             }
@@ -611,17 +618,12 @@ Http::init()
             throw new Exception(Exception::USER_BLOCKED);
         }
 
-        // Step 11: Verify password status
-        if ($rolesSource->getAttribute('reset')) {
-            throw new Exception(Exception::USER_PASSWORD_RESET_REQUIRED);
-        }
-
-        // Step 12: Validate MFA requirements
+        // Step 11: Validate MFA requirements
         // $session belongs to $user, who stays the impersonator while impersonating, so the
         // impersonator's MFA applies and the target's is never asked of them.
         $minimumFactors = $user->getMinimumFactors();
 
-        // Step 13: Handle Multi-Factor Authentication
+        // Step 12: Handle Multi-Factor Authentication
         if (! in_array('mfa', $route->getGroups())) {
             // Impersonating needs a session to count the impersonator's factors on.
             if (
@@ -669,9 +671,10 @@ Http::init()
             $shouldCheckAbuse = $abuseEnabled && $limit->counts($trusted);
 
             try {
-                $isRateLimited = $timelimit($limit->key($values), $max, $limit->seconds, function (TimeLimit $timeLimit) use ($response, $shouldCheckAbuse, &$closestLimit): bool {
-                    // A failure limit's hit is reserved here too, atomically, and given back if the request succeeds.
-                    $result = $shouldCheckAbuse ? $timeLimit->check() : $timeLimit->peek();
+                $isRateLimited = $timelimit($limit->key($values), $max, $limit->seconds, function (TimeLimit $timeLimit) use ($response, $shouldCheckAbuse, $limit, &$closestLimit): bool {
+                    // A failure limit's hit is reserved here too, atomically, and given back if the request succeeds. A
+                    // success limit is only read here, and takes its hit once the request succeeded.
+                    $result = $shouldCheckAbuse && ! $limit->successes ? $timeLimit->check() : $timeLimit->peek();
                     if ($result->limit && ($result->remaining < $closestLimit || is_null($closestLimit))) {
                         $closestLimit = $result->remaining;
                         $response->addHeader('X-RateLimit-Limit', (string) $result->limit)
@@ -820,30 +823,6 @@ Http::init()
 
             if (! empty($data) && ! $cacheLog->isEmpty()) {
                 $cacheControl = \sprintf('private, max-age=%d', $timestamp);
-                $parts = explode('/', $cacheLog->getAttribute('resourceType', ''));
-                $type = $parts[0];
-
-                if ($type === 'video') {
-                    // Thumbnail previews inherit access from the video document's
-                    // `$permissions` — re-check that before serving cached bytes.
-                    $videoId = $parts[1] ?? null;
-                    $video = VideosBase::getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
-
-                    // Cached before this video existed: a deleted video with the same
-                    // ID. Its thumbnails must not be served for the new one.
-                    if ($cacheLog->getCreatedAt() < $video->getCreatedAt()) {
-                        $authorization->skip(fn () => $dbForProject->deleteDocument('cache', $cacheLog->getId()));
-                        $cache->purge($key);
-                        $fallback?->purge($key);
-                        Span::add('video.cache.superseded', true);
-                        $miss();
-
-                        return;
-                    }
-
-                    Span::add('video.id', $videoId);
-                }
-
                 $accessedAt = $cacheLog->getAttribute('accessedAt', '');
                 if (DateTime::formatTz(DateTime::addSeconds(new \DateTime(), -APP_CACHE_UPDATE)) > $accessedAt) {
                     $authorization->skip(fn () => $dbForProject->updateDocument('cache', $cacheLog->getId(), new Document([
@@ -948,10 +927,8 @@ Http::shutdown()
             return;
         }
 
-        for ($i = 0; $i < ($count - $sessionLimit); $i++) {
-            $session = array_shift($sessions);
-            $dbForProject->deleteDocument('sessions', $session->getId());
-        }
+        $excess = \array_slice($sessions, 0, $count - $sessionLimit);
+        User::endSessions($dbForProject, $userId, \array_map(fn (Document $session): string => $session->getId(), $excess));
 
         $dbForProject->purgeCachedDocument('users', $userId);
 
@@ -1043,7 +1020,8 @@ Http::shutdown()
     ->inject('params')
     ->action(function (Route $route, Request $request, Document $project, User $user, callable $timelimit, Authorization $authorization, array $pathParams) {
         // Shutdown hooks run only when the request did not throw, so it is not a failure: give back the hits its
-        // failure limits reserved on arrival. A request that failed never gets here and keeps them.
+        // failure limits reserved on arrival, and count it against its success limits. A request that failed never
+        // gets here: it keeps its failure hits and costs its success limits nothing.
         if (System::getEnv('_APP_OPTIONS_ABUSE', 'enabled') === 'disabled') {
             return;
         }
@@ -1054,7 +1032,9 @@ Http::shutdown()
         // Only the limits init counted for this caller reserved anything, so only those have a hit to give back.
         /** @var list<Limit> $limits */
         $limits = \array_filter($route->getLabel('abuse', []), fn (Limit $limit): bool => $limit->failures && $limit->counts($trusted));
-        if ($limits === []) {
+        /** @var list<Limit> $successes */
+        $successes = \array_filter($route->getLabel('abuse', []), fn (Limit $limit): bool => $limit->successes && $limit->counts($trusted));
+        if ($limits === [] && $successes === []) {
             return;
         }
 
@@ -1067,6 +1047,17 @@ Http::shutdown()
                 $timelimit($limit->key($values), $limit->limit, $limit->seconds, fn (TimeLimit $timeLimit) => $timeLimit->release());
             } catch (\Throwable $th) {
                 // The response is already decided; a limiter outage must not turn it into a 500.
+                \error_log((string) $th);
+            }
+        }
+
+        // The request succeeded, so its success limits take their hit now.
+        $increasedLimitProjects = \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_OPTIONS_ABUSE_INCREASED_LIMIT_PROJECTS', ''))));
+        $multiplier = \in_array($project->getId(), $increasedLimitProjects, true) ? 100 : 1;
+        foreach ($successes as $limit) {
+            try {
+                $timelimit($limit->key($values), $limit->limit * $multiplier, $limit->seconds, fn (TimeLimit $timeLimit) => $timeLimit->check());
+            } catch (\Throwable $th) {
                 \error_log((string) $th);
             }
         }
@@ -1131,9 +1122,19 @@ Http::shutdown()
             $auditContext->user = $user;
         }
 
+        // Details the route declares for every request, under those its action set
+        $routeData = $route->getLabel('audits.data', []);
+        $auditContext->setData(\array_merge(\is_array($routeData) ? $routeData : [], $auditContext->data));
+
         $auditUser = $auditContext->user;
         if (! empty($auditContext->resource) && ! $auditUser->isEmpty()) {
             $publisherForAudits->enqueue(AuditMessage::fromContext($auditContext));
+        }
+
+        if (! $auditUser->isEmpty()) {
+            foreach (AuditMessage::fromContextEvents($auditContext) as $message) {
+                $publisherForAudits->enqueue($message);
+            }
         }
     });
 
@@ -1215,7 +1216,7 @@ Http::shutdown()
         // expiry counted from the last write doesn't take out everything copied on the same day.
         $rewrite = $stale && ($fallback === null || \crc32($key) % 15 === \intdiv(\time(), 86400) % 15);
         $missed = \in_array('miss', $response->getHeaders()['x-appwrite-cache'] ?? [], true);
-        if ($rewrite || $missed || $signature !== $cacheLog->getAttribute('signature')) {
+        if ($rewrite || $missed || !\hash_equals((string) $cacheLog->getAttribute('signature', ''), $signature)) {
             $cache->save($key, $data['payload']);
         }
     });

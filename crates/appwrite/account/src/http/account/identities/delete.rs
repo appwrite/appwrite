@@ -5,8 +5,8 @@ use utopia_http::Response;
 use appwrite_core::database::documents::{self, Identity};
 use appwrite_core::params;
 use appwrite_core::platform::params::Uid;
-use appwrite_core::platform::{ActionContext, Route};
-use appwrite_core::response::IdentityModel;
+use appwrite_core::platform::{ActionContext, AuditData, Route};
+use appwrite_core::response::{IdentityModel, dt};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::{ACCOUNT, audit};
@@ -42,6 +42,13 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     };
     context.commit();
     db.delete_document("identities", &identity_id).await?;
+    // The identity is gone: which provider it was is kept, never its tokens.
+    context.events().audit_data = AuditData {
+        provider: identity.provider.clone().unwrap_or_default(),
+        provider_email: identity.provider_email.clone().unwrap_or_default(),
+        linked_at: dt(&identity.created_at),
+        ..AuditData::default()
+    };
     context.event_param("userId", identity.user_id.clone().unwrap_or_default());
     context.event_param("identityId", identity.id.clone());
     context.event_payload(&IdentityModel { identity: &identity, render: context.render() });

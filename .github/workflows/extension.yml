@@ -23,8 +23,10 @@ on:
     types: [published]
   push:
     branches: [main]
+    # What crates/extension/tag.sh hashes, so every tag it prints for main is published.
     paths:
-      - 'crates/**'
+      - 'crates/extension/**'
+      - 'crates/utopia/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'

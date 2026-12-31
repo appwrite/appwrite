@@ -899,6 +899,31 @@ final class SitesCustomServerTest extends Scope
         $this->cleanupSite($siteId);
     }
 
+    public function testUpdateSiteBuildRuntimeMarksItNotLive(): void
+    {
+        $settings = [
+            'buildRuntime' => 'node-22',
+            'fallbackFile' => '',
+            'framework' => 'other',
+            'name' => 'Test Build Runtime Switch',
+            'outputDirectory' => './',
+        ];
+        $site = $this->createSite([...$settings, 'siteId' => ID::unique()]);
+        $this->assertEquals(201, $site['headers']['status-code']);
+        $siteId = $site['body']['$id'];
+
+        $site = $this->updateSite([...$settings, '$id' => $siteId]);
+        $this->assertEquals(200, $site['headers']['status-code']);
+        $this->assertTrue($site['body']['live']);
+
+        // The active build was made on the old runtime.
+        $site = $this->updateSite([...$settings, 'buildRuntime' => 'static-1', '$id' => $siteId]);
+        $this->assertEquals(200, $site['headers']['status-code']);
+        $this->assertFalse($site['body']['live']);
+
+        $this->cleanupSite($siteId);
+    }
+
     public function testUpdateVariableDescription(): void
     {
         $settings = [

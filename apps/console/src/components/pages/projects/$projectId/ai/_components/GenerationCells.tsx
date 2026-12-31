@@ -12,6 +12,7 @@ import {
   type AIGeneration,
 } from '@/lib/ai/generations'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
+import { formatUsd } from '@/lib/usage/format-metric'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
@@ -49,6 +50,18 @@ export function GenerationStatusBadge({ status }: { status: string }) {
 export function GenerationMode({ generation }: { generation: AIGeneration }) {
   const t = useT()
   return <>{t(AI_GENERATION_MODE_LABELS[getGenerationMode(generation)])}</>
+}
+
+/**
+ * What the generation cost, in dollars. A hyphen while it is processing, when
+ * nothing was billed, and through the project's own provider.
+ */
+export function GenerationCost({ generation }: { generation: AIGeneration }) {
+  return (
+    <span dir="ltr">
+      {generation.cost == null ? '-' : formatUsd(generation.cost)}
+    </span>
+  )
 }
 
 /**

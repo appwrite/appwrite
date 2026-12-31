@@ -1,16 +1,20 @@
 //! `msgpack_pack` and `msgpack_unpack` against PECL msgpack 3.0.1 (PHP 8.5, default ini):
-//! `fixtures/msgpack/cases.json`, written by `cases.php`, holds each value as igbinary (which
-//! carries every PHP type exactly) and as the bytes the extension packs it to. Packing the
+//! `fixtures/msgpack/cases.json`, written by `cases.php`, holds each value as `serialize()` text
+//! (which carries every PHP type exactly) and as the bytes the extension packs it to. Packing the
 //! value must give those bytes, and unpacking them must give the value back.
 
 use bytes::Bytes;
 use php_std::types::Value;
-use php_std::{igbinary, msgpack};
+use php_std::{msgpack, serialize};
 
 fn hex(text: &str) -> Bytes {
     Bytes::from(
         (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap()).collect::<Vec<u8>>(),
     )
+}
+
+fn decoded(text: &[u8]) -> Value {
+    serialize::unserialize(text, &Default::default()).unwrap().value
 }
 
 fn cases() -> Vec<(String, Value, Bytes)> {
@@ -22,7 +26,7 @@ fn cases() -> Vec<(String, Value, Bytes)> {
         .unwrap()
         .iter()
         .map(|case| {
-            let value = igbinary::unserialize(&hex(case["igbinary"].as_str().unwrap())).unwrap();
+            let value = decoded(&hex(case["serialize"].as_str().unwrap()));
             (case["name"].as_str().unwrap().to_owned(), value, hex(case["msgpack"].as_str().unwrap()))
         })
         .collect()
@@ -39,9 +43,9 @@ fn packs_as_the_extension_does() {
 fn unpacks_what_the_extension_packs() {
     for (name, value, php) in cases() {
         let unpacked = msgpack::unpack(&php).unwrap();
-        // Same value, and the same igbinary bytes: types, key kinds and order included
+        // Same value, and the same `serialize()` text: types, key kinds and order included
         // (`-0.0 == 0.0` and NaN aside, `==` would miss a float sign).
-        assert_eq!(igbinary::serialize(&unpacked), igbinary::serialize(&value), "{name}");
+        assert_eq!(serialize::serialize(&unpacked), serialize::serialize(&value), "{name}");
     }
 }
 

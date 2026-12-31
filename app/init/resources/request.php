@@ -2,6 +2,7 @@
 
 use Ahc\Jwt\JWT;
 use Ahc\Jwt\JWTException;
+use Appwrite\Auth\Attempt;
 use Appwrite\Auth\AuthDevice;
 use Appwrite\Auth\Key;
 use Appwrite\Auth\SigningKey;
@@ -30,6 +31,7 @@ use Appwrite\GraphQL\Schema;
 use Appwrite\Locking\Lock;
 use Appwrite\Network\Cors;
 use Appwrite\Network\Platform;
+use Appwrite\Network\Validator\DeploymentHostname;
 use Appwrite\Network\Validator\Origin;
 use Appwrite\Network\Validator\Redirect;
 use Appwrite\Usage\Connection as UsageConnection;
@@ -161,6 +163,7 @@ return function (Container $context): void {
     }, ['project', 'usageConnection']);
     $context->set('usagePolicy', fn () => new UsagePolicy(), []);
     $context->set('auditContext', fn () => new AuditContext(), []);
+    $context->set('authAttempt', fn () => new Attempt(), []);
 
     $context->set('impersonatorUser', function (string $mode, Document $project, Document $user, Request $request, Database $dbForProject, Database $dbForPlatform) {
         // A blocked actor keeps no capability, so the blocked check sees the actor
@@ -226,13 +229,8 @@ return function (Container $context): void {
         $publisher,
         new Queue(System::getEnv('_APP_FUNCTIONS_QUEUE_NAME', Event::FUNCTIONS_QUEUE_NAME), 'utopia-queue', Event::FUNCTIONS_QUEUE_TTL)
     ), ['publisher']);
-    // Builds a Deployments bound to a given project — webhook handlers resolve
-    // their tenant projects mid-request, after this container is initialized.
-    $context->set('deploymentsFactory', function (Jobs $jobs, array $platform, BuildPublisher $publisherForBuilds) {
-        return fn (Database $dbForProject, Document $project): Deployments => new Deployments($jobs, $dbForProject, $project, $platform, $publisherForBuilds);
-    }, ['jobs', 'platform', 'publisherForBuilds']);
     $context->set('buildTimeout', fn () => (int) System::getEnv('_APP_COMPUTE_BUILD_TIMEOUT', 900));
-    $context->set('deployments', fn (callable $deploymentsFactory, Database $dbForProject, Document $project) => $deploymentsFactory($dbForProject, $project), ['deploymentsFactory', 'dbForProject', 'project']);
+    $context->set('deployments', fn (Jobs $jobs, Database $dbForProject, Document $project, array $platform, BuildPublisher $publisherForBuilds) => new Deployments($jobs, $dbForProject, $project, $platform, $publisherForBuilds), ['jobs', 'dbForProject', 'project', 'platform', 'publisherForBuilds']);
     $context->set('eventProcessor', fn () => new EventProcessor(), []);
     $context->set('databaseFactory', fn (Registry $register, Group $pools, Cache $cache, Authorization $authorization) => $register->get('databaseFactory')(
         $pools,
@@ -338,6 +336,12 @@ return function (Container $context): void {
 
         return array_unique($allowed);
     }, ['platform', 'project', 'mode']);
+
+    /**
+     * Hosts of this deployment a caller may name as a source. The internal migration host is left
+     * out, so only the worker, which fills it in itself, reaches the API over the internal network.
+     */
+    $context->set('deploymentHostname', fn () => new DeploymentHostname(System::getEnv('_APP_DOMAIN', ''), ''), []);
 
     /**
      * Whether the request origin is verified against the request hostname.
@@ -1041,6 +1045,8 @@ return function (Container $context): void {
 
         return '';
     }, ['request', 'apiKey']);
+
+    $context->set('bearer', fn () => null, []);
 
     $context->set('apiKey', function (Request $request, Document $project, Document $team, Document $user): ?Key {
         $key = $request->getHeaderLine('x-appwrite-key');

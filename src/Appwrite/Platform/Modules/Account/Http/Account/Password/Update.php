@@ -143,19 +143,20 @@ class Update extends Action
             'passwordHistory' => $history,
             'passwordPwned' => $passwordPwned,
             'passwordUpdate' => DateTime::now(),
+            'reset' => false,
             'hash' => $proofForPassword->getHash()->getName(),
             'hashOptions' => $proofForPassword->getHash()->getOptions(),
         ]);
 
         $invalidate = $project->getAttribute('auths', default: [])['invalidateSessions'] ?? true;
-        if ($invalidate && $current !== null) {
-            User::invalidateAuthentication($dbForProject, $user, $current->getId());
-        }
 
         // Under the user lock that recovery requests take, so none lands between the delete and the new password
-        $user = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $updates, $oldPassword) {
+        $user = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $updates, $oldPassword, $invalidate, $current) {
             $this->lockUser($dbForProject, $authorization, $user->getId(), $oldPassword, (string) $user->getAttribute('password', ''));
             $authorization->skip(fn () => User::deleteRecoveryTokens($dbForProject, $user));
+            if ($invalidate && $current !== null) {
+                User::invalidateAuthentication($dbForProject, $user, $current->getId());
+            }
 
             return $dbForProject->updateDocument('users', $user->getId(), $updates);
         });

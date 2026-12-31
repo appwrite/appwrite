@@ -19,6 +19,9 @@ final class RecordingFunctions extends Functions
     /** @var list<int|null> */
     public array $intervals = [];
 
+    /** @var list<string> The runtime version each create sent */
+    public array $versions = [];
+
     /** @var list<array{build: string|null, runtime: string|null}> */
     public array $specifications = [];
 
@@ -41,6 +44,7 @@ final class RecordingFunctions extends Functions
     public function create(string $functionId, string $name, Runtime $runtime, ?array $execute = null, ?array $events = null, ?string $schedule = null, ?int $timeout = null, ?bool $enabled = null, ?bool $logging = null, ?string $entrypoint = null, ?string $commands = null, ?array $scopes = null, ?string $installationId = null, ?string $providerRepositoryId = null, ?string $providerBranch = null, ?bool $providerSilentMode = null, ?string $providerRootDirectory = null, ?array $providerBranches = null, ?array $providerPaths = null, ?string $buildSpecification = null, ?string $runtimeSpecification = null, ?int $deploymentRetention = null, ?int $interval = null, ?string $description = null, ?bool $providerComments = null, ?bool $providerDeployments = null, ?bool $providerStatuses = null): FunctionModel
     {
         $this->intervals[] = $interval;
+        $this->versions[] = (string) $runtime;
         $this->specifications[] = ['build' => $buildSpecification, 'runtime' => $runtimeSpecification];
 
         if ($interval !== null && $interval < $this->minimum) {

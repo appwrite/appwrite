@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Tests\E2E\Services\Databases;
 
 use Appwrite\Auth\EncryptionKey;
+use Appwrite\Encryption\Project\Cipher;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Extend\Exception;
 use Appwrite\OpenSSL\OpenSSL;
 use PDO;
@@ -19,14 +22,19 @@ use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
 use Tests\E2E\Support\Databases\ConcurrentRowWrites;
 use Tests\E2E\Traits\DatabasesUrlHelpers;
-use Utopia\Cache\Codec\Igbinary;
+use Utopia\Cache\Adapter\None;
+use Utopia\Cache\Cache;
 use Utopia\Cache\Codec\MessagePack;
+use Utopia\Database\Adapter\MariaDB;
+use Utopia\Database\Adapter\MySQL;
+use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Operator;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
 use Utopia\Database\Role;
+use Utopia\Database\Validator\Authorization;
 use Utopia\System\System;
 
 final class DatabasesCustomServerTest extends Scope
@@ -195,6 +203,18 @@ final class DatabasesCustomServerTest extends Scope
             PDO::ATTR_EMULATE_PREPARES => false,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         ]);
+    }
+
+    /**
+     * The platform database over the writer, to read project key rows.
+     */
+    private function platform(): Database
+    {
+        $adapter = System::getEnv('_APP_DB_ADAPTER') === 'mysql' ? new MySQL($this->writer()) : new MariaDB($this->writer());
+        return (new Database($adapter, new Cache(new None())))
+            ->setDatabase(System::getEnv('_APP_DB_SCHEMA', 'appwrite'))
+            ->setNamespace('_console')
+            ->setAuthorization(new Authorization());
     }
 
     private function sequence(PDO $db, string $table, string $id): int
@@ -828,7 +848,7 @@ final class DatabasesCustomServerTest extends Scope
             $update->execute([$unpadded]);
             $stored = $sql->query("SELECT secret FROM $table WHERE _uid = 'r10'")->fetchColumn();
             $this->assertSame($unpadded, $stored);
-            $matches = $expected === $this->plaintext($stored);
+            $matches = $expected === $this->plaintext($stored, $table);
             $this->assertTrue($matches, "$table/r10 unpadded fixture");
         }
 
@@ -839,7 +859,7 @@ final class DatabasesCustomServerTest extends Scope
         foreach ([$a, $b] as $table) {
             $row = $db->query("SELECT label, secret FROM $table WHERE _uid = 'r10'")->fetch();
             $this->assertSame('changed', $row['label']);
-            $matches = $expected === $this->plaintext($row['secret']);
+            $matches = $expected === $this->plaintext($row['secret'], $table);
             $this->assertTrue($matches, "$table/r10 plaintext changed");
         }
     }
@@ -887,12 +907,20 @@ final class DatabasesCustomServerTest extends Scope
         ];
     }
 
-    private function plaintext(?string $value): ?string
+    /**
+     * @param string $table the row's table, `_{projectInternalId}_{collection}`
+     */
+    private function plaintext(?string $value, string $table): ?string
     {
         if ($value === null) {
             return null;
         }
         $box = json_decode($value, true, flags: JSON_THROW_ON_ERROR);
+        // PHP and the Rust API write with the project's key; a value stored before is under the server key
+        if (array_key_exists('key', $box)) {
+            [$project, $collection] = explode('_', substr($table, 1), 2);
+            return (new Cipher(new Keys($this->platform(), new Env())))->decrypt($box, $project, $collection, 'secret');
+        }
         $this->assertSame(OpenSSL::CIPHER_AES_128_GCM, $box['method']);
         $plain = OpenSSL::decrypt($box['data'], $box['method'], EncryptionKey::get((string) $box['version']), 0, hex2bin($box['iv']), hex2bin($box['tag']));
         $this->assertIsString($plain);
@@ -933,7 +961,7 @@ final class DatabasesCustomServerTest extends Scope
                     $this->assertTrue($matches, "$table/$id large column bytes");
                 }
                 // Keep plaintext out of assertion diffs, including the negative control.
-                $matches = $secrets[$id] === $this->plaintext($row['secret']);
+                $matches = $secrets[$id] === $this->plaintext($row['secret'], $table);
                 $this->assertTrue($matches, "$table/$id secret");
                 unset($rows[$index]['secret']);
                 $stored = json_decode($row['_permissions'], true, flags: JSON_THROW_ON_ERROR);
@@ -1494,6 +1522,22 @@ final class DatabasesCustomServerTest extends Scope
                 \ksort($cleared['body']);
                 \ksort($stored['body']);
                 $this->assertSame($cleared['body'], $stored['body']);
+            }
+        }
+
+        $runtimes = [[$this->php, $key], [$this->rust, $key + ['x-appwrite-fallback' => '1']]];
+        foreach (['/databases', '/tablesdb'] as $path) {
+            foreach ($runtimes as [$writer, $headers]) {
+                $id = Id::unique();
+                $created = $this->php->call(Client::METHOD_POST, $path, $key, ['databaseId' => $id, 'name' => 'Removable']);
+                $this->assertSame(201, $created['headers']['status-code']);
+                $deleted = $writer->call(Client::METHOD_DELETE, "$path/$id", $headers, followRedirects: false);
+                $this->assertSame(204, $deleted['headers']['status-code']);
+                foreach ($runtimes as [$reader, $credentials]) {
+                    $gone = $reader->call(Client::METHOD_GET, "$path/$id", $credentials, followRedirects: false);
+                    $this->assertSame(404, $gone['headers']['status-code']);
+                    $this->assertSame('database_not_found', $gone['body']['type']);
+                }
             }
         }
     }
@@ -2638,11 +2682,27 @@ final class DatabasesCustomServerTest extends Scope
         $this->assertSame(404, $commitOnVectors['headers']['status-code']);
         $this->assertSame(Exception::TRANSACTION_NOT_FOUND, $commitOnVectors['body']['type']);
 
+        [$tableDatabaseId, $tableId] = $this->createTablesCollection();
+        $stagedOnTables = $this->client->call(Client::METHOD_POST, $families['tablesdb'] . '/' . $tablesdbId . '/operations', $headers, [
+            'operations' => [[
+                'action' => 'create',
+                'databaseId' => $tableDatabaseId,
+                'tableId' => $tableId,
+                'rowId' => 'staged',
+                'data' => ['name' => 'staged', 'counter' => 1],
+            ]],
+        ]);
+        $this->assertSame(201, $stagedOnTables['headers']['status-code']);
+
         $commitOnLegacy = $this->client->call(Client::METHOD_PATCH, $families['legacy'] . '/' . $tablesdbId, $headers, [
             'commit' => true,
         ]);
         $this->assertSame(200, $commitOnLegacy['headers']['status-code']);
         $this->assertSame('committed', $commitOnLegacy['body']['status']);
+
+        $row = $this->client->call(Client::METHOD_GET, "/tablesdb/$tableDatabaseId/tables/$tableId/rows/staged", $headers);
+        $this->assertSame(200, $row['headers']['status-code']);
+        $this->assertSame('staged', $row['body']['name']);
 
         $documentsdb = $this->client->call(Client::METHOD_POST, $families['documentsdb'], $headers);
         $this->assertSame(201, $documentsdb['headers']['status-code']);
@@ -4129,6 +4189,28 @@ final class DatabasesCustomServerTest extends Scope
 
         // `total=false` reads the documents cached with a total: the same field.
         $this->crossRead($databaseId, $secured, $key, [], $php, $this->rust, 'no total', '&total=false');
+        // Related rows are cached the same way, nested in the ones listed.
+        $keepers = $this->create($key, $this->getContainerUrl($databaseId), [
+            'collectionId' => Id::unique(),
+            'name' => 'Keepers',
+            'permissions' => [Permission::read(Role::any())],
+        ]);
+        $this->create($key, $this->getSchemaUrl($databaseId, $keepers, 'string'), ['key' => 'pin', 'size' => 256, 'required' => false, 'encrypt' => true]);
+        $this->waitForAttribute($databaseId, $keepers, 'pin');
+        $this->create($key, $this->getSchemaUrl($databaseId, $secured, 'relationship'), ['relatedCollectionId' => $keepers, 'type' => 'manyToOne', 'key' => 'keeper']);
+        $this->waitForAttribute($databaseId, $secured, 'keeper');
+        $this->create($key, $this->getRecordUrl($databaseId, $keepers), ['documentId' => 'k1', 'data' => ['pin' => 'related plaintext']]);
+        $update = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $secured, 'd1'), $key, ['data' => ['keeper' => 'k1']]);
+        $this->assertSame(200, $update['headers']['status-code'], \json_encode($update['body']));
+        $nested = [Query::equal('$id', ['d1'])->toString(), Query::select(['*', 'keeper.*'])->toString()];
+        foreach ([[$php, $this->rust], [$this->rust, $php]] as [$writer, $reader]) {
+            $this->crossRead($databaseId, $secured, $key, $nested, $writer, $reader, 'nested rows');
+            $this->crossRead($databaseId, $secured, $key, $nested, $writer, $reader, 'nested rows, each reads the schema', schema: false);
+            $row = $this->read($reader, $this->target($databaseId, $secured, $nested, ''), $key)['body']['documents'][0];
+            $this->assertSame('own plaintext', $row['secret']);
+            $this->assertSame('related plaintext', $row['keeper']['pin']);
+        }
+
         // TablesDB lists rows through the same cache.
         $this->crossRead($databaseId, $secured, $key, [], $this->rust, $php, 'rows', '', true);
 
@@ -4161,11 +4243,79 @@ final class DatabasesCustomServerTest extends Scope
         $this->assertSame('hit', $this->read($php, $target, $key)['headers']['x-appwrite-cache'] ?? null);
     }
 
+    #[Group('rustReads')]
+    public function testEachRuntimeReadsTheDocumentsTheOtherCached(): void
+    {
+        $this->setUpListCacheRust();
+
+        $project = $this->getProject();
+        $key = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        // An encrypted value of the document itself.
+        $databaseId = $this->create($key, $this->getApiBasePath(), ['databaseId' => Id::unique(), 'name' => 'Documents']);
+        $collectionId = $this->create($key, $this->getContainerUrl($databaseId), [
+            'collectionId' => Id::unique(),
+            'name' => 'Vaults',
+            'permissions' => [Permission::read(Role::any())],
+        ]);
+        $this->create($key, $this->getSchemaUrl($databaseId, $collectionId, 'string'), ['key' => 'secret', 'size' => 256, 'required' => false, 'encrypt' => true]);
+        $this->waitForAttribute($databaseId, $collectionId, 'secret');
+        $documentId = $this->create($key, $this->getRecordUrl($databaseId, $collectionId), ['documentId' => Id::unique(), 'data' => ['secret' => 'own plaintext']]);
+
+        // One of a row nested in it: a function's variable.
+        $functionId = $this->create($key, '/functions', ['functionId' => Id::unique(), 'name' => 'Cached', 'runtime' => 'node-22', 'entrypoint' => 'index.js']);
+        $this->create($key, "/functions/{$functionId}/variables", ['variableId' => Id::unique(), 'key' => 'TOKEN', 'value' => 'nested plaintext', 'secret' => false]);
+
+        $php = (new Client())->setEndpoint('http://appwrite/v1');
+        foreach ([[$php, $this->rust], [$this->rust, $php]] as [$writer, $reader]) {
+            $case = $writer === $php ? 'PHP writes' : 'Rust writes';
+            $document = $this->crossReadDocument($this->getRecordUrl($databaseId, $collectionId, $documentId), $documentId, $key, $writer, $reader, $case);
+            $this->assertSame('own plaintext', $document['secret'], $case);
+            $function = $this->crossReadDocument("/functions/{$functionId}", $functionId, $key, $writer, $reader, $case);
+            $this->assertSame('nested plaintext', $function['vars'][0]['value'] ?? null, $case);
+        }
+    }
+
+    /**
+     * `$writer` reads the document into an empty cache key, with its encrypted values as they are stored, and
+     * `$reader` serves it from there: it stores nothing of its own.
+     */
+    private function crossReadDocument(string $path, string $documentId, array $headers, Client $writer, Client $reader, string $case): array
+    {
+        $case .= " {$path}";
+        $keys = fn (): array => \array_values($this->redis->keys('*:collection:*:' . $documentId) ?: []);
+        foreach ($keys() as $stale) {
+            $this->redis->del($stale);
+        }
+
+        $written = $this->read($writer, $path, $headers);
+        $this->assertSame(200, $written['headers']['status-code'], $case . ': ' . \json_encode($written['body']));
+        $cached = $keys();
+        $this->assertCount(1, $cached, $case);
+        $fields = $this->stored($cached[0]);
+        $this->assertNotEmpty($fields, $case);
+        foreach ($fields as $value) {
+            $this->assertStringNotContainsString(\bin2hex('plaintext'), $value, $case);
+            $this->assertStringContainsString(\bin2hex('"iv":'), $value, $case);
+        }
+
+        $served = $this->read($reader, $path, $headers);
+        $this->assertSame(200, $served['headers']['status-code'], $case . ': ' . \json_encode($served['body']));
+        $this->assertSame($written['body'], $served['body'], $case);
+        $this->assertSame($fields, $this->stored($cached[0]), $case);
+
+        return $served['body'];
+    }
+
     /**
      * `$writer` reads the list into an empty hash, `$reader` serves it from there, the same; then
      * the other way around.
      */
-    private function crossRead(string $databaseId, string $collectionId, array $headers, array $queries, Client $writer, Client $reader, string $case, string $extra = '', bool $rows = false): void
+    private function crossRead(string $databaseId, string $collectionId, array $headers, array $queries, Client $writer, Client $reader, string $case, string $extra = '', bool $rows = false, bool $schema = true): void
     {
         $case .= $writer === $this->rust ? ' (Rust writes)' : ' (PHP writes)';
         $target = $this->target($databaseId, $collectionId, $queries, $extra, $rows);
@@ -4178,16 +4328,30 @@ final class DatabasesCustomServerTest extends Scope
         $this->assertNotNull($key, $case . ': nothing cached');
         $fields = $this->fields($collectionId);
         $empty = $written['body'][$rows ? 'rows' : 'documents'] === [];
-        $types = \array_map(fn (string $field): string => \substr($field, \strrpos($field, ':') + 1), \array_keys($fields));
+        // `<prefix>:documents:2:<schema>`, `<prefix>:operations:2:<schema>` and `<prefix>:total`
+        $types = \array_map(fn (string $field): string => match (true) {
+            \str_ends_with($field, ':total') => 'total',
+            default => \implode(':', \array_slice(\explode(':', $field), -3, 2)),
+        }, \array_keys($fields));
         $this->assertSame(match (true) {
             $empty => ['total'],
-            \str_contains($extra, 'total=false') => ['documents', 'operations'],
-            default => ['documents', 'operations', 'total'],
+            \str_contains($extra, 'total=false') => ['documents:2', 'operations:2'],
+            default => ['documents:2', 'operations:2', 'total'],
         }, $types, $case);
+        // Encrypted values are cached as they are stored.
+        foreach ($fields as $value) {
+            $this->assertStringNotContainsString(\bin2hex('plaintext'), $value, $case);
+        }
 
+        // Without $schema, the reader reads the collection from the database too, not from the writer's cache.
+        foreach ($schema ? [] : ($this->redis->keys('*:collection:*:' . $collectionId) ?: []) as $cached) {
+            $this->redis->del($cached);
+        }
         $served = $this->read($reader, $target, $headers);
         $this->assertSame(200, $served['headers']['status-code'], $case . ': ' . \json_encode($served['body']));
-        $this->assertSame($empty ? 'miss' : 'hit', $served['headers']['x-appwrite-cache'] ?? null, $case);
+        // A miss leaves the reader's own fields beside the writer's: the difference tells what they disagree on.
+        $found = \json_encode(['writer' => \array_keys($fields), 'both' => \array_keys($this->fields($collectionId)), 'version' => $this->version($collectionId)]);
+        $this->assertSame($empty ? 'miss' : 'hit', $served['headers']['x-appwrite-cache'] ?? null, "{$case} {$found}");
         $this->assertSame($written['body'], $served['body'], $case);
         // Served from what the writer cached: the reader looked up the same fields, total included.
         $this->assertSame($fields, $this->fields($collectionId), $case);
@@ -4283,21 +4447,29 @@ final class DatabasesCustomServerTest extends Scope
     private function fields(string $collectionId): array
     {
         $key = $this->keyOf($collectionId);
-        $fields = $key === null ? [] : ($this->redis->hGetAll($key) ?: []);
+
+        return $key === null ? [] : $this->stored($key);
+    }
+
+    /**
+     * {@see self::fields()} of any cache key.
+     *
+     * @return array<string, string>
+     */
+    private function stored(string $key): array
+    {
+        $fields = $this->redis->hGetAll($key) ?: [];
         $fields = \array_diff_key($fields, \array_flip(self::REDIS_FIELDS));
         \ksort($fields);
 
-        // ['time' => <int>, 'data' => <value>] as `_APP_CACHE_CODEC` writes it: the value follows the `data` key.
-        [$codec, $data] = System::getEnv('_APP_CACHE_CODEC', 'igbinary') === 'msgpack'
-            ? [new MessagePack(), "\xa4data"]
-            : [new Igbinary(), "\x11\x04data"];
+        // ['time' => <int>, 'data' => <value>] as the cache writes it: the value follows the `data` key.
+        $codec = new MessagePack();
+        $data = "\xa4data";
         return \array_map(function (string $stored) use ($codec, $data): string {
             $this->assertIsArray($codec->decode($stored));
-            if ($codec instanceof MessagePack) {
-                $deflated = (\ord($stored[3]) & MessagePack::DEFLATED) !== 0;
-                $stored = \substr($stored, 4);
-                $stored = $deflated ? (string) \gzuncompress($stored) : $stored;
-            }
+            $deflated = (\ord($stored[3]) & MessagePack::DEFLATED) !== 0;
+            $stored = \substr($stored, 4);
+            $stored = $deflated ? (string) \gzuncompress($stored) : $stored;
             $at = \strpos($stored, $data);
             $this->assertNotFalse($at, 'not an envelope: ' . \bin2hex($stored));
 
@@ -4326,6 +4498,7 @@ final class DatabasesCustomServerTest extends Scope
             ['string', ['key' => 'title', 'size' => 255, 'required' => true]],
             ['string', ['key' => 'path', 'size' => 2048, 'required' => false, 'default' => 'a/b\\c "q" ü']],
             ['string', ['key' => 'nom', 'size' => 64, 'required' => false, 'array' => true]],
+            ['string', ['key' => 'secret', 'size' => 256, 'required' => false, 'encrypt' => true]],
             ['integer', ['key' => 'count', 'required' => false, 'min' => -1000, 'max' => 9007199254740993, 'default' => 0]],
             ['float', ['key' => 'ratio', 'required' => false, 'min' => -1.5, 'max' => 1e10, 'default' => 2.0]],
             ['boolean', ['key' => 'done', 'required' => false, 'default' => false]],
@@ -4344,7 +4517,7 @@ final class DatabasesCustomServerTest extends Scope
         $this->waitForIndex($databaseId, $collectionId, 'mixed');
 
         $documents = [
-            ['d1', ['title' => 'Dune/1', 'path' => 'a/b', 'nom' => ['naïve', '日本', '😀'], 'count' => 9007199254740993, 'ratio' => 0.1, 'done' => true, 'when' => '2024-02-01T00:00:00.000+00:00', 'kind' => 'a/b'], [Permission::read(Role::any())]],
+            ['d1', ['title' => 'Dune/1', 'path' => 'a/b', 'nom' => ['naïve', '日本', '😀'], 'secret' => 'own plaintext', 'count' => 9007199254740993, 'ratio' => 0.1, 'done' => true, 'when' => '2024-02-01T00:00:00.000+00:00', 'kind' => 'a/b'], [Permission::read(Role::any())]],
             ['d2', ['title' => '50%_off', 'path' => 'naïve 日本 😀', 'nom' => [], 'count' => -1, 'ratio' => -1.0E-7, 'kind' => 'ü'], [Permission::read(Role::team($team))]],
             ['d3', ['title' => 'a/x', 'count' => 3, 'ratio' => 2.0, 'when' => '2030-01-01T05:00:00.000+05:00'], [Permission::read(Role::label('beta'))]],
             ['d4', ['title' => 'Emma', 'count' => 4, 'ratio' => 1.5], [Permission::read(Role::users())]],

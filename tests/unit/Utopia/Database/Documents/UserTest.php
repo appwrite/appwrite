@@ -20,6 +20,7 @@ use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate;
+use Utopia\Database\Filter\Callback;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
@@ -38,6 +39,28 @@ final class UserTest extends TestCase
         // The identities collection runs its tokens through the encrypt filter on every write
         $this->key = \getenv('_APP_OPENSSL_KEY_V1');
         \putenv('_APP_OPENSSL_KEY_V1=unit-test-key');
+    }
+
+    public function testOrganizationRoles(): void
+    {
+        $config = require __DIR__ . '/../../../../../app/config/roles.php';
+        $config['oauth2_client'] = ['label' => 'OAuth2 Client', 'scopes' => ['global']];
+
+        $this->assertSame(['owner', 'developer', 'admin'], User::getOrganizationRoles(['owner', 'developer', 'admin', 'owner'], 'app', $config));
+        foreach (['users', 'guests', 'keys', 'oauth2_client', 'system', 'custom', ''] as $name) {
+            $this->assertSame([], User::getOrganizationRoles([$name, 'project-app-' . $name], 'app', $config), $name);
+        }
+
+        $this->assertSame(['developer'], User::getOrganizationRoles(['project-app-developer'], 'app', $config));
+        $this->assertSame([], User::getOrganizationRoles(['project-app2-developer', 'project-developer'], 'app', $config));
+        $this->assertSame([], User::getOrganizationRoles(['project-console-owner'], 'console', $config));
+
+        foreach (['Owner', ' owner', '0'] as $name) {
+            $this->assertSame([], User::getOrganizationRoles([$name], 'app', $config), $name);
+        }
+        $this->assertSame([], User::getOrganizationRoles(['project--owner'], '', $config));
+        $this->assertSame(['owner'], User::getOrganizationRoles(['project-a-b-owner'], 'a-b', $config));
+        $this->assertSame([], User::getOrganizationRoles(['project-a-b-owner'], 'a', $config));
     }
 
     public function getAuthorization(): Authorization
@@ -711,7 +734,10 @@ final class UserTest extends TestCase
         $authorization = new Authorization();
         $authorization->disable();
 
-        $database = (new RacingDatabase(new Memory(), new Cache(new MemoryCache())))
+        // These tests cover the account locks, not encryption (tests/unit/Encryption/EncryptWriteTest.php does): encrypted
+        // attributes are stored as given, so the rows need no project key
+        $stored = [new Callback('encrypt', fn (mixed $value): mixed => $value, fn (mixed $value): mixed => $value)];
+        $database = (new RacingDatabase(new Memory(), new Cache(new MemoryCache()), $stored))
             ->setDatabase('appwrite')
             ->setNamespace('_identities')
             ->setAuthorization($authorization);
@@ -1070,7 +1096,10 @@ final class UserTest extends TestCase
         $authorization = new Authorization();
         $authorization->disable();
 
-        $database = (new Database(new Memory(), new Cache(new MemoryCache())))
+        // These tests cover the account locks, not encryption (tests/unit/Encryption/EncryptWriteTest.php does): encrypted
+        // attributes are stored as given, so the rows need no project key
+        $stored = [new Callback('encrypt', fn (mixed $value): mixed => $value, fn (mixed $value): mixed => $value)];
+        $database = (new Database(new Memory(), new Cache(new MemoryCache()), $stored))
             ->setDatabase('appwrite')
             ->setNamespace('_1')
             ->setAuthorization($authorization);

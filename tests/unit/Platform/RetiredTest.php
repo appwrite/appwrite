@@ -26,6 +26,10 @@ final class RetiredTest extends TestCase
         $users->server = ['request_uri' => '/v1/users/u1'];
         $this->assertTrue(Retired::serves(new Request($users)));
 
+        $messaging = new SwooleRequest();
+        $messaging->server = ['request_method' => 'POST', 'request_uri' => '/v1/messaging/messages/sms'];
+        $this->assertTrue(Retired::serves(new Request($messaging)));
+
         $storage = new SwooleRequest();
         $storage->server = ['request_uri' => '/v1/storage/buckets/b1/files'];
         $this->assertTrue(Retired::serves(new Request($storage)));
@@ -47,6 +51,32 @@ final class RetiredTest extends TestCase
         ] as $uri => $retired) {
             $s3->server = ['request_method' => 'PUT', 'request_uri' => $uri];
             $this->assertSame($retired, Retired::serves(new Request($s3)), $uri);
+        }
+
+        $avatars = new SwooleRequest();
+        foreach (['/v1/avatars/initials' => true, '/v1/avatars/teams/t/photo' => true, '/v1//avatars/photo' => true, '/v1/avatarsx' => false] as $uri => $retired) {
+            $avatars->server = ['request_method' => 'GET', 'request_uri' => $uri];
+            $this->assertSame($retired, Retired::serves(new Request($avatars)), $uri);
+        }
+
+        $videos = new SwooleRequest();
+        foreach (['/v1/videos' => true, '/v1/videos/v/outputs/hls/master.m3u8' => true, '/v1//videos/codecs' => true, '/v1/videosx' => false, '/v1/project/videos/profiles' => false] as $uri => $retired) {
+            $videos->server = ['request_method' => 'GET', 'request_uri' => $uri];
+            $this->assertSame($retired, Retired::serves(new Request($videos)), $uri);
+        }
+
+        $tokens = new SwooleRequest();
+        foreach ([
+            ['GET', '/v1/tokens/t', true],
+            ['PATCH', '/v1/tokens/t', true],
+            ['DELETE', '/v1/tokens/t', true],
+            ['GET', '/v1/tokens/buckets/b/files/f', true],
+            ['POST', '/v1/tokens/buckets/b/files/f?project=p', true],
+            ['GET', '/v1/tokensx/t', false],
+            ['POST', '/v1/account/tokens/email', false],
+        ] as [$method, $uri, $retired]) {
+            $tokens->server = ['request_method' => $method, 'request_uri' => $uri];
+            $this->assertSame($retired, Retired::serves(new Request($tokens)), $uri);
         }
 
         $teams = new SwooleRequest();
@@ -100,14 +130,23 @@ final class RetiredTest extends TestCase
             $s3Presigned->server = ['request_uri' => '/v1/s3?X-Amz-Algorithm=AWS4-HMAC-SHA256'];
             $s3Object = new SwooleRequest();
             $s3Object->server = ['request_uri' => '/v1/s3/bucket/object.txt'];
+            $avatars = new SwooleRequest();
+            $avatars->server = ['request_uri' => '/v1/avatars/photo'];
             $users = new SwooleRequest();
             $users->server = ['request_uri' => '/v1/users'];
+            $videos = new SwooleRequest();
+            $videos->server = ['request_uri' => '/v1/videos'];
+            $tokens = new SwooleRequest();
+            $tokens->server = ['request_uri' => '/v1/tokens/buckets/b/files/f?environment=e'];
 
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($storage)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($s3Root)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($s3Presigned)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($s3Object)));
+            $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($avatars)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($users)));
+            $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($videos)));
+            $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($tokens)));
 
             \putenv('_APP_RUST_STORAGE_ENDPOINT=http://appwrite-rust-storage');
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($storage)));
@@ -117,7 +156,10 @@ final class RetiredTest extends TestCase
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Root)));
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Presigned)));
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Object)));
+            $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($avatars)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($users)));
+            $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($videos)));
+            $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($tokens)));
         } finally {
             \putenv($prevGraphql === false ? '_APP_RUST_GRAPHQL_ENDPOINT' : "_APP_RUST_GRAPHQL_ENDPOINT={$prevGraphql}");
             \putenv($prevStorage === false ? '_APP_RUST_STORAGE_ENDPOINT' : "_APP_RUST_STORAGE_ENDPOINT={$prevStorage}");
@@ -140,6 +182,24 @@ final class RetiredTest extends TestCase
 
         $this->assertSame(200, $status);
         $this->assertSame($cookies, $log['headers']['set-cookie']);
+    }
+
+    public function testForwardsRepeatedHeadersSeparately(): void
+    {
+        $incoming = new SwooleRequest();
+        $incoming->server = ['request_method' => 'GET', 'request_uri' => '/v1/avatars/flags/us'];
+        $directives = ['no-cache, no-store, must-revalidate', 'private, max-age=2592000'];
+        $client = new CapturingClient([
+            (new HttpResponse(200))->withHeader('Cache-Control', $directives)->withHeader('Content-Type', 'image/png'),
+        ]);
+        $log = [];
+        $response = $this->recordingResponse($log);
+
+        $status = (new Retired('http://rust.test', $client))->forward(new Request($incoming), $response);
+
+        $this->assertSame(200, $status);
+        $this->assertSame($directives, $log['headers']['cache-control']);
+        $this->assertSame('image/png', $log['headers']['content-type']);
     }
 
     public function testReconstructsMultipartUploadsAndChunksLargeResponses(): void

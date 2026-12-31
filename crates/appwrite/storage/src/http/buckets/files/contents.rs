@@ -13,12 +13,13 @@
 //! `0`, as its stored bytes (`if (!empty($source))`). Here such a file is
 //! sent as it is, and PHP is fixed the same way.
 
-use std::io;
+use std::io::{self, Read};
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
+use utopia_async::sync::OwnedSemaphorePermit;
 use utopia_compression::{Algorithm, Gzip, Zstd};
 use utopia_database::validator::authorization::Input;
 use utopia_database::{Database, Document, PermissionType, Value};
@@ -28,7 +29,7 @@ use utopia_validators::object::Text;
 
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::Context;
-use appwrite_core::unported::{Reason, refuse};
+use appwrite_core::process::peak;
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -70,15 +71,15 @@ enum CompressionKind {
     Gzip,
 }
 
-/// A file's bytes, ready to send.
-enum Contents {
+/// A file's bytes, ready to [`stage`].
+pub enum Contents {
     /// Read whole.
     Whole(Bytes),
     /// Read as the client takes it: the first chunk, and the rest.
     Streamed { first: Bytes, rest: Rest, length: i64 },
 }
 
-type Rest = utopia_async::sync::mpsc::Receiver<Result<Bytes>>;
+pub type Rest = utopia_async::sync::mpsc::Receiver<Result<Bytes>>;
 
 /// Serves the file's bytes for `kind`.
 pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
@@ -89,12 +90,9 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
 
     let db = context.db()?;
     let file = file(context, &db, &bucket_id, &file_id, false).await?.1;
-    if encryption::project_keyed(&file) {
-        return Err(refuse(context, ProjectKey));
-    }
 
     let path = file.string_or_empty(file_attr::PATH);
-    let device = crate::device::files(&context.project.id).map_err(storage_error)?;
+    let device = crate::device::files(&context.project.id)?;
     let size = int(&file, file_attr::SIZE_ORIGINAL, 0);
 
     let range = range(context, kind, size)?;
@@ -108,12 +106,18 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
     }
     headers(&mut response, kind, &file);
 
-    let contents = contents(context, device, &file, &path, size, range).await?;
+    let contents = contents(context, device, &file, &path, size, range, None).await?;
     if context.state.is_shadow()
         && context.request.header_line(DIGEST_REQUEST_HEADER).is_some_and(|value| value.eq_ignore_ascii_case("sha256"))
     {
         return digest(response, contents).await;
     }
+    stage(&mut response, contents);
+    Ok(response)
+}
+
+/// Stages `contents` as `response`'s body.
+pub fn stage(response: &mut Response, contents: Contents) {
     match contents {
         Contents::Whole(bytes) => response.stage(bytes),
         Contents::Streamed { first, rest, length } => {
@@ -133,7 +137,6 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
             response.stage_stream(chunks, length.max(0) as usize);
         }
     }
-    Ok(response)
 }
 
 /// The file `file_id` of bucket `bucket_id` as the actions check it: the
@@ -188,25 +191,41 @@ pub(crate) async fn file(
     Ok((bucket, file))
 }
 
-/// The file's whole bytes as stored at `path` on `device`, decrypted and decompressed, as
-/// the preview reads them (`$deviceForFiles->read($path)`, then `decrypt()` and
-/// `decompress()`).
-pub(crate) async fn whole(context: &Context, device: Arc<dyn Device>, file: &Document, path: &str) -> Result<Bytes> {
-    let size = int(file, file_attr::SIZE_ORIGINAL, 0);
-    let result = match contents(context, device, file, path, size, None).await {
-        Ok(Contents::Whole(bytes)) => Ok(bytes),
-        Ok(Contents::Streamed { first, mut rest, .. }) => {
-            let mut out = first.to_vec();
-            while let Some(chunk) = rest.recv().await {
-                out.extend_from_slice(&chunk?);
-            }
-            Ok(out.into())
+/// The bounds and reservation for a preview's input, including a decoder that
+/// may finish after the request disconnects.
+#[derive(Clone)]
+pub(super) struct PreviewRead {
+    pub decoded_limit: usize,
+    pub stored_limit: usize,
+    pub retry_at_limit: bool,
+    pub permit: Arc<OwnedSemaphorePermit>,
+}
+
+impl PreviewRead {
+    pub(super) fn check(&self, bytes: Bytes) -> Result<Bytes> {
+        if bytes.len() > self.decoded_limit {
+            return Err(Error::new(ErrorType::StorageInvalidFileSize));
         }
-        Err(err) => Err(err),
-    };
-    result.map_err(|err| {
-        if err.kind == ErrorType::StorageFileNotFound { Error::new(ErrorType::StorageFileNotFound) } else { err }
-    })
+        Ok(bytes)
+    }
+}
+
+/// The file's complete preview input, with bounded stored and decoded sizes.
+pub(super) async fn whole(
+    context: &Context,
+    device: Arc<dyn Device>,
+    file: &Document,
+    path: &str,
+    preview: &PreviewRead,
+) -> Result<Bytes> {
+    let size = int(file, file_attr::SIZE_ORIGINAL, 0);
+    let contents = contents(context, device, file, path, size, None, Some(preview)).await.map_err(|error| {
+        if error.kind == ErrorType::StorageFileNotFound { Error::new(ErrorType::StorageFileNotFound) } else { error }
+    })?;
+    match contents {
+        Contents::Whole(bytes) => preview.check(bytes),
+        Contents::Streamed { .. } => Err(Error::internal("Preview input must be buffered within its reservation")),
+    }
 }
 
 /// The bytes `start` to `end` the `Range` header asks for, `None` without
@@ -293,28 +312,6 @@ pub fn disposition(kind: &str, filename: &str) -> String {
     format!("{kind}; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
 }
 
-/// `memory_get_peak_usage()`: here the process's peak resident memory, in bytes.
-fn peak() -> i64 {
-    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
-    // SAFETY: `getrusage` fills the struct it is given, which is zeroed and sized for it.
-    let usage = unsafe {
-        if libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) != 0 {
-            return 0;
-        }
-        usage.assume_init()
-    };
-    let rss = (usage.ru_maxrss as i64).max(0);
-    // macOS reports `ru_maxrss` in bytes; Linux reports KiB.
-    #[cfg(target_os = "macos")]
-    {
-        rss
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        rss.saturating_mul(1024)
-    }
-}
-
 /// The file's bytes, or the range `start` to `end` of them, as the actions read them.
 async fn contents(
     context: &Context,
@@ -323,6 +320,7 @@ async fn contents(
     path: &str,
     size: i64,
     range: Option<(i64, i64)>,
+    preview: Option<&PreviewRead>,
 ) -> Result<Contents> {
     let cipher = file.string_or_empty(file_attr::OPENSSL_CIPHER);
     // `getAttribute('algorithm', Compression::NONE)`: absent is `none`, `null` is no algorithm.
@@ -334,12 +332,12 @@ async fn contents(
 
     // `Encryption::isSegmented()`: read by range and streamed, never held whole.
     if cipher == Cipher::NAME && algorithm.as_deref() == Some("none") {
-        let key = encryption::open_file(context, file)?;
+        let key = encryption::open_file(context, file).await?;
         if let Some((start, end)) = range {
             let bytes = key.range(device.as_ref(), path, size, start, end).await.map_err(|e| read_error(path, e))?;
             return Ok(Contents::Whole(bytes.into()));
         }
-        if size > READ_BUFFER {
+        if size > READ_BUFFER && preview.is_none() {
             let stream_path = path.to_owned();
             let err_path = path.to_owned();
             let read = move |mut sink: Channel| async move {
@@ -348,11 +346,12 @@ async fn contents(
             return stream(size, err_path, read, false).await;
         }
         // Sent from here even when empty, so a zero-byte file never falls through to the stored bytes.
-        let stored = read(device.as_ref(), path, 0, None).await?;
-        return Ok(Contents::Whole(key.decrypt(&stored, 0, true).map_err(storage_error)?.into()));
+        let stored = read_stored(device.as_ref(), path, preview).await?;
+        return Ok(Contents::Whole(key.decrypt(&stored, 0, true)?.into()));
     }
 
-    let whole_cipher = if !cipher.is_empty() { Some(encryption::whole_cipher(context, file, &cipher)?) } else { None };
+    let whole_cipher =
+        if !cipher.is_empty() { Some(encryption::whole_cipher(context, file, &cipher).await?) } else { None };
     let compression = match algorithm.as_deref() {
         Some("zstd") => Some(CompressionKind::Zstd),
         Some("gzip") => Some(CompressionKind::Gzip),
@@ -360,8 +359,9 @@ async fn contents(
     };
 
     if whole_cipher.is_some() || compression.is_some() {
-        let stored = read(device.as_ref(), path, 0, None).await?;
-        let source = utopia_async::spawn_blocking(move || decode_whole(&stored, whole_cipher, compression))
+        let stored = read_stored(device.as_ref(), path, preview).await?;
+        let preview = preview.cloned();
+        let source = utopia_async::spawn_blocking(move || decode_whole(&stored, whole_cipher, compression, preview))
             .await
             .map_err(|error| Error::internal(error.to_string()))??;
         return Ok(Contents::Whole(match range {
@@ -372,6 +372,15 @@ async fn contents(
         }));
     }
 
+    if preview.is_some() {
+        return Ok(Contents::Whole(read_stored(device.as_ref(), path, preview).await?));
+    }
+    plain(device, path, size, range).await
+}
+
+/// The `size` bytes stored at `path`, or the range `start` to `end` of them, as they are: read
+/// whole up to [`READ_BUFFER`], streamed past it. `storage_file_not_found` when there is no file.
+pub async fn plain(device: Arc<dyn Device>, path: &str, size: i64, range: Option<(i64, i64)>) -> Result<Contents> {
     if let Some((start, end)) = range {
         return Ok(Contents::Whole(read(device.as_ref(), path, start as u64, Some((end - start + 1) as u64)).await?));
     }
@@ -388,12 +397,27 @@ async fn contents(
 }
 
 /// Decrypts and/or decompresses a whole stored file buffer on a blocking thread.
-fn decode_whole(stored: &[u8], cipher: Option<WholeCipher>, compression: Option<CompressionKind>) -> Result<Vec<u8>> {
+fn decode_whole(
+    stored: &[u8],
+    cipher: Option<WholeCipher>,
+    compression: Option<CompressionKind>,
+    preview: Option<PreviewRead>,
+) -> Result<Vec<u8>> {
     let decrypted = match cipher {
         Some(cipher) => Some(cipher.decrypt(stored)?),
         None => None,
     };
     let input = decrypted.as_deref().unwrap_or(stored);
+    if let (Some(preview), Some(compression)) = (&preview, &compression) {
+        return match compression {
+            CompressionKind::Gzip => decode_preview(flate2::bufread::GzDecoder::new(input), preview, false),
+            CompressionKind::Zstd => {
+                let reader = zstd::stream::read::Decoder::with_buffer(input)
+                    .map_err(|error| Error::internal(error.to_string()))?;
+                decode_preview(reader.single_frame(), preview, true)
+            }
+        };
+    }
     match compression {
         Some(CompressionKind::Zstd) => {
             Zstd::new().decompress(input).map_err(|error| Error::internal(error.to_string()))
@@ -405,11 +429,49 @@ fn decode_whole(stored: &[u8], cipher: Option<WholeCipher>, compression: Option<
     }
 }
 
+fn decode_preview(reader: impl Read, preview: &PreviewRead, allow_short_frame: bool) -> Result<Vec<u8>> {
+    let max_read = preview.decoded_limit.saturating_add(1);
+    let mut output = Vec::new();
+    output.try_reserve_exact(max_read).map_err(|error| Error::internal(error.to_string()))?;
+    let result = reader.take(max_read as u64).read_to_end(&mut output);
+    if output.len() > preview.decoded_limit {
+        return Err(Error::new(ErrorType::StorageInvalidFileSize));
+    }
+    if let Err(error) = result {
+        // The PHP-compatible Zstd decoder returns the decoded prefix of a short first frame.
+        if !(allow_short_frame && error.kind() == io::ErrorKind::UnexpectedEof && !output.is_empty()) {
+            return Err(Error::internal(error.to_string()));
+        }
+    }
+    Ok(output)
+}
+
+async fn read_stored(device: &dyn Device, path: &str, preview: Option<&PreviewRead>) -> Result<Bytes> {
+    let Some(preview) = preview else { return read(device, path, 0, None).await };
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(preview.stored_limit).map_err(|error| Error::internal(error.to_string()))?;
+    let mut exceeded = false;
+    let mut sink = |chunk: Bytes| {
+        if chunk.len() > preview.stored_limit - bytes.len() {
+            exceeded = true;
+            return Err(io::Error::other("Preview source exceeds its stored size bound"));
+        }
+        bytes.extend_from_slice(&chunk);
+        Ok(())
+    };
+    let result = device.stream(path, &mut sink, 0, None, None).await;
+    if exceeded {
+        return Err(Error::new(ErrorType::StorageInvalidFileSize));
+    }
+    result.map_err(|error| read_error(path, error))?;
+    Ok(bytes.into())
+}
+
 /// `$deviceForFiles->read($path, $offset, $length)`. The local device reads a
 /// whole file of more than 1 MiB in one call given its size, rather than a
 /// megabyte per call; any other device streams the object into memory, where
 /// its `read()` would spool what passes 2 MiB to a temporary file first.
-async fn read(device: &dyn Device, path: &str, offset: u64, length: Option<u64>) -> Result<Bytes> {
+pub async fn read(device: &dyn Device, path: &str, offset: u64, length: Option<u64>) -> Result<Bytes> {
     if device.kind() != DeviceType::Local {
         let mut out = Vec::new();
         let hint = length.unwrap_or(0).min(READ_BUFFER as u64) as usize;
@@ -431,20 +493,6 @@ async fn read(device: &dyn Device, path: &str, offset: u64, length: Option<u64>)
     };
     let body = device.read(path, offset, length, None, None).await.map_err(|e| read_error(path, e))?;
     body.bytes().await.map_err(|error| Error::internal(error.to_string()))
-}
-
-/// A file whose key is wrapped by its project's key (`metadata.encryption.projectKey`): not served yet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ProjectKey;
-
-impl Reason for ProjectKey {
-    fn name(self) -> &'static str {
-        "projectKey"
-    }
-
-    fn message(self) -> &'static str {
-        "Files whose key is wrapped by a project key are not served here yet."
-    }
 }
 
 /// The sink a streamed read writes to: a channel the response body reads,
@@ -534,17 +582,7 @@ fn read_error(path: &str, error: utopia_storage::Error) -> Error {
         utopia_storage::Error::NotFound { .. } => {
             Error::with_message(ErrorType::StorageFileNotFound, format!("File not found in {path}"))
         }
-        other => storage_error(other),
-    }
-}
-
-/// Maps storage device errors from non-read operations.
-pub(crate) fn storage_error(error: utopia_storage::Error) -> Error {
-    match error {
-        utopia_storage::Error::NotFound { message, code: 404 } => {
-            Error::with_code(ErrorType::GeneralUnknown, message, 404)
-        }
-        other => Error::internal(other.to_string()),
+        other => other.into(),
     }
 }
 

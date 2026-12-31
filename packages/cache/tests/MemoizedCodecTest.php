@@ -7,9 +7,6 @@ namespace Utopia\Cache\Tests;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Codec;
-use Utopia\Cache\Codec\Compat;
-use Utopia\Cache\Codec\Igbinary;
-use Utopia\Cache\Codec\Json;
 use Utopia\Cache\Codec\Memoized;
 
 final class MemoizedCodecTest extends TestCase
@@ -24,8 +21,7 @@ final class MemoizedCodecTest extends TestCase
      */
     public static function codecs(): iterable
     {
-        yield 'json' => [new Json()];
-        yield 'igbinary' => [new Igbinary()];
+        yield 'serialize' => [new SerializeCodec()];
     }
 
     /**
@@ -108,22 +104,13 @@ final class MemoizedCodecTest extends TestCase
         }
     }
 
-    /**
-     * @return iterable<string, array{Codec, int}>
-     */
-    public static function defaultKeepAfter(): iterable
+    public function testKeepsAPayloadOnItsFourthReadByDefault(): void
     {
-        yield 'json' => [new Json(), 2];
-        yield 'igbinary' => [new Igbinary(), 4];
-    }
-
-    #[DataProvider('defaultKeepAfter')]
-    public function testKeepsJsonPayloadsSoonerThanOthersByDefault(Codec $codec, int $reads): void
-    {
+        $codec = new SerializeCodec();
         $memoized = new Memoized($codec, minimumBytes: 512);
         $payload = $codec->encode(self::value());
 
-        for ($i = 1; $i <= $reads; $i++) {
+        for ($i = 1; $i <= 4; $i++) {
             $this->assertTrue($this->decodes($memoized, $payload), "read {$i} decodes");
         }
         $this->assertFalse($this->decodes($memoized, $payload), 'the read after the payload was kept decodes');
@@ -188,124 +175,7 @@ final class MemoizedCodecTest extends TestCase
         $this->assertSame([], \get_object_vars($third));
     }
 
-    public function testNeverSharesTheEmptyObjectsOfJsonPayloads(): void
-    {
-        $memoized = new Memoized(new Json(), minimumBytes: 512, keepAfter: 2);
-        $value = self::value();
-        $value['nested'] = ['empty' => new \stdClass()];
-        $payload = new Json()->encode($value);
-
-        $memoized->decode($payload);
-        $changed = $this->emptyObjectAt($memoized->decode($payload), 'nested', 'empty');
-        $changed->changed = true;
-        $third = $this->emptyObjectAt($memoized->decode($payload), 'nested', 'empty');
-
-        $this->assertNotSame($changed, $third);
-        $this->assertSame([], \get_object_vars($third));
-    }
-
     public function testNeverKeepsValuesHoldingReferences(): void
-    {
-        $codec = new Igbinary();
-        $inner = new CountingCodec($codec);
-        $memoized = new Memoized($inner, minimumBytes: 512, keepAfter: 2);
-        $value = self::value();
-        $shared = 'shared';
-        $value['left'] = &$shared;
-        $value['right'] = &$shared;
-        $payload = $codec->encode($value);
-
-        $memoized->decode($payload);
-        $second = $memoized->decode($payload);
-        $this->assertIsArray($second);
-        $second['left'] = 'changed';
-        $third = $memoized->decode($payload);
-
-        $this->assertSame(3, $inner->decodes);
-        $this->assertSame('shared', $this->at($third, 'right'));
-    }
-
-    /**
-     * @return iterable<string, array{Codec, int}>
-     */
-    public static function defaultMinimumBytes(): iterable
-    {
-        yield 'json' => [new Json(), 512];
-        yield 'igbinary' => [new Igbinary(), 1536];
-    }
-
-    #[DataProvider('defaultMinimumBytes')]
-    public function testKeepsOnlyPayloadsOfTheDefaultMinimumSize(Codec $codec, int $minimumBytes): void
-    {
-        $overhead = \strlen($codec->encode(['time' => 1, 'data' => \str_repeat('x', 1000)])) - 1000;
-        foreach ([$minimumBytes - 1 => true, $minimumBytes => false] as $length => $decodesAgain) {
-            $memoized = new Memoized($codec, keepAfter: 1);
-            $payload = $codec->encode(['time' => 1, 'data' => \str_repeat('x', $length - $overhead)]);
-            $this->assertSame($length, \strlen($payload));
-
-            $this->assertTrue($this->decodes($memoized, $payload));
-            $this->assertSame($decodesAgain, $this->decodes($memoized, $payload), "{$length} bytes");
-        }
-    }
-
-    /**
-     * @return iterable<string, array{Codec, int}>
-     */
-    public static function formats(): iterable
-    {
-        yield 'json' => [new Json(), 2];
-        yield 'igbinary' => [new Igbinary(), 4];
-    }
-
-    #[DataProvider('formats')]
-    public function testTellsTheFormatFromThePayloadNotTheCodec(Codec $codec, int $reads): void
-    {
-        // A wrapper hides which codec it wraps, as Compat does; the defaults follow the payload.
-        $inner = new CountingCodec($codec);
-        $memoized = new Memoized($inner);
-        $value = self::value();
-        $value['padding'] = \str_repeat('x', 2048);
-        $payload = $codec->encode($value);
-
-        for ($i = 0; $i < 6; $i++) {
-            $memoized->decode($payload);
-        }
-
-        $this->assertSame($reads, $inner->decodes);
-    }
-
-    public function testKeepsEachFormatOfACodecReadingSeveralByItsOwnDefaults(): void
-    {
-        $json = new Json();
-        $igbinary = new Igbinary();
-        $inner = new CountingCodec(new readonly class ($json, $igbinary) implements Codec {
-            public function __construct(private Json $json, private Igbinary $igbinary)
-            {
-            }
-
-            public function encode(mixed $value): string
-            {
-                return $this->json->encode($value);
-            }
-
-            public function decode(string $value): mixed
-            {
-                return \str_starts_with($value, "\x00") ? $this->igbinary->decode($value) : $this->json->decode($value);
-            }
-        });
-        $memoized = new Memoized($inner);
-        $value = self::value();
-        $value['padding'] = \str_repeat('x', 2048);
-
-        for ($i = 0; $i < 6; $i++) {
-            $memoized->decode($json->encode($value));
-            $memoized->decode($igbinary->encode($value));
-        }
-
-        $this->assertSame(2 + 4, $inner->decodes);
-    }
-
-    public function testChecksTextPayloadsThatAreNotJsonForReferences(): void
     {
         $codec = new SerializeCodec();
         $inner = new CountingCodec($codec);
@@ -326,37 +196,19 @@ final class MemoizedCodecTest extends TestCase
         $this->assertSame('shared', $this->at($third, 'right'));
     }
 
-    public function testKeepsEachFormatReadThroughCompatByItsOwnDefaults(): void
+    public function testKeepsOnlyPayloadsOfTheDefaultMinimumSize(): void
     {
-        $memoized = new Memoized(new Compat());
-        $value = self::value();
-        $value['padding'] = \str_repeat('x', 2048);
-        $json = new Json()->encode($value);
-        $igbinary = new Igbinary()->encode($value);
+        $codec = new SerializeCodec();
+        $minimumBytes = 1536;
+        $overhead = \strlen($codec->encode(['time' => 1, 'data' => \str_repeat('x', 1000)])) - 1000;
+        foreach ([$minimumBytes - 1 => true, $minimumBytes => false] as $length => $decodesAgain) {
+            $memoized = new Memoized($codec, keepAfter: 1);
+            $payload = $codec->encode(['time' => 1, 'data' => \str_repeat('x', $length - $overhead)]);
+            $this->assertSame($length, \strlen($payload));
 
-        foreach ([[$json, 2], [$igbinary, 4]] as [$payload, $reads]) {
-            for ($i = 1; $i <= $reads; $i++) {
-                $this->assertTrue($this->decodes($memoized, $payload), "read {$i} decodes");
-            }
-            $this->assertFalse($this->decodes($memoized, $payload), 'the read after the payload was kept decodes');
+            $this->assertTrue($this->decodes($memoized, $payload));
+            $this->assertSame($decodesAgain, $this->decodes($memoized, $payload), "{$length} bytes");
         }
-    }
-
-    public function testChecksIgbinaryPayloadsReadThroughCompatForReferences(): void
-    {
-        $memoized = new Memoized(new Compat(), minimumBytes: 512, keepAfter: 2);
-        $value = self::value();
-        $shared = 'shared';
-        $value['left'] = &$shared;
-        $value['right'] = &$shared;
-        $payload = new Igbinary()->encode($value);
-
-        $memoized->decode($payload);
-        $second = $memoized->decode($payload);
-        $this->assertIsArray($second);
-        $second['left'] = 'changed';
-
-        $this->assertSame('shared', $this->at($memoized->decode($payload), 'right'));
     }
 
     public function testNeverKeepsValuesHoldingResources(): void
@@ -373,26 +225,6 @@ final class MemoizedCodecTest extends TestCase
 
         $this->assertSame(3, $inner->decodes);
         $this->assertNotSame($streams[1], $streams[2]);
-    }
-
-    public function testChecksJsonPayloadsOfOtherCodecsForReferences(): void
-    {
-        $codec = new ReferencingJsonCodec();
-        $inner = new CountingCodec($codec);
-        $memoized = new Memoized($inner, minimumBytes: 512, keepAfter: 2);
-        $value = self::value();
-        $value['left'] = 'shared';
-        $payload = $codec->encode($value);
-        $this->assertStringStartsWith('{', $payload);
-
-        $memoized->decode($payload);
-        $second = $memoized->decode($payload);
-        $this->assertIsArray($second);
-        $second['left'] = 'changed';
-        $third = $memoized->decode($payload);
-
-        $this->assertSame(3, $inner->decodes);
-        $this->assertSame('shared', $this->at($third, 'right'));
     }
 
     #[DataProvider('codecs')]

@@ -9,30 +9,63 @@
 //! Only some providers are ported ([`adapter`]); the routes refuse the others as not
 //! implemented, so PHP serves them.
 
+pub use crate::http::account::sessions::oauth2::callback::{CallbackText, EnvironmentCallback};
+pub use crate::http::account::sessions::oauth2::redirect::{AfterSignIn, Flow, finish};
+pub use crate::http::account::sessions::oauth2::{
+    Nonces, OAuthState, begin, console_base, failure_url, host_base, leave, no_cache, redirect,
+};
+pub use crate::http::inputs::RedirectUrl;
+pub use crate::links::allows_redirect;
+pub use oidc::fetch;
+
 pub(crate) mod config;
 
+mod amazon_bitly_podio;
 mod apple;
+mod basic;
+mod bird_resend;
+mod bitbucket;
+mod chatgpt;
 mod discord;
+mod disqus_webflow_workos;
+mod domains;
+mod form;
+mod form_pkce;
 mod github;
+mod gitlab;
 mod google;
+mod identity;
+mod kakao_linkedin_naver;
+mod marketplace;
 mod microsoft;
 mod mock;
+pub(crate) mod oidc;
+mod paypal;
+pub(crate) mod pkce;
+mod reddit;
 #[cfg(test)]
 mod requests;
+mod salesforce_yahoo_yandex;
+mod slack_stripe_twitch;
+mod social;
+mod tokens;
+mod tradeshift_vipps;
+mod x;
 
 use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 use serde_json::{Map, Value as Json};
-use utopia_client::{Client, IpRange, Method, PublicInternet};
+use utopia_client::{Client, Method};
 
+use appwrite_core::network::public_internet;
 use appwrite_core::{Error, ErrorType};
 
 /// `Appwrite\Auth\OAuth2\Exception`: a provider refused a request, or answered one with an error.
 /// The message is the provider's `error: error_description` when its answer is JSON, else the
 /// answer itself.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Exception {
+pub struct Exception {
     pub message: String,
     pub code: u16,
     /// `getError()`.
@@ -43,7 +76,7 @@ pub(crate) struct Exception {
 
 impl Exception {
     /// `new Exception($response, $code)`.
-    pub(crate) fn new(response: &str, code: u16) -> Self {
+    pub fn new(response: &str, code: u16) -> Self {
         let mut exception =
             Self { message: response.to_owned(), code, error: String::new(), description: String::new() };
         let decoded: Option<Json> = serde_json::from_str(response).ok();
@@ -122,7 +155,7 @@ impl From<Exception> for Error {
 /// Why a provider call failed: the provider's [`Exception`], which a sign-in turns into its
 /// failure redirect, or any other error, which fails the request as PHP's uncaught throwables do.
 #[derive(Debug, Clone)]
-pub(crate) enum Failure {
+pub enum Failure {
     Provider(Exception),
     Server(Error),
 }
@@ -142,7 +175,7 @@ impl From<Exception> for Failure {
     }
 }
 
-pub(crate) type Outcome<T> = std::result::Result<T, Failure>;
+pub type Outcome<T> = std::result::Result<T, Failure>;
 
 /// The `clientForOAuth2` resource: public addresses only, plus the private or reserved ranges
 /// `_APP_ALLOWED_INTERNAL_ADDRESSES` lists. Shared by the process. A malformed range fails each
@@ -153,14 +186,8 @@ pub(crate) fn client() -> Result<Client, Error> {
         if let Some(client) = INSTALLED.get() {
             return Ok(client.clone());
         }
-        let raw = utopia_system::env_or("_APP_ALLOWED_INTERNAL_ADDRESSES", "");
-        let mut allowed = Vec::new();
-        for entry in raw.split(',').map(str::trim).filter(|entry| !entry.is_empty()) {
-            allowed.push(IpRange::parse(entry).map_err(|error| error.to_string())?);
-        }
-        Ok(Client::new()
-            .with_destinations(Arc::new(PublicInternet::with_allowed(allowed)))
-            .with_trace_propagation(false))
+        let destinations = public_internet().map_err(|error| error.to_string())?;
+        Ok(Client::new().with_destinations(Arc::new(destinations)).with_trace_propagation(false))
     });
     built.clone().map_err(Error::internal)
 }
@@ -179,7 +206,7 @@ pub fn install_client(client: Client) {
 
 /// What every provider holds (`Appwrite\Auth\OAuth2`'s properties).
 #[derive(Debug, Clone, Default)]
-pub(crate) struct OAuth2 {
+pub struct OAuth2 {
     pub app_id: String,
     pub app_secret: String,
     pub callback: String,
@@ -192,7 +219,7 @@ pub(crate) struct OAuth2 {
 impl OAuth2 {
     /// `new $className($client, $appId, $appSecret, $callback, $state, $scopes)`: the provider's
     /// own scopes, then each of `scopes` it does not have yet (`addScope()`).
-    pub(crate) fn new(
+    pub fn new(
         defaults: &[&str],
         app_id: &str,
         app_secret: &str,
@@ -222,12 +249,12 @@ impl OAuth2 {
     }
 
     /// `\implode(' ', $this->getScopes())`.
-    pub(crate) fn scope(&self) -> String {
+    pub fn scope(&self) -> String {
         self.scopes.join(" ")
     }
 
     /// `\json_encode($this->state)`.
-    pub(crate) fn state_json(&self) -> String {
+    pub fn state_json(&self) -> String {
         php_std::json::to_string(&Json::Object(self.state.clone()), php_std::json::Flags::NONE)
             .unwrap_or_else(|_| "[]".to_owned())
     }
@@ -257,13 +284,7 @@ impl OAuth2 {
     /// `request($method, $url, $headers, $payload)`: the provider's answer. A destination the
     /// client may not reach is a `400` [`Exception`], a failed transfer an empty answer, and a
     /// status of 400 or more an [`Exception`] of the answer and that status.
-    pub(crate) async fn request(
-        &self,
-        method: Method,
-        url: &str,
-        headers: &[(&str, &str)],
-        payload: &str,
-    ) -> Outcome<String> {
+    pub async fn request(&self, method: Method, url: &str, headers: &[(&str, &str)], payload: &str) -> Outcome<String> {
         let client = client().map_err(Failure::Server)?;
         let mut fields: Vec<(String, String)> = vec![("User-Agent".to_owned(), "Appwrite OAuth2".to_owned())];
         if !payload.is_empty() {
@@ -285,7 +306,7 @@ impl OAuth2 {
             Ok(response) => response,
             Err(utopia_client::Error::Destination(message)) => return Err(Exception::new(&message, 400).into()),
             Err(error) => {
-                tracing::info!(error = %error, "OAuth2 provider request failed");
+                tracing::info!(error = error.php_class(), "OAuth2 provider request failed");
                 return Ok(String::new());
             }
         };
@@ -305,11 +326,11 @@ impl OAuth2 {
 /// An OAuth2 provider (`Appwrite\Auth\OAuth2`): the abstract methods each provider implements,
 /// and the ones it may override.
 #[async_trait]
-pub(crate) trait Provider: Send {
+pub trait Provider: Send {
     fn base_mut(&mut self) -> &mut OAuth2;
 
     /// `getLoginURL()`.
-    fn login_url(&self) -> String;
+    fn login_url(&self, signing_key: &str) -> String;
 
     /// `getTokens($code)`: fetched once, then kept.
     async fn tokens(&mut self, code: &str) -> Outcome<Map<String, Json>>;
@@ -341,7 +362,7 @@ pub(crate) trait Provider: Send {
     }
 
     /// `parseState($state)`: `json_decode($state, true)`, `None` for anything but an array.
-    fn parse_state(&self, state: &str) -> Option<Map<String, Json>> {
+    fn parse_state(&mut self, state: &str, _signing_keys: &[String]) -> Option<Map<String, Json>> {
         assoc(state)
     }
 
@@ -398,23 +419,361 @@ pub(crate) fn adapter(
         "mock-link-only" => {
             Box::new(mock::Mock::new(mock::Variant::LinkOnly, app_id, app_secret, callback, state, scopes))
         }
+        "bitbucket" => Box::new(bitbucket::Bitbucket::new(app_id, app_secret, callback, state, scopes)),
+        "chatgpt" => Box::new(chatgpt::ChatGpt::new(app_id, app_secret, callback, state, scopes)),
+        "authentik" => {
+            Box::new(domains::Adapter::new(domains::Service::Authentik, app_id, app_secret, callback, state, scopes)?)
+        }
+        "clerk" => {
+            Box::new(domains::Adapter::new(domains::Service::Clerk, app_id, app_secret, callback, state, scopes)?)
+        }
+        "fusionauth" => {
+            Box::new(domains::Adapter::new(domains::Service::FusionAuth, app_id, app_secret, callback, state, scopes)?)
+        }
+        "auth0" => {
+            Box::new(domains::Adapter::new(domains::Service::Auth0, app_id, app_secret, callback, state, scopes)?)
+        }
+        "keycloak" => {
+            Box::new(domains::Adapter::new(domains::Service::Keycloak, app_id, app_secret, callback, state, scopes)?)
+        }
+        "oidc" => Box::new(domains::Adapter::new(domains::Service::Oidc, app_id, app_secret, callback, state, scopes)?),
+        "okta" => Box::new(domains::Adapter::new(domains::Service::Okta, app_id, app_secret, callback, state, scopes)?),
         "github" => Box::new(github::Github::new(app_id, app_secret, callback, state, scopes)),
+        "gitlab" => Box::new(gitlab::Gitlab::new(app_id, app_secret, callback, state, scopes)),
         "google" => Box::new(google::Google::new(app_id, app_secret, callback, state, scopes)),
         "apple" => Box::new(apple::Apple::new(app_id, app_secret, callback, state, scopes)),
         "microsoft" => Box::new(microsoft::Microsoft::new(app_id, app_secret, callback, state, scopes)),
         "discord" => Box::new(discord::Discord::new(app_id, app_secret, callback, state, scopes)),
+        "bird" => {
+            Box::new(bird_resend::Adapter::new(bird_resend::Service::Bird, app_id, app_secret, callback, state, scopes))
+        }
+        "resend" => Box::new(bird_resend::Adapter::new(
+            bird_resend::Service::Resend,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "box" => Box::new(form::Adapter::new(form::Service::Box, app_id, app_secret, callback, state, scopes)),
+        "dailymotion" => {
+            Box::new(form::Adapter::new(form::Service::Dailymotion, app_id, app_secret, callback, state, scopes))
+        }
+        "strava" => Box::new(form::Adapter::new(form::Service::Strava, app_id, app_secret, callback, state, scopes)),
+        "dropbox" => Box::new(form::Adapter::new(form::Service::Dropbox, app_id, app_secret, callback, state, scopes)),
+        "netlify" => Box::new(form::Adapter::new(form::Service::Netlify, app_id, app_secret, callback, state, scopes)),
+        "wordpress" => {
+            Box::new(form::Adapter::new(form::Service::WordPress, app_id, app_secret, callback, state, scopes))
+        }
+        "autodesk" => {
+            Box::new(basic::Adapter::new(basic::Service::Autodesk, app_id, app_secret, callback, state, scopes))
+        }
+        "huggingface" => {
+            Box::new(basic::Adapter::new(basic::Service::HuggingFace, app_id, app_secret, callback, state, scopes))
+        }
+        "notion" => Box::new(basic::Adapter::new(basic::Service::Notion, app_id, app_secret, callback, state, scopes)),
+        "figma" => Box::new(basic::Adapter::new(basic::Service::Figma, app_id, app_secret, callback, state, scopes)),
+        "spotify" => {
+            Box::new(basic::Adapter::new(basic::Service::Spotify, app_id, app_secret, callback, state, scopes))
+        }
+        "zoom" => Box::new(basic::Adapter::new(basic::Service::Zoom, app_id, app_secret, callback, state, scopes)),
+        "paypal" => {
+            Box::new(paypal::Adapter::new(paypal::Service::PayPal, app_id, app_secret, callback, state, scopes))
+        }
+        "paypalSandbox" => {
+            Box::new(paypal::Adapter::new(paypal::Service::PayPalSandbox, app_id, app_secret, callback, state, scopes))
+        }
+        "facebook" => {
+            Box::new(social::Adapter::new(social::Service::Facebook, app_id, app_secret, callback, state, scopes))
+        }
+        "instagram" => {
+            Box::new(social::Adapter::new(social::Service::Instagram, app_id, app_secret, callback, state, scopes))
+        }
+        "reddit" => Box::new(reddit::Reddit::new(app_id, app_secret, callback, state, scopes)),
+        "salesforce" => Box::new(salesforce_yahoo_yandex::Adapter::new(
+            salesforce_yahoo_yandex::Service::Salesforce,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "yahoo" => Box::new(salesforce_yahoo_yandex::Adapter::new(
+            salesforce_yahoo_yandex::Service::Yahoo,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "yandex" => Box::new(salesforce_yahoo_yandex::Adapter::new(
+            salesforce_yahoo_yandex::Service::Yandex,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "line" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Line, app_id, app_secret, callback, state, scopes))
+        }
+        "linear" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Linear, app_id, app_secret, callback, state, scopes))
+        }
+        "railway" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Railway, app_id, app_secret, callback, state, scopes))
+        }
+        "roblox" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Roblox, app_id, app_secret, callback, state, scopes))
+        }
+        "appwrite" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Appwrite, app_id, app_secret, callback, state, scopes))
+        }
+        "kick" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Kick, app_id, app_secret, callback, state, scopes))
+        }
+        "supabase" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Supabase, app_id, app_secret, callback, state, scopes))
+        }
+        "vercel" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Vercel, app_id, app_secret, callback, state, scopes))
+        }
+        "cloudflare" => Box::new(marketplace::Adapter::new(
+            marketplace::Service::Cloudflare,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "etsy" => {
+            Box::new(marketplace::Adapter::new(marketplace::Service::Etsy, app_id, app_secret, callback, state, scopes))
+        }
+        "vk" => {
+            Box::new(marketplace::Adapter::new(marketplace::Service::Vk, app_id, app_secret, callback, state, scopes))
+        }
+        "tradeshift" => Box::new(tradeshift_vipps::Adapter::new(
+            tradeshift_vipps::Service::Tradeshift,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "tradeshiftBox" => Box::new(tradeshift_vipps::Adapter::new(
+            tradeshift_vipps::Service::TradeshiftBox,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "vipps" => Box::new(tradeshift_vipps::Adapter::new(
+            tradeshift_vipps::Service::Vipps,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "vippsSandbox" => Box::new(tradeshift_vipps::Adapter::new(
+            tradeshift_vipps::Service::VippsSandbox,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "atlassian" => {
+            Box::new(identity::Adapter::new(identity::Service::Atlassian, app_id, app_secret, callback, state, scopes))
+        }
+        "patreon" => {
+            Box::new(identity::Adapter::new(identity::Service::Patreon, app_id, app_secret, callback, state, scopes))
+        }
+        "tiktok" => {
+            Box::new(identity::Adapter::new(identity::Service::TikTok, app_id, app_secret, callback, state, scopes))
+        }
+        "kakao" => Box::new(kakao_linkedin_naver::Adapter::new(
+            kakao_linkedin_naver::Service::Kakao,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "linkedin" => Box::new(kakao_linkedin_naver::Adapter::new(
+            kakao_linkedin_naver::Service::LinkedIn,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "naver" => Box::new(kakao_linkedin_naver::Adapter::new(
+            kakao_linkedin_naver::Service::Naver,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "slack" => Box::new(slack_stripe_twitch::Adapter::new(
+            slack_stripe_twitch::Service::Slack,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "stripe" => Box::new(slack_stripe_twitch::Adapter::new(
+            slack_stripe_twitch::Service::Stripe,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "twitch" => Box::new(slack_stripe_twitch::Adapter::new(
+            slack_stripe_twitch::Service::Twitch,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "disqus" => Box::new(disqus_webflow_workos::Adapter::new(
+            disqus_webflow_workos::Service::Disqus,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "webflow" => Box::new(disqus_webflow_workos::Adapter::new(
+            disqus_webflow_workos::Service::Webflow,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "workos" => Box::new(disqus_webflow_workos::Adapter::new(
+            disqus_webflow_workos::Service::WorkOS,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "amazon" => Box::new(amazon_bitly_podio::Adapter::new(
+            amazon_bitly_podio::Service::Amazon,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "bitly" => Box::new(amazon_bitly_podio::Adapter::new(
+            amazon_bitly_podio::Service::Bitly,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "podio" => Box::new(amazon_bitly_podio::Adapter::new(
+            amazon_bitly_podio::Service::Podio,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
     Some(provider)
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 9] =
-    ["apple", "discord", "github", "google", "microsoft", "mock", "mock-link-only", "mock-no-email", "mock-unverified"];
+pub(crate) const PORTED: [&str; 72] = [
+    "amazon",
+    "apple",
+    "appwrite",
+    "atlassian",
+    "auth0",
+    "authentik",
+    "autodesk",
+    "bird",
+    "bitbucket",
+    "bitly",
+    "box",
+    "chatgpt",
+    "clerk",
+    "cloudflare",
+    "dailymotion",
+    "discord",
+    "disqus",
+    "dropbox",
+    "etsy",
+    "facebook",
+    "figma",
+    "fusionauth",
+    "github",
+    "gitlab",
+    "google",
+    "huggingface",
+    "instagram",
+    "kakao",
+    "keycloak",
+    "kick",
+    "line",
+    "linear",
+    "linkedin",
+    "microsoft",
+    "mock",
+    "mock-link-only",
+    "mock-no-email",
+    "mock-unverified",
+    "naver",
+    "netlify",
+    "notion",
+    "oidc",
+    "okta",
+    "patreon",
+    "paypal",
+    "paypalSandbox",
+    "podio",
+    "railway",
+    "reddit",
+    "resend",
+    "roblox",
+    "salesforce",
+    "slack",
+    "spotify",
+    "strava",
+    "stripe",
+    "supabase",
+    "tiktok",
+    "tradeshift",
+    "tradeshiftBox",
+    "twitch",
+    "vercel",
+    "vipps",
+    "vippsSandbox",
+    "vk",
+    "webflow",
+    "wordpress",
+    "workos",
+    "x",
+    "yahoo",
+    "yandex",
+    "zoom",
+];
 
 /// `json_decode($json, true)` when it decodes to an array: an object's entries, or a list's under
 /// their indexes.
-pub(crate) fn assoc(json: &str) -> Option<Map<String, Json>> {
+pub fn assoc(json: &str) -> Option<Map<String, Json>> {
     match serde_json::from_str::<Json>(json).ok()? {
         Json::Object(map) => Some(map),
         Json::Array(items) => Some(items.into_iter().enumerate().map(|(i, v)| (i.to_string(), v)).collect()),
@@ -446,7 +805,7 @@ pub(crate) fn text(value: &Json) -> String {
 }
 
 /// `$map[$key] ?? ''` as the string a `string` return type makes of it.
-pub(crate) fn field(map: &Map<String, Json>, key: &str) -> String {
+pub fn field(map: &Map<String, Json>, key: &str) -> String {
     match map.get(key) {
         None | Some(Json::Null) => String::new(),
         Some(value) => text(value),
@@ -454,7 +813,7 @@ pub(crate) fn field(map: &Map<String, Json>, key: &str) -> String {
 }
 
 /// `\http_build_query($params)`: `None` values are left out.
-pub(crate) fn query(params: &[(&str, Option<&str>)]) -> String {
+pub fn query(params: &[(&str, Option<&str>)]) -> String {
     let mut map = Map::new();
     for (key, value) in params {
         map.insert((*key).to_owned(), value.map_or(Json::Null, |value| Json::String(value.to_owned())));
@@ -469,7 +828,7 @@ pub(crate) fn query(params: &[(&str, Option<&str>)]) -> String {
 }
 
 /// `\urlencode($value)`.
-pub(crate) fn urlencode(value: &str) -> String {
+pub fn urlencode(value: &str) -> String {
     php_std::encoding::urlencode(value.as_bytes())
 }
 

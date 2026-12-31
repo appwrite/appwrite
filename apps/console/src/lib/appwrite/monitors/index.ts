@@ -3,6 +3,7 @@ export {
   DEFAULT_PROBE_CONDITION,
   buildProbeRules,
   buildRules,
+  expectedValues,
   parseMonitor,
   parseProbeRules,
   parseRules,

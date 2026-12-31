@@ -159,6 +159,8 @@ async fn no_echo_or_replay_on_transport_loss() {
 async fn geo_respects_provider_identity_limits_and_original_order() {
     assert_eq!(calling_code("011 (44) 000"), Some("44"));
     assert_eq!(calling_code("00 91-000"), Some("91"));
+    assert_eq!(calling_code("+2250701234567"), Some("225"));
+    assert_eq!(calling_code("+923001234567"), Some("92"));
     let mock =
         MockClient::new(vec![MockClient::json(200, "{}"), MockClient::json(400, "{}"), MockClient::json(200, "{}")]);
     let mut geo = GeoSms::new(Arc::new(sender(msg91(), &mock)));

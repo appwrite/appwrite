@@ -36,6 +36,7 @@ final readonly class Limit
         public int $seconds,
         public bool $failures,
         public bool $everyone,
+        public bool $successes = false,
     ) {
         if ($by === [] || $limit < 1 || $seconds < 1) {
             throw new \InvalidArgumentException('An abuse limit needs at least one part, a limit and a window of at least 1.');
@@ -78,6 +79,18 @@ final readonly class Limit
     public static function failures(array $by, int $limit, int $seconds = 3600, bool $everyone = false): self
     {
         return new self($by, $limit, $seconds, true, $everyone);
+    }
+
+    /**
+     * Only requests that succeed count: each is refused once the window is full, and takes its hit only after it
+     * succeeded, so a failed attempt (a weak password, a taken address) costs nothing. Concurrent requests are not
+     * counted against each other until they finish, so a burst can overshoot by the requests in flight.
+     *
+     * @param list<string> $by
+     */
+    public static function successes(array $by, int $limit, int $seconds = 3600, bool $everyone = false): self
+    {
+        return new self($by, $limit, $seconds, false, $everyone, true);
     }
 
     /**
@@ -137,7 +150,7 @@ final readonly class Limit
             'projectId' => (string) $project->getId(),
             'userId' => (string) $user->getId(),
             'userAgent' => (string) $request->getUserAgent(''),
-            'ip' => (string) $request->getIP(),
+            'ip' => self::network((string) $request->getIP()),
             'url' => $route->getPath(),
             'method' => (string) $request->getMethod(),
             'chunkId' => (string) $request->getContentRangeChunk(APP_LIMIT_UPLOAD_CHUNK_SIZE),
@@ -158,6 +171,27 @@ final readonly class Limit
         }
 
         return $values;
+    }
+
+    /**
+     * The network an address counts under: an IPv4 address itself, or the /64 of an IPv6 address, as one IPv6
+     * client holds the whole /64 and could use a new address for every request. Anything else counts as written.
+     */
+    private static function network(string $ip): string
+    {
+        $address = @\inet_pton($ip);
+        if ($address === false) {
+            return $ip;
+        }
+        // An IPv4 address seen through a dual-stack socket arrives as ::ffff:a.b.c.d.
+        if (\strlen($address) === 16 && \str_starts_with($address, \str_repeat("\0", 10) . "\xff\xff")) {
+            $address = \substr($address, 12);
+        }
+        if (\strlen($address) === 16) {
+            return \inet_ntop(\substr($address, 0, 8) . \str_repeat("\0", 8)) . '/64';
+        }
+
+        return (string) \inet_ntop($address);
     }
 
     /**

@@ -134,6 +134,8 @@ pub struct User {
     pub email_is_canonical: Option<bool>,
     pub password_pwned: Option<bool>,
     pub impersonator: Option<bool>,
+    /// The photo the user uploaded, or the placeholder a deletion stored.
+    pub photo_id: Option<String>,
     pub targets: Nested<Target>,
     pub sessions: Sessions,
     pub memberships: Vec<Membership>,
@@ -175,6 +177,7 @@ impl From<&Document> for User {
             email_is_canonical: d.boolean("emailIsCanonical"),
             password_pwned: d.boolean("passwordPwned"),
             impersonator: d.boolean("impersonator"),
+            photo_id: d.string("photoId"),
             targets: Nested::of(d, "targets"),
             sessions: Nested::of(d, "sessions"),
             memberships: d.nested("memberships").into_iter().map(Membership::from).collect(),
@@ -543,9 +546,9 @@ pub const MFA_RECENT: i64 = 1800;
 impl Session {
     /// Append newly verified factors without rebuilding the stored list from the response model.
     pub fn with_factors(&self, additions: &[&str]) -> Value {
-        let mut factors = entries(&self.document, "factors");
-        for &factor in additions {
-            let value = Value::from(factor);
+        let mut factors = Vec::new();
+        for value in entries(&self.document, "factors").into_iter().chain(additions.iter().map(|&factor| factor.into()))
+        {
             if !factors.contains(&value) {
                 factors.push(value);
             }
@@ -1044,6 +1047,24 @@ pub fn query_text(value: &utopia_query::Value) -> String {
 }
 
 impl User {
+    /// `User::endSessions`: deletes the user's `sessions` and clears the cached user, which
+    /// lists them, in one transaction.
+    pub async fn end_sessions(db: &Database, id: &str, sessions: &[&str]) -> utopia_database::Result<()> {
+        Box::pin(db.with_transaction(|| {
+            let db = db.clone();
+            async move {
+                for session in sessions {
+                    db.delete_document("sessions", session).await?;
+                }
+                if id.is_empty() {
+                    return Ok(());
+                }
+                db.silent(db.purge_cached_document("users", id)).await
+            }
+        }))
+        .await
+    }
+
     /// `User::revokeCredentials($dbForProject, $user, $project, $proven)`: every
     /// way into the account but the address just proven revoked (password,
     /// sessions, tokens, MFA factors, passkeys, identities, the console's
@@ -1233,7 +1254,7 @@ mod tests {
         user.update_history(&mut updates, "new", 1);
         assert_eq!(updates.get("passwordHistory"), Some(&list(["new".into()])));
 
-        row.put("factors", list([Value::Int(7), "email".into()]));
+        row.put("factors", list([Value::Int(7), "email".into(), "email".into()]));
         let session = Session::from(&row);
         assert_eq!(session.with_factors(&["email", "phone"]), list([Value::Int(7), "email".into(), "phone".into()]));
     }

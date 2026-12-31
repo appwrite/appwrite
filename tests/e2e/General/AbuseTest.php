@@ -160,7 +160,8 @@ final class AbuseTest extends Scope
         ]);
 
         $this->assertSame(201, $response['headers']['status-code']);
-        $this->assertEquals(1000, $response['headers']['x-ratelimit-limit']);
+        // The headers report the limit closest to its cap: the per-email one, 1 a week, raised a hundredfold
+        $this->assertEquals(100, $response['headers']['x-ratelimit-limit']);
 
         /**
          * Test for FAILURE
@@ -177,7 +178,7 @@ final class AbuseTest extends Scope
         ]);
 
         $this->assertSame(201, $response['headers']['status-code']);
-        $this->assertEquals(10, $response['headers']['x-ratelimit-limit']);
+        $this->assertEquals(1, $response['headers']['x-ratelimit-limit']);
     }
 
     #[Group('abuseEnabled')]
@@ -809,7 +810,7 @@ final class AbuseTest extends Scope
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $project['$id'],
-            'x-forwarded-for' => '2001:db8::' . \dechex(\random_int(1, 0xffff)) . ':' . \dechex(\random_int(1, 0xffff)),
+            'x-forwarded-for' => '2001:db8:' . \dechex(\random_int(1, 0xffff)) . ':' . \dechex(\random_int(1, 0xffff)) . '::1',
         ];
 
         $this->startCountingInOneWindow(3600);
@@ -865,7 +866,7 @@ final class AbuseTest extends Scope
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $project['$id'],
-            'x-forwarded-for' => '2001:db8::' . \dechex(\random_int(1, 0xffff)) . ':' . \dechex(\random_int(1, 0xffff)),
+            'x-forwarded-for' => '2001:db8:' . \dechex(\random_int(1, 0xffff)) . ':' . \dechex(\random_int(1, 0xffff)) . '::1',
         ];
 
         $this->startCountingInOneWindow(3600);
@@ -922,7 +923,7 @@ final class AbuseTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $project['$id'],
             'x-appwrite-session' => $sessions[$project['$id']],
-            'x-forwarded-for' => '2001:db8::' . \dechex(\random_int(1, 0xffff)) . ':' . \dechex(\random_int(1, 0xffff)),
+            'x-forwarded-for' => '2001:db8:' . \dechex(\random_int(1, 0xffff)) . ':' . \dechex(\random_int(1, 0xffff)) . '::1',
         ];
 
         $this->startCountingInOneWindow(3600);
@@ -968,7 +969,7 @@ final class AbuseTest extends Scope
             'x-appwrite-project' => $project['$id'],
             'x-forwarded-for' => $ip,
         ];
-        $ip = '2001:db8::' . \dechex(\random_int(1, 0xffff)) . ':' . \dechex(\random_int(1, 0xffff));
+        $ip = '2001:db8:' . \dechex(\random_int(1, 0xffff)) . ':' . \dechex(\random_int(1, 0xffff)) . '::1';
 
         $spray = function (int $from, int $to) use ($headers, $ip): void {
             // A new email every attempt, so the per-email limit never applies.
@@ -999,6 +1000,12 @@ final class AbuseTest extends Scope
         ]);
         $this->assertSame(429, $response['headers']['status-code'], 'An IP over its failures is refused, even with the right password');
 
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $headers($ip . '2'), [
+            'email' => $email,
+            'password' => $password,
+        ]);
+        $this->assertSame(429, $response['headers']['status-code'], 'Another address in the same /64 shares its count');
+
         // Refused requests are not failed attempts: an IP over its cap must not spend another account's quota.
         $victim = 'victim.' . \bin2hex(\random_bytes(8)) . '@example.com';
         for ($i = 0; $i < 10; $i++) {
@@ -1009,13 +1016,13 @@ final class AbuseTest extends Scope
             $this->assertSame(429, $response['headers']['status-code']);
         }
 
-        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $headers('2001:db8::' . \dechex(\random_int(1, 0xffff)) . ':2'), [
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $headers('2001:db8:' . \dechex(\random_int(1, 0xffff)) . ':2::1'), [
             'email' => $victim,
             'password' => 'wrong-password',
         ]);
         $this->assertSame(401, $response['headers']['status-code'], 'The refused attempts left the account its own quota');
 
-        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $headers('2001:db8::' . \dechex(\random_int(1, 0xffff)) . ':1'), [
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $headers('2001:db8:' . \dechex(\random_int(1, 0xffff)) . ':1::1'), [
             'email' => $email,
             'password' => $password,
         ]);
@@ -1029,7 +1036,7 @@ final class AbuseTest extends Scope
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-            'x-forwarded-for' => '2001:db8::' . \dechex(\random_int(1, 0xffff)) . ':' . \dechex(\random_int(1, 0xffff)),
+            'x-forwarded-for' => '2001:db8:' . \dechex(\random_int(1, 0xffff)) . ':' . \dechex(\random_int(1, 0xffff)) . '::1',
         ];
 
         $this->startCountingInOneWindow(self::ACCOUNT_CREATE_PERIOD);
@@ -1165,7 +1172,7 @@ final class AbuseTest extends Scope
         $headers = [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-            'x-forwarded-for' => '2001:db8:c0::' . \dechex(\random_int(1, 0xffff)) . ':' . \dechex(\random_int(1, 0xffff)),
+            'x-forwarded-for' => '2001:db8:' . \dechex(\random_int(1, 0xffff)) . ':' . \dechex(\random_int(1, 0xffff)) . '::1',
             'content-range' => 'bytes 9223372036854775807-9223372036854775807/9223372036854775807',
         ];
 

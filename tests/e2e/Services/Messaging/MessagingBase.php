@@ -2622,24 +2622,41 @@ trait MessagingBase
 
     public function testDeleteTopic(): void
     {
-        // Create a fresh topic for deletion
-        $response = $this->client->call(Client::METHOD_POST, '/messaging/topics', [
+        $headers = [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getProject()['apiKey'],
-        ], [
+        ];
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => uniqid() . '@example.com',
+            'password' => 'password',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+
+        // Create a fresh topic for deletion
+        $topic = $this->client->call(Client::METHOD_POST, '/messaging/topics', $headers, [
             'topicId' => Id::unique(),
             'name' => 'topic-to-delete',
         ]);
+        $this->assertEquals(201, $topic['headers']['status-code']);
+        $topicPath = '/messaging/topics/' . $topic['body']['$id'];
 
-        $this->assertEquals(201, $response['headers']['status-code']);
-
-        $deleteResponse = $this->client->call(Client::METHOD_DELETE, '/messaging/topics/' . $response['body']['$id'], [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey'],
+        $subscriber = $this->client->call(Client::METHOD_POST, $topicPath . '/subscribers', $headers, [
+            'subscriberId' => Id::unique(),
+            'targetId' => $user['body']['targets'][0]['$id'],
         ]);
-        $this->assertEquals(204, $deleteResponse['headers']['status-code']);
+        $this->assertEquals(201, $subscriber['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, $topicPath, $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        foreach ([$topicPath, $topicPath . '/subscribers/' . $subscriber['body']['$id']] as $path) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $headers);
+            $this->assertEquals(404, $response['headers']['status-code']);
+            $this->assertEquals('topic_not_found', $response['body']['type']);
+        }
     }
 
     public function testListTargets(): void
@@ -2766,6 +2783,30 @@ trait MessagingBase
         $this->assertEquals(201, $response['headers']['status-code']);
         $message = $response['body'];
         $this->assertEquals(MessageStatus::DRAFT, $message['status']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/messaging/messages/' . $message['$id'], [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]);
+
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/messaging/messages/' . $message['$id'], [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]);
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/messaging/messages/' . $message['$id'], [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]);
+
+        $this->assertEquals(404, $response['headers']['status-code']);
     }
 
     public function testCreateEmailToRawEmails(): void
@@ -3073,6 +3114,47 @@ trait MessagingBase
         ]);
 
         $this->assertEquals(201, $withFilesRead['headers']['status-code']);
+
+        // Test for FAILURE
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $scheduled = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', $headers, [
+            'messageId' => Id::unique(),
+            'targets' => [$targetId],
+            'title' => 'New blog post',
+            'body' => 'Check out the new blog post at http://localhost',
+            'image' => "{$bucketId}:{$fileId}",
+            'scheduledAt' => DateTime::addSeconds(new \DateTime(), 600),
+        ]);
+        $this->assertSame(201, $scheduled['headers']['status-code']);
+
+        $refusedAt = DateTime::addSeconds(new \DateTime(), 10);
+        $missing = [
+            'storage_bucket_not_found' => "missing:{$fileId}",
+            'storage_file_not_found' => "{$bucketId}:missing",
+        ];
+        foreach ($missing as $type => $image) {
+            $response = $this->client->call(Client::METHOD_PATCH, '/messaging/messages/push/' . $scheduled['body']['$id'], $headers, [
+                'image' => $image,
+                'scheduledAt' => $refusedAt,
+            ]);
+
+            $this->assertSame(404, $response['headers']['status-code']);
+            $this->assertSame($type, $response['body']['type']);
+        }
+
+        // A refused update leaves the schedule alone, so nothing is sent at the refused time
+        $this->assertEventually(function () use ($scheduled, $refusedAt, $headers) {
+            $this->assertGreaterThan((new \DateTime($refusedAt))->getTimestamp() + 10, \time());
+
+            $response = $this->client->call(Client::METHOD_GET, '/messaging/messages/' . $scheduled['body']['$id'], $headers);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(MessageStatus::SCHEDULED, $response['body']['status']);
+            $this->assertSame($scheduled['body']['scheduledAt'], $response['body']['scheduledAt']);
+        }, 60000, 1000);
 
         // Create Push
         $response = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', [
@@ -3979,6 +4061,17 @@ trait MessagingBase
                 (new \DateTime($response['body']['scheduledAt']))->getTimestamp()
             );
         }, 10000, 500);
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $response = $this->client->call(Client::METHOD_DELETE, '/messaging/messages/' . $messageId, $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/messaging/messages/' . $messageId, $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
     }
 
     public function testSendEmail(): array

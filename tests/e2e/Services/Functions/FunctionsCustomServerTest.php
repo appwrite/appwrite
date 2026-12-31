@@ -31,6 +31,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Auth\Proofs\Token;
 use Utopia\Auth\Store;
 use Utopia\Bus\Bus;
@@ -54,6 +55,7 @@ final class FunctionsCustomServerTest extends Scope
     use FunctionsBase;
     use ProjectCustom;
     use SideServer;
+    use WithoutHandover;
 
     protected static array $testFunctionCache = [];
     protected static array $testDeploymentCache = [];
@@ -330,6 +332,8 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testCreateFunction(): void
     {
+        $this->useRust();
+
         /**
          * Test for SUCCESS
          */
@@ -619,6 +623,8 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testUpdateFunction(): void
     {
+        $this->useRust();
+
         // Create fresh function for this test since it modifies the function
         $function = $this->createFunction([
             'functionId' => Id::unique(),
@@ -716,6 +722,8 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testUpdateFunctionPreservesOmittedSettings(): void
     {
+        $this->useRust();
+
         $function = $this->createFunction([
             'functionId' => Id::unique(),
             'name' => 'Function Settings Test',
@@ -792,6 +800,33 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertEquals(30, $fetched['body']['interval']);
         $this->assertEquals(['users.read'], $fetched['body']['scopes']);
         $this->assertEquals(45, $fetched['body']['timeout']);
+
+        $this->deleteFunction($functionId);
+    }
+
+    public function testUpdateFunctionRefusesSwitchingToARuntimeThatIsNotEnabled(): void
+    {
+        $enabled = \array_filter(\explode(',', (string) System::getEnv('_APP_FUNCTIONS_RUNTIMES', '')));
+        $disabled = \array_values(\array_diff(['node-16.0', 'ruby-3.0', 'php-8.0', 'python-3.9'], $enabled))[0] ?? null;
+        if ($enabled === [] || $disabled === null) {
+            $this->markTestSkipped('Needs a catalog runtime outside _APP_FUNCTIONS_RUNTIMES.');
+        }
+
+        $settings = [
+            'name' => 'Test Runtime Switch',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+        ];
+        $functionId = $this->setupFunction([...$settings, 'functionId' => ID::unique()]);
+
+        $function = $this->updateFunction($functionId, [...$settings, 'runtime' => $disabled]);
+        $this->assertEquals(404, $function['headers']['status-code']);
+        $this->assertSame(Exception::FUNCTION_RUNTIME_UNSUPPORTED, $function['body']['type']);
+        $this->assertSame('node-22', $this->getFunction($functionId)['body']['runtime']);
+
+        // Resending the stored runtime is not a switch.
+        $function = $this->updateFunction($functionId, $settings);
+        $this->assertEquals(200, $function['headers']['status-code']);
 
         $this->deleteFunction($functionId);
     }
@@ -1523,8 +1558,8 @@ final class FunctionsCustomServerTest extends Scope
                 $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), $authorization);
                 $project = $authorization->skip(fn () => $factory->platform()->getDocument('projects', $this->getProject()['$id']));
 
-                $locks = Locks::using($register->get('pools'));
-                $locks(Deployments::lock($project->getSequence(), $deploymentId), 60, function (): void {
+                $locks = new Locks($register->get('pools'));
+                $locks->withLock(Deployments::lock($project->getSequence(), $deploymentId), 60, function (): void {
                     Coroutine::sleep(30);
                 }, 5.0);
             });
@@ -1969,6 +2004,8 @@ final class FunctionsCustomServerTest extends Scope
             'entrypoint' => 'index.js',
             'execute' => [Role::any()->toString()],
         ]);
+
+        $this->useRust();
 
         /**
          * Test for FAILURE — activating through a function that does not own
@@ -2965,6 +3002,8 @@ final class FunctionsCustomServerTest extends Scope
             $this->assertEquals('ready', $deployment['body']['status']);
         }, 50000, 500);
 
+        $this->useRust();
+
         /**
          * Test for SUCCESS
          */
@@ -3092,6 +3131,8 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertEquals(201, $function['headers']['status-code']);
         $functionId = $function['body']['$id'] ?? '';
 
+        $this->useRust();
+
         /**
          * Test for SUCCESS
          */
@@ -3103,6 +3144,14 @@ final class FunctionsCustomServerTest extends Scope
         $function = $this->getFunction($functionId);
 
         $this->assertEquals(404, $function['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        $function = $this->deleteFunction($functionId);
+
+        $this->assertSame(404, $function['headers']['status-code']);
+        $this->assertSame('function_not_found', $function['body']['type']);
     }
 
     public function testDeleteFunctionBuildCache(): void
@@ -3160,10 +3209,18 @@ final class FunctionsCustomServerTest extends Scope
         \clearstatcache();
         $this->assertTrue($builds->exists($cache), 'An update that keeps the runtime must keep the build cache');
 
+        // Update refuses a switch to a runtime that is not enabled.
+        $enabled = \array_filter(\explode(',', (string) System::getEnv('_APP_FUNCTIONS_RUNTIMES', '')));
+        $other = $enabled === [] ? 'node-24' : (\array_values(\array_filter($enabled, fn (string $runtime): bool => \str_starts_with($runtime, 'node-') && $runtime !== 'node-22'))[0] ?? null);
+        if ($other === null) {
+            $this->cleanupFunction($functionId);
+            $this->markTestIncomplete('Switching runtimes needs a second node runtime in _APP_FUNCTIONS_RUNTIMES.');
+        }
+
         // New runtime: builds key a new cache, so nothing would read or delete the old one
         $response = $this->updateFunction($functionId, [
             'name' => 'Test Runtime Build Cache',
-            'runtime' => 'node-24',
+            'runtime' => $other,
             'entrypoint' => 'index.js',
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
@@ -3523,6 +3580,8 @@ final class FunctionsCustomServerTest extends Scope
             'activate' => true
         ]);
 
+        $this->useRust();
+
         foreach (['', '*/*'] as $runs => $accept) {
             $execution = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions', array_merge([
                 'content-type' => 'application/json',
@@ -3751,6 +3810,8 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testListRuntimesAndSpecificationsTotal(): void
     {
+        $this->useRust();
+
         $headers = [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
@@ -3775,6 +3836,11 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertEquals(200, $specifications['headers']['status-code']);
         $this->assertEquals(0, $specifications['body']['total']);
         $this->assertNotEmpty($specifications['body']['specifications']);
+
+        // Test for FAILURE: without a key
+        $specifications = $this->client->call(Client::METHOD_GET, '/functions/specifications', $headers);
+        $this->assertSame(401, $specifications['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $specifications['body']['type']);
     }
 
 
@@ -3967,6 +4033,8 @@ final class FunctionsCustomServerTest extends Scope
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['functions.read', 'functions.write', 'users.read']),
         ];
+        $this->useRust();
+
         $params = [
             'name' => 'Scopes within key',
             'runtime' => 'node-22',
@@ -4144,6 +4212,8 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testListFunctionFrameworksWithQueries(): void
     {
+        $this->useRust();
+
         $list = fn (array $queries): array => $this->client->call(Client::METHOD_GET, '/functions/frameworks', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
@@ -5408,13 +5478,19 @@ final class FunctionsCustomServerTest extends Scope
                 'execute' => [Role::any()->toString()],
             ]);
 
+            $headers = array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders());
+            $client = $this->clientWithoutHandover();
+            $function = $this->getFunction($functionId);
+            $deploymentId = $function['body']['deploymentId'];
+            $this->assertNotEmpty($deploymentId);
+
             /**
              * Test for FAILURE
              */
-            $response = $this->client->call(Client::METHOD_DELETE, '/functions/' . $otherFunctionId . '/executions/' . $executionId, array_merge([
-                'content-type' => 'application/json',
-                'x-appwrite-project' => $this->getProject()['$id'],
-            ], $this->getHeaders()));
+            $response = $client->call(Client::METHOD_DELETE, '/functions/' . $otherFunctionId . '/executions/' . $executionId, $headers);
 
             $this->assertEquals(404, $response['headers']['status-code']);
             $this->assertEquals('execution_not_found', $response['body']['type']);
@@ -5428,12 +5504,21 @@ final class FunctionsCustomServerTest extends Scope
             /**
              * Test for SUCCESS
              */
-            $response = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, array_merge([
-                'content-type' => 'application/json',
-                'x-appwrite-project' => $this->getProject()['$id'],
-            ], $this->getHeaders()));
+            $response = $client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, $headers);
 
             $this->assertEquals(204, $response['headers']['status-code']);
+
+            $response = $client->call(Client::METHOD_DELETE, '/functions/' . $otherFunctionId . '/deployments/' . $deploymentId, $headers);
+            $this->assertSame(404, $response['headers']['status-code']);
+            $this->assertSame('deployment_not_found', $response['body']['type']);
+
+            $response = $client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/deployments/' . $deploymentId, $headers);
+            $this->assertSame(204, $response['headers']['status-code']);
+
+            $function = $this->getFunction($functionId);
+            $this->assertSame(200, $function['headers']['status-code']);
+            $this->assertEmpty($function['body']['deploymentId']);
+            $this->assertEmpty($function['body']['latestDeploymentId']);
         } finally {
             if ($otherFunctionId !== '') {
                 $this->cleanupFunction($otherFunctionId);

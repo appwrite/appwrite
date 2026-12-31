@@ -63,6 +63,25 @@ use crate::value::Value;
 
 pub(crate) use placeholders::Dialect;
 
+/// A PostgreSQL connection to a pre-resolved address with TLS verification
+/// against the original host name. A lost connection is never re-resolved.
+#[cfg(feature = "postgres-tls")]
+pub struct PinnedPostgres(postgres::Conn);
+
+#[cfg(feature = "postgres-tls")]
+impl PinnedPostgres {
+    /// Connect to the checked address, using the configured host for TLS.
+    pub async fn connect(mut config: Config, address: std::net::IpAddr) -> Result<Self> {
+        config.tls = true;
+        postgres::Conn::connect_at(&config, Some(address)).await.map(Self)
+    }
+
+    /// Run a query on the same connection.
+    pub async fn query(&mut self, sql: &str) -> Result<Rows> {
+        self.0.query(sql).await
+    }
+}
+
 /// The driver a [`Connection`] runs on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Driver {
@@ -657,11 +676,13 @@ impl Connection {
                     return Err(e);
                 }
                 let in_transaction = self.link.in_transaction();
-                self.recover(&e, idle).await?;
+                let recovered = self.recover(&e, idle).await;
                 if in_transaction {
+                    // After the recovery, which ends an earlier refusal, and also when it failed.
                     self.lost = Some(e.clone());
-                    return Err(e);
+                    return recovered.and(Err(e));
                 }
+                recovered?;
                 let bound = placeholders::bind(sql, driver.dialect(), params, self.link.standard_strings())?;
                 let Some((text, values)) = bound else { return Ok(Rows::default()) };
                 let _using = Using(&mut self.used_at);
@@ -698,11 +719,13 @@ impl Connection {
         match changed {
             Err(e) if crate::connection::is_lost(&e) => {
                 let in_transaction = self.link.in_transaction();
-                self.recover(&e, idle).await?;
+                let recovered = self.recover(&e, idle).await;
                 if in_transaction {
+                    // After the recovery, which ends an earlier refusal, and also when it failed.
                     self.lost = Some(e.clone());
-                    return Err(e);
+                    return recovered.and(Err(e));
                 }
+                recovered?;
                 let _using = Using(&mut self.used_at);
                 self.link.batch(driver, sql).await
             }
@@ -758,15 +781,16 @@ impl Connection {
             Ok(_) => Ok(()),
             Err(e) if crate::connection::is_lost(&e) => {
                 let in_transaction = self.link.in_transaction();
-                self.recover(&e, idle).await?;
+                let recovered = self.recover(&e, idle).await;
                 if op == Control::Begin && !in_transaction {
+                    recovered?;
                     let _using = Using(&mut self.used_at);
                     return self.link.batch(driver, sql).await.map(|_| ());
                 }
                 if op != Control::Rollback {
                     self.lost = Some(e.clone());
                 }
-                Err(e)
+                recovered.and(Err(e))
             }
             Err(e) => Err(e),
         }

@@ -19,7 +19,7 @@ impl Job {
             return;
         }
         let Some(mut cleanup) = self.state.cleanups.start(&self.project.id, user_id, limit) else { return };
-        let Ok(db) = self.state.databases.project(&self.project, Databases::unchecked()) else { return };
+        let Ok(db) = self.state.request_database(&self.route, &self.project, Databases::unchecked()) else { return };
         Databases::scope(&db, &self.scope);
         while let Some(limit) = cleanup.take() {
             let Ok(Some(user)) = crate::database::documents::load_user(&db, user_id).await else { break };
@@ -32,7 +32,14 @@ impl Job {
             let mut failure = None;
             for chunk in ids.chunks(QUERY_MAX_VALUES as usize) {
                 let queries = vec![Query::equal("$id", chunk.to_vec())];
-                if let Err(e) = db.delete_documents("sessions", queries, BATCH_SIZE, None).await {
+                let deleted = Box::pin(db.with_transaction(|| {
+                    let (db, queries) = (db.clone(), queries.clone());
+                    async move {
+                        db.delete_documents("sessions", queries, BATCH_SIZE, None).await?;
+                        db.silent(db.purge_cached_document("users", user_id)).await
+                    }
+                }));
+                if let Err(e) = deleted.await {
                     failure = Some(e);
                     break;
                 }

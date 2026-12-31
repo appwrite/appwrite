@@ -1,6 +1,10 @@
 import { Check } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  BillingIntervalToggle,
+  BillingNote,
+} from '@/components/global/shared/BillingIntervalToggle'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { ExternalLink } from '@/lib/icons'
@@ -8,22 +12,36 @@ import {
   analyticsAttrs,
   getUpgradePlanSelectAnalyticsAction,
 } from '@/lib/analytics-actions'
+import {
+  getAnnualSavings,
+  getMonthlyPrice,
+  hasIntervalChoice,
+  isAnnualPlanId,
+  pickPlansForInterval,
+  type BillingInterval,
+} from '@/lib/billing/annual-plans'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
+import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
 import type { PricingPlan } from '@/lib/pricing/types'
-import { pricingPlans } from '@/lib/pricing/plans'
+import { getPricingPlanPrice, pricingPlans } from '@/lib/pricing/plans'
+import { formatPricedText } from '@/lib/pricing/priced-text'
 
 /** One plan the organization can move to, with its pricing card copy. */
 export type PlanCardOption = {
   /** Catalogue key (`tier-1`). */
   id: string
   name: string
+  /** Catalogue price: for the year on an annual plan, else for the month. */
   price: number
+  currency: string
   /** The pricing page card for this plan, when it has one. */
   card?: PricingPlan
   description?: string
   /** What picking it means for this organization. */
   action: 'current' | 'upgrade' | 'downgrade' | 'create'
+  /** The organization's own plan, paid the other way. */
+  intervalSwitch: boolean
   /** Why it cannot be picked, if it cannot. */
   disabledReason?: string
 }
@@ -36,26 +54,42 @@ const COLUMN_CLASS =
 /**
  * Step one of the checkout: every plan side by side, with the copy and the
  * limits of the pricing page, so the plan is chosen before any payment field
- * shows.
+ * shows. A plan sold by the month and by the year is one card, priced at
+ * `interval`.
  */
 export function PlanCards({
-  plans,
-  recommendedId,
+  plans: allPlans,
+  interval,
+  onIntervalChange,
+  recommendedCard,
   recommendedLabel,
   orgId,
   onSelect,
 }: {
   plans: PlanCardOption[]
-  recommendedId: string | null
+  interval: BillingInterval
+  onIntervalChange: (interval: BillingInterval) => void
+  /** Pricing card of the plan to recommend. */
+  recommendedCard: PricingPlan['id']
   recommendedLabel: string
   orgId?: string
   onSelect: (planId: string) => void
 }) {
   const t = useT()
+  const plans = pickPlansForInterval(allPlans, interval)
   const columns = plans.length + (enterpriseCard ? 1 : 0)
 
   return (
     <div className="space-y-4">
+      {hasIntervalChoice(allPlans) ? (
+        <BillingIntervalToggle
+          value={interval}
+          onValueChange={onIntervalChange}
+          savings={getAnnualSavings(allPlans)}
+          surface="upgrade"
+          className="mx-auto mb-6"
+        />
+      ) : null}
       <div
         className={cn(
           'grid overflow-hidden rounded-xl border border-border bg-card/50',
@@ -68,9 +102,9 @@ export function PlanCards({
             key={plan.id}
             plan={plan}
             badge={
-              plan.action === 'current'
+              plan.action === 'current' || plan.intervalSwitch
                 ? { label: t('Current plan'), variant: 'info' }
-                : plan.id === recommendedId
+                : plan.card?.id === recommendedCard
                   ? { label: t(recommendedLabel), variant: 'success' }
                   : null
             }
@@ -114,6 +148,7 @@ function PlanColumn({
   const t = useT()
   const card = plan.card
   const isCurrent = plan.action === 'current'
+  const annual = isAnnualPlanId(plan.id)
   const analytics = getUpgradePlanSelectAnalyticsAction(plan.id)
   const note = card?.callout ?? card?.footnote
   const trailingNote = card?.callout ? card.footnote : undefined
@@ -121,13 +156,17 @@ function PlanColumn({
   const ctaLabel =
     plan.action === 'current'
       ? t('Current plan')
-      : plan.action === 'downgrade'
-        ? t('Downgrade to {plan}').replace('{plan}', plan.name)
-        : plan.action === 'create'
-          ? plan.price > 0
-            ? t('Continue with {plan}').replace('{plan}', plan.name)
-            : t('Create free organization')
-          : t('Upgrade to {plan}').replace('{plan}', plan.name)
+      : plan.intervalSwitch
+        ? annual
+          ? t('Switch to annual')
+          : t('Switch to monthly')
+        : plan.action === 'downgrade'
+          ? t('Downgrade to {plan}').replace('{plan}', plan.name)
+          : plan.action === 'create'
+            ? plan.price > 0
+              ? t('Continue with {plan}').replace('{plan}', plan.name)
+              : t('Create free organization')
+            : t('Upgrade to {plan}').replace('{plan}', plan.name)
 
   return (
     <section
@@ -156,8 +195,14 @@ function PlanColumn({
 
       <PlanPrice
         prefix={card?.pricePrefix}
-        price={`$${formatPlanPrice(plan.price)}`}
+        price={formatCurrency(
+          getMonthlyPrice(plan.id, plan.price),
+          plan.currency,
+          { trimWholeAmounts: true },
+        )}
         suffix={t('/month')}
+        annual={annual}
+        paid={plan.price > 0}
       />
 
       <div className="space-y-2">
@@ -182,9 +227,16 @@ function PlanColumn({
         ) : null}
       </div>
 
-      {note ? <PlanNote>{t(note)}</PlanNote> : <div aria-hidden />}
+      {note ? (
+        <PlanNote>{formatPricedText(note, plan.currency, t)}</PlanNote>
+      ) : (
+        <div aria-hidden />
+      )}
 
-      <FeatureList features={card?.features ?? []} trailingNote={trailingNote} />
+      <FeatureList
+        features={card?.features ?? []}
+        trailingNote={trailingNote}
+      />
     </section>
   )
 }
@@ -214,7 +266,7 @@ function EnterpriseColumn({
         </p>
       </header>
 
-      <PlanPrice price={t(card.price)} />
+      <PlanPrice price={t(getPricingPlanPrice(card))} />
 
       <div>
         <Button variant="outline" className="h-9 w-full text-[13px]" asChild>
@@ -235,10 +287,14 @@ function PlanPrice({
   prefix,
   price,
   suffix,
+  annual = false,
+  paid = false,
 }: {
   prefix?: string
   price: string
   suffix?: string
+  annual?: boolean
+  paid?: boolean
 }) {
   const t = useT()
   return (
@@ -247,13 +303,15 @@ function PlanPrice({
         {prefix ? t(prefix) : null}
       </span>
       <p className="flex items-baseline gap-x-1.5">
-        <span className="font-aeonik-pro text-[36px] leading-none tracking-tight text-foreground">
+        <span className="font-aeonik-pro text-[36px] leading-none tabular-nums tracking-tight text-foreground">
           {price}
         </span>
         {suffix ? (
           <span className="text-[13px] text-muted-foreground">{suffix}</span>
         ) : null}
       </p>
+      {/* The year's total is on the checkout's pay button. */}
+      <BillingNote annual={annual} paid={paid} className="mt-1" />
     </div>
   )
 }
@@ -297,8 +355,4 @@ function FeatureList({
       ) : null}
     </div>
   )
-}
-
-export function formatPlanPrice(price: number) {
-  return Number.isInteger(price) ? String(price) : price.toFixed(2)
 }

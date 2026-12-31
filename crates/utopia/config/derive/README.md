@@ -15,4 +15,4 @@ cargo clippy -p utopia-config-derive --all-targets -- -D warnings
 
 ## License
 
-BSD-3-Clause. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

@@ -15,6 +15,7 @@ import { AppwriteException } from '@appwrite.io/console'
 import { Link } from '@tanstack/react-router'
 import { useT } from '@/lib/i18n/translate'
 import { pageTitle } from '@/lib/utils/page-title'
+import { isBreachedPasswordError } from '@/lib/utils/breached-password'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { resolvePostAuthOrganizationId } from '@/lib/ensure-personal-org'
 import {
@@ -76,6 +77,8 @@ function ResetPage() {
         ) {
           throw error
         }
+        // Kept as it is: the form shows it on the password field
+        if (isBreachedPasswordError(error)) throw error
         if (error instanceof AppwriteException) {
           throw new Error(error.message || 'Failed to reset password')
         }
@@ -122,6 +125,8 @@ function ResetPage() {
         return
       }
 
+      if (isBreachedPasswordError(error)) return
+
       console.error('Reset error:', error)
       toast.error(getErrorMessage(error, t('Failed to reset password')))
     },
@@ -153,6 +158,7 @@ function ResetPage() {
       <Reset
         onSubmit={(data) => resetMutation.mutate(data)}
         isLoading={resetMutation.isPending || isOpeningMfa}
+        error={resetMutation.error}
         isSuccess={isSuccess}
       />
       {isSuccess ? (

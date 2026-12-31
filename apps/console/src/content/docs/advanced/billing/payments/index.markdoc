@@ -16,6 +16,7 @@ Billing periods begin the day you change your plan, and lasts 30 days.
 Your resource limits are reset at the beginning of each billing period.
 
 Charges are applied at different times:
+- **An annual plan** is billed once a year, when the year starts. [Learn more](/docs/advanced/billing/pro#annual-billing)
 - **Projects and add-ons** are billed at the start of the billing period
 - **Additional usage** (like bandwidth, execution time, and GB-hours) is billed at the start of the following billing period based on your actual usage
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Utopia\Video\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestDox;
 use PHPUnit\Framework\TestCase;
 use Utopia\Video\Exception\Runtime;
@@ -474,6 +475,44 @@ final class ParserMpdTest extends TestCase
         $this->expectExceptionMessage('Representation "empty" contains no media segments');
 
         Mpd::read($manifest, $this->dir);
+    }
+
+    #[DataProvider('repeating')]
+    public function testANameThatComesBackIsAFailure(string $template): void
+    {
+        $this->write('part.m4s', 'x');
+
+        $manifest = $this->write('manifest.mpd', <<<XML
+            <?xml version="1.0" encoding="utf-8"?>
+            <MPD type="static" mediaPresentationDuration="PT8.0S">
+              <Period>
+                <AdaptationSet contentType="video">
+                  <Representation id="0" mimeType="video/mp4">
+                    {$template}
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            XML);
+
+        $this->expectException(Runtime::class);
+        $this->expectExceptionMessage('names segment "part.m4s" more than once');
+
+        Mpd::read($manifest, $this->dir);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function repeating(): array
+    {
+        return [
+            'on a timeline' => ['<SegmentTemplate media="part.m4s" timescale="1">'
+                .'<SegmentTimeline><S d="4" r="1"/></SegmentTimeline></SegmentTemplate>'],
+            'without one' => ['<SegmentTemplate media="part.m4s" timescale="1" duration="4"/>'],
+            'in a list' => ['<SegmentList timescale="1" duration="4">'
+                .'<SegmentURL media="part.m4s"/><SegmentURL media="part.m4s"/></SegmentList>'],
+        ];
     }
 
     public function testMissingSegmentIsAFailure(): void

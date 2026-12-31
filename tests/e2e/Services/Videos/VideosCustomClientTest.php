@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Videos;
 
-use Appwrite\Platform\Modules\Videos\Base;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\Scope;
@@ -12,6 +11,7 @@ use Tests\E2E\Scopes\SideClient;
 use Tests\E2E\Scopes\VideoCustom;
 use Tests\E2E\Services\Realtime\RealtimeBase;
 use Tests\E2E\Support\Videos\VideosPermissionsScope;
+use Tests\E2E\Traits\Impersonation;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Id;
@@ -39,9 +39,13 @@ final class VideosCustomClientTest extends Scope
         testConnectionFailureUnknownProject as protected;
         testConnectionRegionCheck as protected;
     }
+    use Impersonation;
     use SideClient;
     use VideoCustom;
     use VideosPermissionsScope;
+
+    /** Videos one caller may create in an hour. */
+    private const int VIDEO_LIMIT = 10;
 
     private function websocketHeaders(): array
     {
@@ -1517,6 +1521,23 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals(204, $deleted['headers']['status-code']);
     }
 
+    public function testImpersonatedCreateBelongsToTheImpersonatedUser(): void
+    {
+        ['headers' => $headers, 'userId' => $userId] = $this->impersonate();
+
+        $created = $this->client->call(Client::METHOD_POST, '/videos', $headers, [
+            'videoId' => Id::unique(),
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+        ]);
+        $this->assertEquals(201, $created['headers']['status-code']);
+        $this->assertEquals([
+            Permission::read(Role::user($userId)),
+            Permission::update(Role::user($userId)),
+            Permission::delete(Role::user($userId)),
+        ], $created['body']['$permissions']);
+    }
+
     /**
      * A second session has no role on the suite user's video. Missing document
      * read is video_not_found for get, update, and delete. The owner can still
@@ -1967,10 +1988,10 @@ final class VideosCustomClientTest extends Scope
         ]);
 
         $first = $this->sessionHeadersIn($projectId);
-        for ($i = 0; $i < Base::VIDEO_LIMIT; $i++) {
+        for ($i = 0; $i < self::VIDEO_LIMIT; $i++) {
             $response = $create($first);
             $this->assertEquals(201, $response['headers']['status-code'], 'Video create ' . ($i + 1) . ' should be accepted');
-            $this->assertSame(Base::VIDEO_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
+            $this->assertSame(self::VIDEO_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
         }
 
         $limited = $create($first);
@@ -1979,11 +2000,11 @@ final class VideosCustomClientTest extends Scope
 
         $second = $create($this->sessionHeadersIn($projectId));
         $this->assertEquals(201, $second['headers']['status-code'], 'Another user keeps their own budget');
-        $this->assertSame(Base::VIDEO_LIMIT - 1, (int) $second['headers']['x-ratelimit-remaining']);
+        $this->assertSame(self::VIDEO_LIMIT - 1, (int) $second['headers']['x-ratelimit-remaining']);
 
         $server = $create($serverHeaders);
         $this->assertEquals(201, $server['headers']['status-code'], 'The project\'s API keys keep their own budget');
-        $this->assertSame(Base::VIDEO_LIMIT - 1, (int) $server['headers']['x-ratelimit-remaining']);
+        $this->assertSame(self::VIDEO_LIMIT - 1, (int) $server['headers']['x-ratelimit-remaining']);
     }
 
     /**

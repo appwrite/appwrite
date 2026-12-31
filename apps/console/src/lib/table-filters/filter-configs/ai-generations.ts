@@ -58,6 +58,7 @@ export const aiGenerationsFilterColumns: FilterColumn[] = [
   { id: 'error', title: 'Error', type: 'string' },
   { id: 'async', title: 'Async', type: 'boolean' },
   { id: 'duration', title: 'Duration (seconds)', type: 'double' },
+  { id: 'cost', title: 'Cost (USD)', type: 'double' },
   { id: 'apiKeyId', title: 'API key ID', type: 'string' },
   // An array: the API finds the generations it contains an ID in.
   {

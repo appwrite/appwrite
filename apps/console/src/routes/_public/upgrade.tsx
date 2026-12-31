@@ -12,6 +12,7 @@ import {
   organizationUsageQueryOptions,
   organizationProjectsQueryOptions,
   paymentMethodsQueryOptions,
+  prefetchBillingCurrency,
 } from '@/lib/react-query/hooks'
 import { prefetchVisitorCountry } from '@/lib/react-query/hooks/locale'
 import { View as UpgradeCheckout } from '@/components/pages/upgrade/View'
@@ -58,6 +59,7 @@ export const Route = createFileRoute('/_public/upgrade')({
         ...sharedPrefetches,
         queryClient.ensureQueryData(organizationPlanQueryOptions(orgId)),
         queryClient.ensureQueryData(organizationQueryOptions(orgId)),
+        prefetchBillingCurrency(queryClient, orgId),
         queryClient.ensureQueryData(
           organizationMembershipsQueryOptions(
             orgId,
