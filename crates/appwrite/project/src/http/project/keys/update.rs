@@ -74,5 +74,5 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     ctx.forget_project(&db).await?;
     ctx.event_param("keyId", updated.id());
 
-    Ok(ctx.ok(&Key::new(&updated)))
+    Ok(ctx.ok(&Key::new(&updated, ctx.key_attributes())))
 }
