@@ -14,6 +14,7 @@ use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Query as QueryException;
 use Utopia\Database\Exception\Structure;
 use Utopia\Database\Index;
 use Utopia\Database\Query;
@@ -89,16 +90,23 @@ final class ChangelogTest extends TestCase
 
     public function testALogWithoutTheTypeTakesOnlyMigrations(): void
     {
-        $this->create(
-            \array_values(\array_filter(Changelog::attributes(), static fn (Attribute $attribute): bool => $attribute->key !== 'type')),
-            [Index::key(Changelog::INDEX, Changelog::KEYS)],
-        );
+        $this->createWithoutType();
 
         $this->database->createDocument(Changelog::COLLECTION, Changelog::entry('users', 'user1', Changelog::OPERATION_CREATE, null));
         $this->assertSame(1, $this->database->count(Changelog::COLLECTION));
 
         $this->expectException(Structure::class);
         $this->database->createDocument(Changelog::COLLECTION, Changelog::entry('users', 'user2', Changelog::OPERATION_CREATE, null, Changelog::TYPE_ROTATION));
+    }
+
+    public function testFilteringALogWithoutTheTypeFails(): void
+    {
+        $this->createWithoutType();
+        $this->database->createDocument(Changelog::COLLECTION, Changelog::entry('users', 'user1', Changelog::OPERATION_CREATE, null));
+
+        // An error, not an empty page: a reader must not take the log for drained
+        $this->expectException(QueryException::class);
+        $this->database->find(Changelog::COLLECTION, [Changelog::filter(Changelog::TYPE_MIGRATION)]);
     }
 
     public function testEachTypeIsReadCountedAndDeletedAlone(): void
@@ -130,6 +138,17 @@ final class ChangelogTest extends TestCase
             attributes: $attributes,
             indexes: $indexes ?? Changelog::indexes(),
         ));
+    }
+
+    /**
+     * A log created before entries had a type.
+     */
+    private function createWithoutType(): void
+    {
+        $this->create(
+            \array_values(\array_filter(Changelog::attributes(), static fn (Attribute $attribute): bool => $attribute->key !== 'type')),
+            [Index::key(Changelog::INDEX, Changelog::KEYS)],
+        );
     }
 
     /**

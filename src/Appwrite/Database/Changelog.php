@@ -103,6 +103,9 @@ final class Changelog
 
     /**
      * The entries of one type. Each reader reads, counts and deletes only its own.
+     *
+     * Only for a log that has the attribute and a type on every entry: an older log is backfilled first. Without the
+     * attribute the query fails, and an entry without a type matches no filter.
      */
     public static function filter(string $type): Query
     {
