@@ -123,8 +123,10 @@ macro_rules! route {
 
 mod base;
 mod changes;
+#[doc(hidden)]
+pub mod directory;
 mod http;
-mod id_token;
+pub mod id_token;
 mod identities;
 mod links;
 pub mod mock;
@@ -159,7 +161,9 @@ mod tests {
     fn every_write_is_labelled_for_dry_runs_and_no_read_is() {
         for route in Account.rust_routes() {
             let write = route.method().as_str() != "GET";
-            assert_eq!(route.labels().dry_run, write, "{} {}", route.method().as_str(), route.path());
+            // Receipts are written to the Console's database, which refuses dry runs.
+            let console_only = route.name() == "updateReceipts";
+            assert_eq!(route.labels().dry_run, write && !console_only, "{} {}", route.method().as_str(), route.path());
         }
     }
 
@@ -234,6 +238,14 @@ mod tests {
             ("POST", "/v1/account/sessions/id-token", "createIdTokenSession"),
             ("POST", "/v1/account/tokens/passkey", "createPasskeyToken"),
             ("PUT", "/v1/account/tokens/passkey", "updatePasskeyToken"),
+            ("POST", "/v1/account/devices", "createDevice"),
+            ("PATCH", "/v1/account/devices/:deviceId/session", "updateDeviceSession"),
+            ("DELETE", "/v1/account/devices/:deviceId", "deleteDevice"),
+            ("POST", "/v1/account/passkeys", "createPasskey"),
+            ("PUT", "/v1/account/passkeys/:passkeyId/verification", "updatePasskeyVerification"),
+            ("POST", "/v1/account/tokens/qr", "createQRToken"),
+            ("PATCH", "/v1/account/tokens/qr/:tokenId/status", "updateQRTokenStatus"),
+            ("PATCH", "/v1/account/receipts/:type", "updateReceipts"),
         ];
         assert_eq!(routes, expected);
     }

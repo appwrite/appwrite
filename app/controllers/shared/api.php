@@ -18,7 +18,6 @@ use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Functions\EventProcessor;
 use Appwrite\Locking\Lock;
 use Appwrite\Messaging\Adapter\Mqtt;
-use Appwrite\Platform\Modules\Videos\Base as VideosBase;
 use Appwrite\Reference\Renderer;
 use Appwrite\SDK\Method;
 use Appwrite\Usage\Context;
@@ -277,6 +276,11 @@ Http::init()
                 }
 
                 $auditContext->user = $auditUser;
+
+                // Record the key itself too: an account key's audit names its owner, who
+                // later hooks re-type as a session user, so the key would otherwise be lost.
+                $auditContext->keyId = $dbKey->getId();
+                $auditContext->keyType = $auditUser->getAttribute('type');
             }
 
             // Apply permission
@@ -614,17 +618,12 @@ Http::init()
             throw new Exception(Exception::USER_BLOCKED);
         }
 
-        // Step 11: Verify password status
-        if ($rolesSource->getAttribute('reset')) {
-            throw new Exception(Exception::USER_PASSWORD_RESET_REQUIRED);
-        }
-
-        // Step 12: Validate MFA requirements
+        // Step 11: Validate MFA requirements
         // $session belongs to $user, who stays the impersonator while impersonating, so the
         // impersonator's MFA applies and the target's is never asked of them.
         $minimumFactors = $user->getMinimumFactors();
 
-        // Step 13: Handle Multi-Factor Authentication
+        // Step 12: Handle Multi-Factor Authentication
         if (! in_array('mfa', $route->getGroups())) {
             // Impersonating needs a session to count the impersonator's factors on.
             if (
@@ -824,30 +823,6 @@ Http::init()
 
             if (! empty($data) && ! $cacheLog->isEmpty()) {
                 $cacheControl = \sprintf('private, max-age=%d', $timestamp);
-                $parts = explode('/', $cacheLog->getAttribute('resourceType', ''));
-                $type = $parts[0];
-
-                if ($type === 'video') {
-                    // Thumbnail previews inherit access from the video document's
-                    // `$permissions` — re-check that before serving cached bytes.
-                    $videoId = $parts[1] ?? null;
-                    $video = VideosBase::getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
-
-                    // Cached before this video existed: a deleted video with the same
-                    // ID. Its thumbnails must not be served for the new one.
-                    if ($cacheLog->getCreatedAt() < $video->getCreatedAt()) {
-                        $authorization->skip(fn () => $dbForProject->deleteDocument('cache', $cacheLog->getId()));
-                        $cache->purge($key);
-                        $fallback?->purge($key);
-                        Span::add('video.cache.superseded', true);
-                        $miss();
-
-                        return;
-                    }
-
-                    Span::add('video.id', $videoId);
-                }
-
                 $accessedAt = $cacheLog->getAttribute('accessedAt', '');
                 if (DateTime::formatTz(DateTime::addSeconds(new \DateTime(), -APP_CACHE_UPDATE)) > $accessedAt) {
                     $authorization->skip(fn () => $dbForProject->updateDocument('cache', $cacheLog->getId(), new Document([
@@ -1147,9 +1122,19 @@ Http::shutdown()
             $auditContext->user = $user;
         }
 
+        // Details the route declares for every request, under those its action set
+        $routeData = $route->getLabel('audits.data', []);
+        $auditContext->setData(\array_merge(\is_array($routeData) ? $routeData : [], $auditContext->data));
+
         $auditUser = $auditContext->user;
         if (! empty($auditContext->resource) && ! $auditUser->isEmpty()) {
             $publisherForAudits->enqueue(AuditMessage::fromContext($auditContext));
+        }
+
+        if (! $auditUser->isEmpty()) {
+            foreach (AuditMessage::fromContextEvents($auditContext) as $message) {
+                $publisherForAudits->enqueue($message);
+            }
         }
     });
 

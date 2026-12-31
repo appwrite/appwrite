@@ -3,6 +3,34 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "introducing-utopia-for-rust",
+    "href": "/blog/post/introducing-utopia-for-rust",
+    "title": "Introducing Utopia for Rust, the crates behind Appwrite",
+    "description": "Utopia for Rust is the set of open-source crates behind Appwrite's Rust server. See what is in it, how crates become services, and how they run in production.",
+    "date": "2026-12-30",
+    "lastUpdated": "2026-12-30",
+    "timeToRead": 8,
+    "author": "eldad-fux",
+    "category": "announcements, open-source, performance",
+    "featured": true,
+    "cover": "/images/blog/introducing-utopia-for-rust/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "utopia-for-rust-benchmarks",
+    "href": "/blog/post/utopia-for-rust-benchmarks",
+    "title": "Utopia for Rust benchmarks against PHP, Laravel and Symfony",
+    "description": "We benchmarked utopia-http, the Rust framework behind Appwrite, against Utopia PHP, Laravel in PHP, Rust and Go, and Symfony. See throughput, CPU and memory.",
+    "date": "2026-12-30",
+    "lastUpdated": "2026-12-30",
+    "timeToRead": 8,
+    "author": "luke-silver",
+    "category": "performance, comparisons",
+    "featured": false,
+    "cover": "/images/blog/utopia-for-rust-benchmarks/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "appwrite-vs-nhost",
     "href": "/blog/post/appwrite-vs-nhost",
     "title": "Appwrite vs Nhost: which open-source backend to choose?",
@@ -14,7 +42,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "category": "comparisons",
     "featured": false,
     "unlisted": false,
-    "metaTitle": "Appwrite vs Nhost: features, auth, and pricing compared",
+    "metaTitle": "Appwrite vs Nhost: features, auth, and pricing",
     "cover": "/images/blog/appwrite-vs-nhost/cover.avif",
     "hasCover": true
   },
@@ -44,7 +72,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "category": "comparisons",
     "featured": false,
     "unlisted": false,
-    "metaTitle": "Best Hasura alternative: Appwrite vs Hasura compared",
+    "metaTitle": "Why Appwrite is the best Hasura alternative",
     "cover": "/images/blog/appwrite-vs-hasura/cover.avif",
     "hasCover": true
   },

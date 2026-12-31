@@ -156,18 +156,22 @@ class Update extends Base
         // to match the shape FusionAuth's OAuth2 adapter expects (getFusionAuthDomain()).
         // The `endpoint` param is optional; if omitted, the existing stored endpoint is preserved.
         // `clientSecret` is optional; if omitted, the existing stored secret is preserved.
-        $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
-        $existing = [];
-        if (!empty($storedRaw)) {
-            $existing = \json_decode($storedRaw, true) ?: [];
-        }
-        $this->requireSecretOnEndpointChange($clientSecret, $existing, ['fusionAuthDomain' => $endpoint]);
-        $encodedSecret = \json_encode([
-            'clientSecret' => $clientSecret ?? ($existing['clientSecret'] ?? ''),
-            'fusionAuthDomain' => $endpoint ?? ($existing['fusionAuthDomain'] ?? ''),
-        ]);
+        $encodeSecret = function (Document $project) use ($providerId, $clientSecret, $endpoint): string {
+            $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
+            $existing = [];
+            if (!empty($storedRaw)) {
+                $existing = \json_decode($storedRaw, true) ?: [];
+            }
+            $this->requireSecretOnEndpointChange($clientSecret, $existing, ['fusionAuthDomain' => $endpoint]);
+            $encodedSecret = \json_encode([
+                'clientSecret' => $clientSecret ?? ($existing['clientSecret'] ?? ''),
+                'fusionAuthDomain' => $endpoint ?? ($existing['fusionAuthDomain'] ?? ''),
+            ]);
 
-        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $encodedSecret, $enabled);
+            return $encodedSecret;
+        };
+
+        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $encodeSecret, $enabled);
 
         // Reuse buildReadResponse to keep PATCH/GET shapes identical and
         // guarantee the clientSecret is write-only on every response path.

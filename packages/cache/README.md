@@ -63,23 +63,13 @@ A miss loads as `false`. `save()` refuses `''` and `'0'` and returns `false`. It
 
 ## Codecs
 
-The Redis, Redis\Multiplexing, RedisCluster and Hazelcast adapters store each value through a `Utopia\Cache\Codec`. The default is `Codec\Json`, which writes the same JSON payloads as every earlier release, so existing caches keep working. Pass `Codec\Igbinary` for smaller, faster binary payloads that need the `igbinary` extension:
+The Redis, Redis\Multiplexing, RedisCluster and Hazelcast adapters store each value through a `Utopia\Cache\Codec`. The default is `Codec\MessagePack`, which needs the `msgpack` extension with `msgpack.php_only` on.
 
-```php
-<?php
-
-use Utopia\Cache\Adapter\Redis as RedisAdapter;
-use Utopia\Cache\Cache;
-use Utopia\Cache\Codec\Igbinary;
-
-$cache = new Cache(new RedisAdapter($redis, new Igbinary()));
-```
-
-Adapters treat a payload they cannot decode as a miss, so switching the codec on a live cache re-populates it instead of failing. To switch without that wave of misses, wrap the writer in `Codec\Compat`: it writes with the codec it wraps (`Json` by default) and reads both JSON and igbinary payloads, so entries written before the switch are still served until they expire. A `Compat` writing JSON does not need the `igbinary` extension until it meets an igbinary payload. The Memcached adapter serializes through the extension's own `OPT_SERIALIZER` option, and Filesystem and Memory store values as given, so none of them take a codec.
+Adapters treat a payload they cannot decode as a miss, so entries written by another codec are read once as misses and written again. The Memcached adapter serializes through the extension's own `OPT_SERIALIZER` option, and Filesystem and Memory store values as given, so none of them take a codec.
 
 ## System requirements
 
-The library requires PHP 8.4 or later. The Redis, Memcached and Hazelcast adapters need the matching extension — see the `suggest` block in `composer.json`.
+The library requires PHP 8.4 or later with the `msgpack` and `zlib` extensions. The Redis, Memcached and Hazelcast adapters need the matching extension — see the `suggest` block in `composer.json`.
 
 ## Tests
 
@@ -103,7 +93,7 @@ The MIT License (MIT) [http://www.opensource.org/licenses/mit-license.php](http:
 
 ## Benchmarks
 
-The codec benchmark times each codec alone and through the Redis adapter. It needs the `igbinary` extension and starts Redis from the package's compose file when nothing is listening on the offset port:
+The codec benchmark times each codec alone and through the Redis adapter. It starts Redis from the package's compose file when nothing is listening on the offset port:
 
 ```bash
 composer bench

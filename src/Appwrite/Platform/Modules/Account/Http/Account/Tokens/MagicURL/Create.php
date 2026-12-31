@@ -60,6 +60,7 @@ class Create extends Action
             ->label('scope', 'sessions.write')
             ->label('auth.type', 'magic-url')
             ->label('audits.event', 'session.create')
+            ->label('audits.data', ['method' => 'magic-url'])
             ->label('sdk', new Method(
                 namespace: 'account',
                 group: 'tokens',

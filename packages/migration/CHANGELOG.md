@@ -27,9 +27,14 @@
 - Appwrite to Appwrite migrations carry what sdk-for-php 30.4 can write: membership IDs, topic `qos` and `expiry`,
   the reply-to address of scheduled emails, the Android channel of scheduled pushes, the password-pwned,
   password-rotation and passkey policies, and project environments as the new `project-environment` resource.
+- `Destinations\Appwrite::setRuntimes()` names the runtime versions the destination no longer offers for functions and
+  for sites, each with the version to create them on instead. A function or site on one of them is created on its
+  replacement, so its deployments build there, and a warning names both versions. Unset, every version is sent as is.
 
 ### Fixed
 
+- The Appwrite source exports every bucket, function variable and site variable. It read only the first page of each
+  list, so a migration left out anything after the 25th, and the files in those buckets, and still reported success.
 - The Appwrite destination imports a bucket whose maximum file size its destination refuses with the destination's
   limit, and a function or site whose build or runtime specification its destination does not offer with the
   destination's default, instead of failing it and every file, variable and deployment that belongs to it. A project

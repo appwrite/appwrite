@@ -6,7 +6,7 @@ use Memcached as Client;
 use Throwable;
 use Utopia\Cache\Adapter;
 use Utopia\Cache\Codec;
-use Utopia\Cache\Codec\Json;
+use Utopia\Cache\Codec\MessagePack;
 use Utopia\Cache\Envelope;
 use Utopia\Cache\Feature\Retryable;
 
@@ -19,9 +19,9 @@ class Hazelcast implements Adapter, Retryable
     private readonly Envelope $envelope;
 
     /**
-     * @param  Codec  $codec how values are stored; Json is the wire format every release so far has written
+     * @param  Codec  $codec how values are stored
      */
-    public function __construct(protected Client $memcached, Codec $codec = new Json())
+    public function __construct(protected Client $memcached, Codec $codec = new MessagePack())
     {
         $this->envelope = new Envelope($codec);
     }

@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { X, Ticket } from 'lucide-react'
 import { WarningAlert } from '@/components/global/shared/WarningAlert'
-import { formatCurrency } from '../utils'
+import { formatCurrency, getCurrencySymbol } from '../utils'
 import { CouponExpirationNotice } from '../CouponExpirationNotice'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -79,6 +79,8 @@ interface EstimatedTotalBoxProps {
   selectedPlan: BillingPlanTier | null
   billingPlans: Record<string, unknown>
   coupon: Models.Coupon | null
+  /** The code moved the checkout from the visitor's currency to USD. */
+  couponInUsd: boolean
   onCouponRemove: () => void
   budget?: number
   onBudgetChange: (budget: number | undefined) => void
@@ -91,6 +93,7 @@ export function EstimatedTotalBox({
   error,
   onRetry,
   coupon,
+  couponInUsd,
   onCouponRemove,
   onBudgetChange,
 }: EstimatedTotalBoxProps) {
@@ -266,6 +269,13 @@ export function EstimatedTotalBox({
                   </span>
                 </div>
                 <CouponExpirationNotice coupon={coupon} variant="compact" />
+                {couponInUsd ? (
+                  <p className="text-[12px] leading-relaxed text-muted-foreground">
+                    {t(
+                      'This code is in US dollars, so your plan is billed in US dollars.',
+                    )}
+                  </p>
+                ) : null}
               </div>
               <Button
                 variant="ghost"
@@ -301,7 +311,10 @@ export function EstimatedTotalBox({
               </span>
               <span className="text-[13px] font-medium text-foreground">
                 {formatCurrency(recurringCharge, currency)}
-                /{t('month')}
+                /
+                {estimationData.recurringInterval === 'P1Y'
+                  ? t('year')
+                  : t('month')}
               </span>
             </div>
           </div>
@@ -324,7 +337,7 @@ export function EstimatedTotalBox({
               <div>
                 <div className="relative">
                   <span className="absolute start-3 top-1/2 -translate-y-1/2 text-[13px] text-muted-foreground">
-                    $
+                    {getCurrencySymbol(currency)}
                   </span>
                   <Input
                     id="budget-amount"

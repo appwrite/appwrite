@@ -198,6 +198,27 @@ impl Stages {
         ))
     }
 
+    /// Whether migration moves a resource on `from` to `to`, through each migrated version's
+    /// replacement; never when stages are only announced (`RuntimeStages::migrated()`).
+    pub fn migrated(&self, from: &str, to: &str, at: Timestamp) -> bool {
+        let mut seen = Vec::new();
+        let mut from = from;
+        while self.enforced && !seen.contains(&from) {
+            let Some(lifecycle) =
+                self.schedule.get(from).filter(|lifecycle| matches!(lifecycle.stage(at), "migrated" | "removed"))
+            else {
+                return false;
+            };
+            let Some(replacement) = lifecycle.replacement.as_deref() else { return false };
+            if replacement == to {
+                return true;
+            }
+            seen.push(from);
+            from = replacement;
+        }
+        false
+    }
+
     /// `default` when a new function or site may use it, otherwise the newest version of the same
     /// runtime that it may, among those `enabled` names (`RuntimeStages::pick()`).
     pub fn pick(&self, default: &str, enabled: &[String], at: Timestamp) -> String {
@@ -450,6 +471,39 @@ mod tests {
         assert_eq!(schedule(true).deprecation("node-16.0", at("2026-12-21"), "sites"), None);
         assert_eq!(schedule(true).deprecation("node-26", at("2030-01-01"), "sites"), None);
         assert_eq!(schedule(false).deprecation("node-16.0", at("2027-02-01"), "sites"), None);
+    }
+
+    /// `RuntimeStagesTest::testMigratedFollowsEachMigratedReplacement()`.
+    #[test]
+    fn a_migration_follows_each_migrated_replacement() {
+        let at = |date| Timestamp::parse(date).unwrap();
+        let stages = Stages {
+            schedule: Stages::parse(
+                "test",
+                r#"{
+                    "node-16.0": {"migratedAt": "2027-04-30", "replacement": "node-20.0"},
+                    "node-20.0": {"migratedAt": "2027-10-31", "replacement": "node-26"},
+                    "python-3.8": {"migratedAt": "2027-04-30"},
+                    "php-8.0": {"migratedAt": "2027-04-30", "replacement": "php-8.1"},
+                    "php-8.1": {"migratedAt": "2027-04-30", "replacement": "php-8.0"}
+                }"#,
+            )
+            .unwrap(),
+            enforced: true,
+        };
+        let (first, second) = (at("2027-04-30"), at("2027-10-31"));
+
+        assert!(!stages.migrated("node-16.0", "node-20.0", at("2027-04-29")));
+        assert!(stages.migrated("node-16.0", "node-20.0", first));
+        assert!(!stages.migrated("node-16.0", "node-26", first));
+        assert!(stages.migrated("node-16.0", "node-26", second));
+        assert!(stages.migrated("node-16.0", "node-20.0", second));
+        assert!(!stages.migrated("node-26", "node-16.0", second));
+        assert!(!stages.migrated("node-16.0", "node-22", second));
+        assert!(!stages.migrated("node-16.0", "node-16.0", second));
+        assert!(!stages.migrated("python-3.8", "python-3.12", first));
+        assert!(!stages.migrated("php-8.0", "php-8.2", first));
+        assert!(!schedule(false).migrated("node-16.0", "node-26", at("2030-01-01")));
     }
 
     #[test]

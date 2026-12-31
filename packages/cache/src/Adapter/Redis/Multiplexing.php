@@ -9,7 +9,7 @@ use Swoole\Coroutine\Lock;
 use Throwable;
 use Utopia\Cache\Adapter;
 use Utopia\Cache\Codec;
-use Utopia\Cache\Codec\Json;
+use Utopia\Cache\Codec\MessagePack;
 use Utopia\Cache\Feature\Batchable;
 use Utopia\Cache\Feature\Telemetry as TelemetryFeature;
 use Utopia\Telemetry\Adapter as Telemetry;
@@ -73,7 +73,7 @@ class Multiplexing extends Versioned implements Adapter, Batchable, TelemetryFea
      *                                 server that is merely busy until enough
      *                                 time has passed. Default 5s.
      * @param  string|array<string>|null  $auth password or [username, password]
-     * @param  Codec  $codec how values are stored; Json is the wire format every release so far has written
+     * @param  Codec  $codec how values are stored
      * @param  float  $idleGrace how long the reader stays parked on an idle
      *                           connection before retiring. Bounds both the
      *                           coroutine spawn rate (at most one per grace
@@ -89,7 +89,7 @@ class Multiplexing extends Versioned implements Adapter, Batchable, TelemetryFea
         private readonly string|array|null $auth = null,
         private readonly int $dbIndex = 0,
         private readonly float $livenessTimeout = 5.0,
-        Codec $codec = new Json(),
+        Codec $codec = new MessagePack(),
         private readonly float $idleGrace = 1.0,
     ) {
         parent::__construct($codec);

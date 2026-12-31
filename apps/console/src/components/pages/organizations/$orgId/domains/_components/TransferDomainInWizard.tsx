@@ -30,9 +30,11 @@ import { confirmPayment } from '@/lib/utils/stripe'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { toast } from 'sonner'
 import type { TransferInSearch } from '@/routes/_public/organizations.$orgId.domains.transfer-in'
+import { RegistrantContact } from './RegistrantContact'
 import { TransferDomainInSummary } from './TransferDomainInSummary'
 import { UpgradePlanLink } from '@/components/global/shared/UpgradePlanLink'
 import { useOrganizationDomainsPlanLimit } from './useOrganizationDomainsPlanLimit'
+import { useRegistrant } from './useRegistrant'
 import { useT } from '@/lib/i18n/translate'
 
 const PRICE_DEBOUNCE_MS = 500
@@ -67,6 +69,7 @@ export function TransferDomainInWizard({
   const queryClient = useQueryClient()
   const { organization } = useOrganizationById(orgId)
   const { paymentMethods } = usePaymentMethods()
+  const registrant = useRegistrant(orgId)
   const { isAtLimit: isDomainLimitReached, limit: domainsLimit } =
     useOrganizationDomainsPlanLimit(orgId)
 
@@ -251,6 +254,7 @@ export function TransferDomainInWizard({
       if (!authCode.trim()) {
         throw new Error(t('Authorization code is required'))
       }
+      const contact = registrant.getContact()
       if (!paymentMethodId) {
         throw new Error(t('Select a payment method'))
       }
@@ -260,6 +264,7 @@ export function TransferDomainInWizard({
         organizationId: orgId,
         authCode: authCode.trim(),
         paymentMethodId,
+        ...contact,
       })
 
       if (purchase.status === DomainPurchaseStatus.Succeeded) {
@@ -307,6 +312,7 @@ export function TransferDomainInWizard({
     !transferMutation.isPending &&
     !isDomainLimitReached &&
     hasTransferQuote &&
+    registrant.hasAddress &&
     completedPaymentMethods.length > 0 &&
     !!paymentMethodId &&
     domainInput.trim().includes('.') &&
@@ -461,6 +467,14 @@ export function TransferDomainInWizard({
             </div>
           </div>
         </div>
+
+        <RegistrantContact
+          orgId={orgId}
+          registrant={registrant}
+          description={t(
+            'Registrant details must match your domain registry requirements.',
+          )}
+        />
 
         <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
           <div className="px-6 py-4">

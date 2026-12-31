@@ -1,7 +1,7 @@
 <?php
 
 // Records what Utopia\Queue\Broker\Nats (packages/queue) stores for a publish, with the
-// codec Cloud runs (Compat over Json), as fixtures for utopia-queue's Publisher.
+// JSON codec Cloud runs, as fixtures for utopia-queue's Publisher.
 // Re-record from the repository root, with a JetStream server and a PHP image that has Swoole:
 //
 //   docker network create fixtures
@@ -25,12 +25,10 @@ spl_autoload_register(function (string $class) use ($packages): void {
 use Utopia\NATS\Connection;
 use Utopia\NATS\ConnectionOptions;
 use Utopia\Queue\Broker\Nats;
-use Utopia\Queue\Codec\Compat;
-use Utopia\Queue\Codec\Json;
 use Utopia\Queue\Queue;
 
 $options = new ConnectionOptions(servers: $url);
-$broker = new Nats(static fn (): Connection => Connection::connect($options), codec: new Compat(new Json()));
+$broker = new Nats(static fn (): Connection => Connection::connect($options));
 $js = Connection::connect($options)->jetStream();
 
 $usage = [

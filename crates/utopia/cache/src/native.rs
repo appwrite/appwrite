@@ -9,8 +9,7 @@ use crate::{Error, Result};
 /// Typed Rust values as compact binary entries, for caches only Rust reads
 /// and writes.
 ///
-/// A cache shared with a PHP runtime keeps PHP's codec ([`Json`](crate::Json)
-/// or [`Igbinary`](crate::Igbinary)), so both runtimes read each other's
+/// A cache shared with a PHP runtime keeps PHP's codec ([`MessagePack`](crate::MessagePack)), so both runtimes read each other's
 /// entries; a cache only Rust reads uses this one. It stores any `serde`
 /// type with [postcard](https://docs.rs/postcard), without building PHP
 /// values first: the project store keeps its own `Project` struct, not a PHP

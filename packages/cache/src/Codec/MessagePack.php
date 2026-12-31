@@ -13,13 +13,12 @@ use Utopia\Cache\Codec;
  * `utopia_cache::MessagePack` in Rust), laid out as the extension lays out
  * PHP values, so `{}` stays an object and `1.0` a float.
  *
- * An entry is `"\xF5M"` (a marker no other codec starts with: `\xF5` is never
- * valid UTF-8, so never JSON, and igbinary starts with a NUL), the format
+ * An entry is `"\xF5M"` (`\xF5` is never valid UTF-8, so no text starts
+ * with it), the format
  * version (1), a flags byte and the payload. A payload of {@see self::COMPRESS_FROM}
  * bytes or more is compressed with `gzcompress($payload, 1)` and flagged
- * {@see self::DEFLATED}: MessagePack repeats every key, which igbinary does not,
- * so documents are 2.5 to 5 times larger uncompressed and a third to a sixth
- * of igbinary's size compressed.
+ * {@see self::DEFLATED}: MessagePack repeats every key, so
+ * documents shrink several times over.
  *
  * Bytes without the header, of another version, with unknown flags, that
  * inflate past {@see self::MAX_INFLATED} or that are not exactly one

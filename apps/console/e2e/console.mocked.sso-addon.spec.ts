@@ -247,8 +247,10 @@ async function mockAppwriteApi(
       return json(200, { ...ORGANIZATION, billingPlan: mock.plan.$id })
     if (apiPath === `/organizations/${ORGANIZATION.$id}/plan`)
       return json(200, mock.plan)
-    if (apiPath === '/console/plans')
-      return json(200, { total: 2, plans: [FREE, PRO] })
+    const offeredPlan = [FREE, PRO].find(
+      (item) => apiPath === `/console/plans/${item.$id}`,
+    )
+    if (offeredPlan) return json(200, offeredPlan)
     if (apiPath.endsWith('/memberships'))
       return json(200, { total: 0, memberships: [] })
 

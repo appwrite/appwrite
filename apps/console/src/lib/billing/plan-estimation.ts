@@ -55,6 +55,11 @@ export type EstimationPayload = {
   credits?: number
   organizationCredits?: number
   recurringCharge?: number
+  /** ISO 8601 period `recurringCharge` covers: `P1Y` on an annual plan. */
+  recurringInterval?: string
+  /** The annual term the change starts; null on monthly plans. */
+  termStartDate?: string | null
+  termEndDate?: string | null
   currency?: string
   budgetEnabled?: boolean
   estimation?: EstimationPayload
@@ -109,7 +114,11 @@ export function getEstimationDiscountLines(
       ? estimationData.organizationCredits
       : 0
 
-  if (discountScalar > 0 && !hasLabel(/discount/i)) {
+  // Cloud also lists what `discount` totals, such as an unused plan balance.
+  const discountListed =
+    hasLabel(/discount/i) ||
+    lines.some((line) => line.amount === discountScalar)
+  if (discountScalar > 0 && !discountListed) {
     lines.push({ label: 'Discount', amount: discountScalar })
   }
   if (creditsScalar > 0 && !hasLabel(/credit/i)) {

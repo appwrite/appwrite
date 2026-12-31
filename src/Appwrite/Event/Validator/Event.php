@@ -5,6 +5,10 @@ namespace Appwrite\Event\Validator;
 use Utopia\Config\Config;
 use Utopia\Validator\Validator;
 
+/**
+ * The events a webhook or function can subscribe to: only those listed in `app/config/events.json`. A route's
+ * `event` label may name one that is not listed, which no customer can then subscribe to.
+ */
 class Event extends Validator
 {
     /**

@@ -456,11 +456,25 @@ async fn a_site_is_updated() {
     assert!(removals().is_empty());
 
     let changes = json!({"name": "News", "framework": "astro", "logging": false, "timeout": 20});
-    let answer = stack.send("PUT", "/v1/sites/st1", changes).await;
+    let parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+    let answer = send_json(
+        &stack.platform,
+        "PUT",
+        "/v1/sites/st1",
+        &[("x-appwrite-key", &stack.key), ("x-request-id", "site-12345678"), ("traceparent", parent)],
+        &changes,
+    )
+    .await;
     assert_eq!(answer.status, 200, "{}", answer.body);
     assert_eq!((&answer.body["live"], &answer.body["timeout"]), (&false.into(), &20.into()));
     // The runtime started with logging on.
     assert_eq!(removals(), ["DELETE /v1/runtimes/p1-d1"]);
+    let delete = stack.server.received().into_iter().find(|call| call.request.starts_with("DELETE ")).unwrap();
+    assert_eq!(delete.request_ids, ["site-12345678"]);
+    assert_eq!(delete.traceparents.len(), 1);
+    let sent = &delete.traceparents[0];
+    assert_eq!(appwrite_core::request_id::trace_id(sent), Some("0af7651916cd43dd8448eb211c80319c"));
+    assert!(!sent.contains("b7ad6b7169203331"));
     assert_eq!(stack.stored("sites", "st1").await.string_or_empty("search"), "st1 News  astro");
 
     let before = stack.rows().await;
@@ -491,6 +505,23 @@ async fn a_site_is_updated() {
     let answer = stack.send("PUT", "/v1/sites/st1", switched).await;
     assert_eq!((answer.status, &answer.body["buildRuntime"]), (200, &"bun-1.1".into()), "{}", answer.body);
     assert_eq!([&stale, &other].map(|path| std::path::Path::new(path).exists()), [false, true]);
+}
+
+#[utopia_async::test]
+async fn an_update_keeps_the_runtime_a_migration_moved_the_site_to() {
+    let stack = Stack::configured("site_migrated", |config| {
+        config.runtime_stages = "enabled".to_owned();
+        config.runtime_stages_overrides =
+            r#"{"node-18.0": {"migratedAt": "2020-01-01", "replacement": "node-22"}}"#.to_owned();
+    })
+    .await;
+    let created = Document::from_pairs([("buildRuntime", Value::from("node-22"))]).unwrap();
+    stack.seeded.project.update_document("sites", "st1", created).await.unwrap();
+
+    let stale = json!({"name": "Blog", "framework": "astro", "buildRuntime": "node-18.0"});
+    let answer = stack.send("PUT", "/v1/sites/st1", stale).await;
+    assert_eq!((answer.status, &answer.body["buildRuntime"]), (200, &"node-22".into()), "{}", answer.body);
+    assert_eq!(stack.stored("sites", "st1").await.string_or_empty("buildRuntime"), "node-22");
 }
 
 #[utopia_async::test]

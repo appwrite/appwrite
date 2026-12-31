@@ -10,7 +10,7 @@ use appwrite_core::auth::proofs;
 use appwrite_core::bus::events::EmailVerified;
 use appwrite_core::database::documents::{self, Attributes, User};
 use appwrite_core::database::users::Metadata;
-use appwrite_core::platform::ActionContext;
+use appwrite_core::platform::{ActionContext, AuditData, AuditEvent};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::base::{new_user, store_user};
@@ -602,6 +602,24 @@ pub(crate) async fn write_identity(
         return Ok(Err(ErrorType::GeneralBadRequest));
     }
     Ok(Ok(Some(created)))
+}
+
+/// The audit details of a sign-in through `provider`, and the `identity.create` audit of the
+/// identity it linked, if it linked one.
+pub(crate) fn audit_sign_in(context: &mut ActionContext<'_>, method: &str, provider: &str, linked: Option<&Document>) {
+    let events = context.events();
+    events.audit_data = AuditData { method: method.to_owned(), provider: provider.to_owned(), ..AuditData::default() };
+    if let Some(identity) = linked {
+        events.audit_events.push(AuditEvent {
+            event: "identity.create",
+            resource: format!("identity/{}", identity.id()),
+            data: AuditData {
+                provider: identity.string_or_empty("provider"),
+                provider_email: identity.string_or_empty("providerEmail"),
+                ..AuditData::default()
+            },
+        });
+    }
 }
 
 /// `dropNewUser()`: the user and email target a sign-in created, deleted when what it went on to

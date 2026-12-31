@@ -199,6 +199,27 @@ final readonly class RuntimeStages
     }
 
     /**
+     * Whether migration moves a resource on `$from` to `$to`, through each
+     * migrated version's replacement. False when stages are only announced.
+     */
+    public function migrated(string $from, string $to, \DateTimeInterface $at): bool
+    {
+        $seen = [];
+        while ($this->enforced && !isset($seen[$from]) && $this->reached($from, self::MIGRATED, $at)) {
+            $seen[$from] = true;
+            $from = $this->replacement($from);
+            if ($from === null) {
+                return false;
+            }
+            if ($from === $to) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * The line a build on a deprecated version prints first, saying when such
      * builds stop. Null for any other stage, since a frozen version doesn't
      * build, unless stages are only announced: then a version past its freeze
@@ -276,6 +297,40 @@ final readonly class RuntimeStages
         return ($selectable === [] ? null : Runtimes::latest($runtime, $catalog, $selectable))
             ?? Runtimes::latest($runtime, $catalog, $enabled)
             ?? Runtimes::latest($runtime, $catalog, []);
+    }
+
+    /**
+     * The version to create a copied function or site on instead of each one in the catalog
+     * that can't be picked (not enabled, or deprecated): its replacement, or else the newest
+     * version of the same runtime that can be. A version with neither is left out.
+     *
+     * @param array<string, array{key: string}> $catalog runtimes by version key, oldest version first
+     * @param array<string> $enabled empty enables every runtime in the catalog
+     * @return array<string, string>
+     */
+    public function replacements(array $catalog, array $enabled, \DateTimeInterface $at): array
+    {
+        $selectable = $this->selectable(empty($enabled) ? \array_keys($catalog) : $enabled, $at);
+        if ($selectable === []) {
+            return [];
+        }
+
+        $replacements = [];
+        foreach (\array_keys($catalog) as $runtime) {
+            if (\in_array($runtime, $selectable, true)) {
+                continue;
+            }
+
+            foreach ([$this->replacement($runtime), $runtime] as $candidate) {
+                $target = $candidate === null ? null : Runtimes::resolve($candidate, $catalog, $selectable);
+                if ($target !== null) {
+                    $replacements[$runtime] = $target;
+                    break;
+                }
+            }
+        }
+
+        return $replacements;
     }
 
     /**

@@ -3,9 +3,29 @@
 use super::ActionContext;
 use crate::auth::execution_session;
 use crate::database::documents::User;
+use crate::platform::{ExecutionFailure, ExecutionStatus};
 use serde_json::Value;
 
 impl ActionContext<'_> {
+    /// Correlation for an executor call. The HTTP layer already resolved the ID used on
+    /// the access line. Keep trace state local to this request.
+    pub fn executor_context(&self) -> (String, String) {
+        use crate::request_id;
+        use utopia_span::Span;
+
+        let id = request_id::resolve(Some(self.0.request_id()));
+        let traceparent = Span::current_traceparent().unwrap_or_else(|| {
+            // PHP starts an http.request span even without an incoming trace. Avoid
+            // installing a current span in storage shared with other requests.
+            let span = Span::new("http.request");
+            if let Some(trace) = self.0.request.header(request_id::TRACEPARENT).and_then(request_id::trace_id) {
+                span.set("span.trace_id", trace);
+            }
+            span.traceparent()
+        });
+        (id, traceparent)
+    }
+
     /// The ClickHouse of the executions, or why there is none.
     pub fn executions(&self) -> &Result<utopia_clickhouse::Client, String> {
         &self.0.state.executions
@@ -61,8 +81,16 @@ impl ActionContext<'_> {
     }
 
     /// Keeps the status a synchronous execution ended with for [`crate::platform::Hooks::measure`].
-    pub fn execution_ended(&mut self, status: &'static str) {
-        self.0.extensions.insert(crate::platform::ExecutionStatus(status));
+    pub fn execution_ended(&mut self, failure: Option<ExecutionFailure>) -> &'static str {
+        let status = if let Some(failure) = failure {
+            tracing::warn!(kind = failure.kind(), "Synchronous function execution failed");
+            self.0.extensions.insert(failure);
+            "failed"
+        } else {
+            "completed"
+        };
+        self.0.extensions.insert(ExecutionStatus(status));
+        status
     }
 
     pub fn execution_publish_failed(&self, step: &'static str) {

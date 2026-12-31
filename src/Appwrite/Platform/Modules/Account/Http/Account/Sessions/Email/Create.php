@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Account\Http\Account\Sessions\Email;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Auth\Attempt;
 use Appwrite\Auth\AuthDevice;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\PasswordPwned;
@@ -65,6 +66,7 @@ class Create extends Action
             ->label('auth.type', 'email-password')
             ->label('audits.event', 'session.create')
             ->label('audits.resource', 'user/{response.userId}')
+            ->label('audits.data', ['method' => 'email-password'])
             ->label('audits.userId', '{response.userId}')
             ->label('sdk', new Method(
                 namespace: 'account',
@@ -108,6 +110,7 @@ class Create extends Action
             ->inject('authDevice')
             ->inject('publisherForDeletes')
             ->inject('mqtt')
+            ->inject('authAttempt')
             ->callback($this->action(...));
     }
 
@@ -136,6 +139,7 @@ class Create extends Action
         ?Document $authDevice,
         DeletePublisher $publisherForDeletes,
         Mqtt $mqtt,
+        Attempt $authAttempt,
     ): void {
         $email = \strtolower($email);
         $protocol = $request->getProtocol();
@@ -149,6 +153,9 @@ class Create extends Action
         $profile = $dbForProject->findOne('users', [
             Query::equal('email', [$email]),
         ]);
+        if (!$profile->isEmpty()) {
+            $authAttempt->setUser($profile);
+        }
 
         $userProofForPassword = ProofsPassword::createHash($profile->getAttribute('hash', $proofForPassword->getHash()->getName()), $profile->getAttribute('hashOptions', $proofForPassword->getHash()->getOptions()));
 
@@ -180,6 +187,11 @@ class Create extends Action
             $passwordsInvalidatedAt !== null
             && new \DateTime($profile->getAttribute('passwordUpdate')) <= new \DateTime($passwordsInvalidatedAt)
         ) {
+            throw new Exception(Exception::USER_PASSWORD_RESET_REQUIRED);
+        }
+
+        // So does a reset of this user's own password, until they set a new one
+        if ($profile->getAttribute('reset')) {
             throw new Exception(Exception::USER_PASSWORD_RESET_REQUIRED);
         }
 

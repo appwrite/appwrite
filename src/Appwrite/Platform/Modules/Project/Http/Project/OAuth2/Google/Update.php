@@ -182,21 +182,25 @@ class Update extends Base
 
         $this->validatePrompt($prompt);
 
-        $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
-        $existing = $this->decodeStoredSecret($project);
+        $encodeSecret = function (Document $project) use ($providerId, $clientSecret, $prompt): string {
+            $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
+            $existing = $this->decodeStoredSecret($project);
 
-        // Backwards compatibility: secrets stored before the prompt feature
-        // were saved as plain strings. Treat the raw value as clientSecret.
-        if (!empty($storedRaw) && empty($existing)) {
-            $existing = ['clientSecret' => $storedRaw];
-        }
+            // Backwards compatibility: secrets stored before the prompt feature
+            // were saved as plain strings. Treat the raw value as clientSecret.
+            if (!empty($storedRaw) && empty($existing)) {
+                $existing = ['clientSecret' => $storedRaw];
+            }
 
-        $encodedSecret = \json_encode([
-            'clientSecret' => $clientSecret ?? ($existing['clientSecret'] ?? ''),
-            'prompt' => $prompt ?? ($existing['prompt'] ?? static::getPromptDefault()),
-        ]);
+            $encodedSecret = \json_encode([
+                'clientSecret' => $clientSecret ?? ($existing['clientSecret'] ?? ''),
+                'prompt' => $prompt ?? ($existing['prompt'] ?? static::getPromptDefault()),
+            ]);
 
-        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $encodedSecret, $enabled, $nativeClientIds, $nativeEnabled);
+            return $encodedSecret;
+        };
+
+        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $encodeSecret, $enabled, $nativeClientIds, $nativeEnabled);
 
         $response->dynamic($this->buildReadResponse($project), static::getResponseModel());
     }

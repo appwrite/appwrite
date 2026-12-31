@@ -59,7 +59,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     // Only what is passed changes: the monitor's state and its open alert are kept.
     let mut changes = Document::default();
     if let Some(rules) = rules {
-        let rules = Rules::parse(&rules)?;
+        let rules = Rules::parse(&rules, ctx.alert_registry())?;
         let (resource_id, resource_internal_id) = resolve_resource(ctx, &rules).await?;
         set_rules(&mut changes, &rules, &resource_id, &resource_internal_id);
     }

@@ -19,7 +19,6 @@ appwrite-runtimes = { path = "../../crates/appwrite/runtimes" }
 appwrite-worker = { path = "../../crates/appwrite/worker" }
 async-trait = "0.1"
 base64 = "0.22"
-bytes = "1"
 hex = "0.4"
 opentelemetry = { version = "0.33", default-features = false, features = ["metrics"] }
 php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std", default-features = false }

@@ -1,5 +1,9 @@
 # Change Log
 
+## 29.0.2
+
+* Updated: `zero` creates Cloud projects through `cloud.appwrite.io` and sends the region in the request
+
 ## 29.0.1
 
 * Fixed: commands targeting the `console` project are sent as the console, never in admin mode

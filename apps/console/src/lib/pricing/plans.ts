@@ -1,5 +1,15 @@
 import { SALES_FORM_ROUTE } from '@/lib/sales/contact-sales'
 import { DATABASE_COMPUTE_CREDITS_NOTE } from '@/lib/database-create-pricing'
+import {
+  getAnnualSavings,
+  getIntervalCounterpart,
+  type BillingInterval,
+} from '@/lib/billing/annual-plans'
+import {
+  DEFAULT_BILLING_CURRENCY,
+  getPlanPriceIn,
+} from '@/lib/billing/currency'
+import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
 import type { PricingPlan } from './types'
 
 /**
@@ -13,7 +23,7 @@ export const pricingPlans: readonly PricingPlan[] = [
   {
     id: 'free',
     name: 'Free',
-    price: '$0',
+    prices: { USD: 0, GBP: 0, EUR: 0 },
     description: 'A great fit for passion projects and small applications.',
     features: [
       'Unlimited API requests',
@@ -41,9 +51,10 @@ export const pricingPlans: readonly PricingPlan[] = [
   {
     id: 'pro',
     name: 'Pro',
-    price: '$25',
+    prices: { USD: 25, GBP: 20, EUR: 23 },
     pricePrefix: 'From',
     priceSuffix: '/month',
+    annualPrices: { USD: 240, GBP: 192, EUR: 228 },
     description:
       'For production applications that scale with included resources and pay as you go.',
     callout: DATABASE_COMPUTE_CREDITS_NOTE,
@@ -99,3 +110,55 @@ export const pricingPlans: readonly PricingPlan[] = [
     internal: true,
   },
 ]
+
+type PlanPrices = Pick<PricingPlan, 'price' | 'prices' | 'annualPrices'>
+
+/**
+ * The price by the month a card shows, in `currency` or in USD when the plan
+ * has no price in it. Plans not sold by the year keep their monthly price.
+ */
+export function getPricingPlanPrice(
+  plan: PlanPrices,
+  interval: BillingInterval = 'monthly',
+  currency: string = DEFAULT_BILLING_CURRENCY,
+): string {
+  if (!plan.prices) return plan.price ?? ''
+  const annual = interval === 'annual' ? plan.annualPrices : undefined
+  const listed = getPlanPriceIn({ prices: annual ?? plan.prices }, currency)
+  return formatCurrency(
+    annual ? listed.price / 12 : listed.price,
+    listed.currency,
+    { trimWholeAmounts: true },
+  )
+}
+
+/** What a year paid at once costs; undefined when the plan is not sold by the year. */
+export function getPricingPlanAnnualTotal(
+  plan: PlanPrices,
+  currency: string = DEFAULT_BILLING_CURRENCY,
+): string | undefined {
+  if (!plan.annualPrices) return undefined
+  const { price, currency: listed } = getPlanPriceIn(
+    { prices: plan.annualPrices },
+    currency,
+  )
+  return formatCurrency(price, listed, { trimWholeAmounts: true })
+}
+
+/** Percent `plans` save over 12 monthly payments. It differs by currency. */
+export function getPricingAnnualSavings(
+  plans: readonly PricingPlan[],
+  currency: string = DEFAULT_BILLING_CURRENCY,
+): number {
+  return getAnnualSavings(
+    plans
+      .filter((plan) => plan.annualPrices)
+      .flatMap((plan) => [
+        { id: plan.id, ...getPlanPriceIn({ prices: plan.prices }, currency) },
+        {
+          id: getIntervalCounterpart(plan.id),
+          ...getPlanPriceIn({ prices: plan.annualPrices }, currency),
+        },
+      ]),
+  )
+}

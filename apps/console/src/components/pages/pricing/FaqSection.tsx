@@ -6,12 +6,15 @@ import {
 } from '@/components/ui/accordion'
 import { marketingSplitLayoutClassName } from '@/components/pages/marketing/MarketingSections'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
 import { useT } from '@/lib/i18n/translate'
 import { pricingFaqItems } from '@/lib/pricing/faq'
+import { getPriceFadeClassName } from '@/lib/pricing/priced-text'
 import { PricingSectionHeading } from './_components/PricingSectionHeading'
 
 export function FaqSection() {
   const t = useT()
+  const { ready, currency } = useVisitorPricing()
   const { features } = useConsoleProfile()
   const items = pricingFaqItems.filter((item) => !item.flag || features[item.flag])
   return (
@@ -36,7 +39,15 @@ export function FaqSection() {
                   forceMount
                   className="text-[13px] leading-6 text-muted-foreground"
                 >
-                  {typeof item.answer === 'string' ? t(item.answer) : item.answer}
+                  {typeof item.answer === 'function' ? (
+                    <span className={getPriceFadeClassName(ready)}>
+                      {item.answer(currency, t)}
+                    </span>
+                  ) : typeof item.answer === 'string' ? (
+                    t(item.answer)
+                  ) : (
+                    item.answer
+                  )}
                 </AccordionContent>
               </AccordionItem>
             ))}

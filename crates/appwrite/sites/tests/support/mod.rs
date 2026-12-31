@@ -139,6 +139,8 @@ pub async fn settle() {
 #[derive(Debug, Clone)]
 pub struct Received {
     pub request: String,
+    pub request_ids: Vec<String>,
+    pub traceparents: Vec<String>,
     /// The host it was sent to.
     pub host: String,
     pub sql: String,
@@ -187,11 +189,20 @@ fn http_session(stream: TcpStream, seen: &Mutex<Vec<Received>>, answer: &(dyn Fn
             return;
         }
         let (mut length, mut host) = (0, String::new());
+        let mut request_ids = Vec::new();
+        let mut traceparents = Vec::new();
         loop {
             let mut line = String::new();
             reader.read_line(&mut line).unwrap();
             if line == "\r\n" || line.is_empty() {
                 break;
+            }
+            if let Some((name, value)) = line.split_once(':') {
+                if name.eq_ignore_ascii_case("x-request-id") {
+                    request_ids.push(value.trim().to_owned());
+                } else if name.eq_ignore_ascii_case("traceparent") {
+                    traceparents.push(value.trim().to_owned());
+                }
             }
             if let Some(value) = line.to_ascii_lowercase().strip_prefix("host:") {
                 host = value.trim().to_owned();
@@ -212,7 +223,14 @@ fn http_session(stream: TcpStream, seen: &Mutex<Vec<Received>>, answer: &(dyn Fn
             .filter_map(|(name, value)| Some((name.strip_prefix("param_")?.to_owned(), decode(value))))
             .collect();
         let request = decode(request_line.rsplit_once(' ').map_or("", |(request, _)| request));
-        let received = Received { request, host, sql: String::from_utf8_lossy(&body).into_owned(), params };
+        let received = Received {
+            request,
+            request_ids,
+            traceparents,
+            host,
+            sql: String::from_utf8_lossy(&body).into_owned(),
+            params,
+        };
         let reply = answer(&received);
         // Any status is written as 200's reason, which no client reads.
         let status = reply["$status"].as_u64().unwrap_or(200);

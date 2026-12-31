@@ -16,7 +16,7 @@ REPEAT="${REPEAT:-3}"
 CORES=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo '?')
 export REDIS_HOST REDIS_PORT ITERATIONS REPEAT
 
-php -r 'exit(extension_loaded("igbinary") ? 0 : 1);' || { echo "ext-igbinary is required" >&2; exit 1; }
+php -r 'exit(extension_loaded("msgpack") ? 0 : 1);' || { echo "ext-msgpack is required" >&2; exit 1; }
 
 reachable() { # host port
     php -r '$s=@fsockopen($argv[1],(int)$argv[2],$e,$m,1.0); exit($s===false?1:0);' "$1" "$2"

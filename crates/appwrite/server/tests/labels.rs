@@ -17,14 +17,7 @@ use appwrite_core::platform::{Limit, Route};
 use appwrite_server::{MODULES, RETIRED};
 
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
-///
-/// The action of a video's thumbnail has the response cache of its own that PHP's labels ask the
-/// hooks for.
-const DIFFERENCES: &[(&str, &str, &str)] = &[
-    ("GET", "/v1/videos/:videoId/thumbnails/:thumbnailId", "cache"),
-    ("GET", "/v1/videos/:videoId/thumbnails/:thumbnailId", "cache.resource"),
-    ("GET", "/v1/videos/:videoId/thumbnails/:thumbnailId", "cache.resourceType"),
-];
+const DIFFERENCES: &[(&str, &str, &str)] = &[];
 
 /// Routes PHP declares in `app/controllers/general.php`, which has no action class to compare.
 const CONTROLLERS: &[(&str, &str)] = &[("GET", "/v1/ping")];
@@ -241,6 +234,24 @@ fn actions(directory: &Path, found: &mut Vec<Action>) {
                     .unwrap();
             let expanded = base.replace("' . $key . '", &provider).replace("' . $name . '", &name);
             format!("{source}\n{expanded}")
+        } else if source.contains(r"namespace Appwrite\Platform\Modules\Project\Http\Project\OAuth2\")
+            && file.file_name().is_some_and(|name| name == "Update.php")
+        {
+            let provider = returned(&source, "getProviderId").expect("OAuth2 action must supply a provider ID");
+            let label = returned(&source, "getProviderLabel").expect("OAuth2 action must supply a provider label");
+            let base = std::fs::read_to_string(
+                root().join("src/Appwrite/Platform/Modules/Project/Http/Project/OAuth2/Base.php"),
+            )
+            .unwrap();
+            // Always inherit the action name. Only inherit the constructor if the provider has none.
+            let inherited = if source.contains("function __construct(") {
+                base.split_once("public function __construct(").unwrap().0
+            } else {
+                &base
+            };
+            format!("{source}\n{inherited}")
+                .replace("'/v1/project/oauth2/' . $providerId", &format!("'/v1/project/oauth2/{provider}'"))
+                .replace("' . static::getProviderLabel();", &format!("{label}';"))
         } else {
             source
         };

@@ -231,7 +231,41 @@ export function createGbHoursAxisTickFormatter(referenceGbHours: number) {
   }
 }
 
-export type UsageChartAxisFormat = 'count' | 'bytes' | 'gbhours'
+/**
+ * An amount in US dollars that can be far below a cent, as one AI request
+ * costs: two decimals from $1, and below it as many as three digits need, so a
+ * small amount never reads as nothing: `$1,234.50`, `$0.0123`, `$0.000412`.
+ */
+export function formatUsd(usd: number): string {
+  if (!Number.isFinite(usd) || usd <= 0) return '$0'
+  if (usd >= 0.995) {
+    return `$${usd.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`
+  }
+  // A billionth is the least the API counts.
+  if (usd < 1e-9) return '<$0.000000001'
+  const decimals = Math.min(9, 2 - Math.floor(Math.log10(usd)))
+  const amount = trimTrailingZeros(usd.toFixed(decimals))
+  // Cents are written whole: `$0.50`, never `$0.5`.
+  return `$${/\.\d$/.test(amount) ? `${amount}0` : amount}`
+}
+
+/** Y-axis ticks in dollars, with the same decimals on each. */
+export function createUsdAxisTickFormatter(referenceUsd: number) {
+  if (referenceUsd >= 1_000) {
+    const format = createCompactCountAxisTickFormatter(referenceUsd)
+    return (usd: number): string => (usd > 0 ? `$${format(usd)}` : '$0')
+  }
+  const decimals =
+    !(referenceUsd > 0) || referenceUsd >= 10
+      ? 0
+      : Math.min(9, Math.max(2, 1 - Math.floor(Math.log10(referenceUsd))))
+  return (usd: number): string => (usd > 0 ? `$${usd.toFixed(decimals)}` : '$0')
+}
+
+export type UsageChartAxisFormat = 'count' | 'bytes' | 'gbhours' | 'usd'
 
 export function createUsageChartAxisTickFormatter(
   format: UsageChartAxisFormat,
@@ -242,6 +276,8 @@ export function createUsageChartAxisTickFormatter(
       return createCompactBytesAxisTickFormatter(referenceMax)
     case 'gbhours':
       return createGbHoursAxisTickFormatter(referenceMax)
+    case 'usd':
+      return createUsdAxisTickFormatter(referenceMax)
     case 'count':
     default:
       return createCompactCountAxisTickFormatter(referenceMax)

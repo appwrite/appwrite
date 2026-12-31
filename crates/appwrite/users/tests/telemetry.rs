@@ -778,9 +778,14 @@ async fn a_committed_request_is_never_sent_to_php() {
 
 /// `method path` with `headers` from 203.0.113.9 through the platform's service: the response.
 async fn call(platform: &Platform, method: &str, path: &str, headers: &[(&str, &str)]) -> Response {
+    call_with(platform, method, path, headers, "").await
+}
+
+/// [`call`] with `body`.
+async fn call_with(platform: &Platform, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Response {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
-    let request = utopia_http::Request::new(method, path, headers.iter().copied(), Bytes::new())
+    let request = utopia_http::Request::new(method, path, headers.iter().copied(), Bytes::from(body.to_owned()))
         .with_remote("203.0.113.9", Some(40_000));
     service.call(request).await.unwrap()
 }
@@ -879,7 +884,8 @@ async fn php_serves_a_declined_request_under_its_id() {
 
 /// With `_APP_RUST_ACCESS_LOG`, each request is logged once with its ID, client, route template
 /// and outcome, and never its query string or credentials; the lines a request logs on its way
-/// carry its ID too. One PHP answered is marked `forwarded`.
+/// carry its ID too, in the request's span; the access line itself is written without it. One
+/// PHP answered is marked `forwarded`.
 #[utopia_async::test]
 async fn the_access_log_writes_one_line_a_request() {
     let captured = Captured::default();
@@ -889,7 +895,7 @@ async fn the_access_log_writes_one_line_a_request() {
 
     let telemetry = Arc::new(MemoryTelemetry::new());
     let pools = pools("access", &*telemetry).await;
-    let enabled = Some(appwrite_core::config::AccessLog { sample_2xx_get: 1.0 });
+    let enabled = Some(appwrite_core::config::AccessLog { sample_authenticated_2xx_get: 1.0 });
     // Every request is slow past a nanosecond: its slow line is logged inside the request.
     let api = platform(&pools, telemetry.clone(), Duration::from_nanos(1), |config| {
         config.access_log = enabled;
@@ -922,15 +928,25 @@ async fn the_access_log_writes_one_line_a_request() {
         &format!("http.response.status_code={status}"),
         "project.id=\"active\"",
         "user.id=\"\"",
+        "auth.scheme=\"key\"",
+        "key.type=\"standard\"",
+        "key.id=\"active-key\"",
         "auth.credentials=\"key\"",
+        "http.request.body.size=0",
+        &format!("http.response.body.size={}", answer.body_size()),
         "request.mode=\"default\"",
         "duration_ms=",
         "forwarded=false",
-        "region=\"fra\"",
-        "service=\"appwrite-rust\"",
     ] {
         assert!(line.contains(field), "{field} is not in {line}");
     }
+    // The line has the request span's fields of its own; the log stream's labels name the
+    // region and service.
+    for absent in ["request{", "region=", "service="] {
+        assert!(!line.contains(absent), "{absent} is in {line}");
+    }
+    // An error answered here names its type.
+    assert_eq!(line.contains("error.type=\""), status >= 400, "{line}");
     for secret in ["query-secret", "secret=", "missing-user", KEY] {
         assert!(lines.iter().all(|line| !line.contains(secret)), "{secret} logged: {lines:?}");
     }
@@ -952,6 +968,9 @@ async fn the_access_log_writes_one_line_a_request() {
     let access: Vec<&String> = lines.iter().filter(|line| line.contains(" access ")).collect();
     assert_eq!(access.len(), 1, "{lines:?}");
     assert!(access[0].contains("forwarded=true") && access[0].contains("http.route=\"/v1/users\""), "{}", access[0]);
+    // Declined before its key was resolved: PHP's own line names the credential.
+    assert!(access[0].contains("auth.scheme=\"unknown\"") && !access[0].contains("key.id"), "{}", access[0]);
+    assert!(access[0].contains("http.response.body.size=12"), "{}", access[0]);
 
     remove_databases("access");
 }
@@ -981,4 +1000,231 @@ async fn without_the_access_log_the_output_is_unchanged() {
     assert!(!slow.contains("request{"), "{slow}");
 
     remove_databases("no-access");
+}
+
+/// `GET /v1/whoami`: open to guests (`public`), so a guest's read succeeds.
+struct Whoami;
+
+impl Module for Whoami {
+    fn name(&self) -> &'static str {
+        "whoami"
+    }
+
+    fn routes(&self) -> Vec<Route> {
+        vec![appwrite_core::route! {
+            utopia_http::Method::GET, "/v1/whoami",
+            namespace: "whoami",
+            name: "getWhoami",
+            sdk: "get",
+            scopes: &["public"],
+            groups: &[Group::Api],
+            labels: Labels::NONE,
+            action: whoami,
+        }]
+    }
+}
+
+async fn whoami(_context: &mut Context) -> appwrite_core::Result<Response> {
+    Ok(Response::with_body(utopia_http::StatusCode::OK, "application/json", r#"{"whoami":"guest"}"#))
+}
+
+/// The access lines `run` writes.
+async fn access_lines(captured: &Captured, run: impl std::future::Future<Output = ()>) -> Vec<String> {
+    let before = captured.lines().len();
+    run.await;
+    captured.lines().split_off(before).into_iter().filter(|line| line.contains(" access ")).collect()
+}
+
+/// The access line names the credential that authenticated the request, not the headers it
+/// carried, with its body sizes and the trace ID of a valid `traceparent`. Only a successful
+/// `GET` a credential authenticated is sampled: a guest's is always written.
+#[utopia_async::test]
+async fn the_access_log_names_the_credential_and_samples_only_authenticated_reads() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
+
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("access-auth", &*telemetry).await;
+    let sampled = |rate: f64| Some(appwrite_core::config::AccessLog { sample_authenticated_2xx_get: rate });
+    let none = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+        config.access_log = sampled(0.0);
+    })
+    .await
+    .module(&Whoami);
+    let all = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+        config.access_log = sampled(1.0);
+    })
+    .await
+    .module(&Whoami);
+    let trace = "4bf92f3577b34da6a3ce929d0e0e4736";
+    let traceparent = format!("00-{trace}-00f067aa0ba902b7-01");
+    let guest = [("host", "localhost"), ("x-appwrite-project", "active"), ("traceparent", traceparent.as_str())];
+    let keyed = [("host", "localhost"), ("x-appwrite-project", "active"), ("x-appwrite-key", KEY)];
+
+    // A guest's successful read is written, even with none sampled.
+    let mut body_size = 0;
+    let lines = access_lines(&captured, async {
+        let answer = call(&none, "GET", "/v1/whoami?token=query-secret", &guest).await;
+        assert_eq!(answer.status().as_u16(), 200);
+        body_size = answer.body_size();
+    })
+    .await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(body_size > 0);
+    for field in [
+        "http.route=\"/v1/whoami\"",
+        "http.response.status_code=200",
+        "auth.scheme=\"none\"",
+        "auth.credentials=\"none\"",
+        &format!("trace_id=\"{trace}\""),
+        "http.request.body.size=0",
+        &format!("http.response.body.size={body_size}"),
+    ] {
+        assert!(lines[0].contains(field), "{field} is not in {}", lines[0]);
+    }
+    assert!(!lines[0].contains("key.id") && !lines[0].contains("query-secret"), "{}", lines[0]);
+
+    // A session header that resolves no user is a guest's read: written.
+    let mut session = guest.to_vec();
+    session.push(("x-appwrite-session", "not-a-session"));
+    let lines = access_lines(&captured, async {
+        assert_eq!(call(&none, "GET", "/v1/whoami", &session).await.status().as_u16(), 200);
+    })
+    .await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("auth.scheme=\"none\"") && lines[0].contains("auth.credentials=\"session\""),
+        "{}",
+        lines[0]
+    );
+    assert!(!lines[0].contains("not-a-session"), "{}", lines[0]);
+
+    // A read the key authenticated is sampled: none of them at 0, all at 1.
+    let lines = access_lines(&captured, async {
+        assert_eq!(call(&none, "GET", "/v1/whoami", &keyed).await.status().as_u16(), 200);
+    })
+    .await;
+    assert!(lines.is_empty(), "{lines:?}");
+    let lines = access_lines(&captured, async {
+        assert_eq!(call(&all, "GET", "/v1/whoami", &keyed).await.status().as_u16(), 200);
+    })
+    .await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    for field in ["auth.scheme=\"key\"", "key.type=\"standard\"", "key.id=\"active-key\"", "auth.credentials=\"key\""] {
+        assert!(lines[0].contains(field), "{field} is not in {}", lines[0]);
+    }
+    // No traceparent, or an invalid one: no trace ID.
+    assert!(!lines[0].contains("trace_id"), "{}", lines[0]);
+    let mut invalid = keyed.to_vec();
+    invalid.push(("traceparent", "00-00000000000000000000000000000000-00f067aa0ba902b7-01"));
+    let lines = access_lines(&captured, async {
+        call(&all, "GET", "/v1/whoami", &invalid).await;
+    })
+    .await;
+    assert!(lines.len() == 1 && !lines[0].contains("trace_id"), "{lines:?}");
+
+    // A write the key authenticated is always written, with the size of the body it sent.
+    let mut json = keyed.to_vec();
+    json.push(("content-type", "application/json"));
+    let body = r#"{"userId":"unique()","email":"someone@example.com","password":"a-password-1"}"#;
+    let lines = access_lines(&captured, async {
+        call_with(&none, "POST", "/v1/users", &json, body).await;
+    })
+    .await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains(&format!("http.request.body.size={}", body.len())), "{}", lines[0]);
+    assert!(lines[0].contains("auth.scheme=\"key\"") && lines[0].contains("key.id=\"active-key\""), "{}", lines[0]);
+
+    for secret in [KEY, "a-password-1", "someone@example.com", "query-secret"] {
+        assert!(captured.lines().iter().all(|line| !line.contains(secret)), "{secret} logged");
+    }
+
+    remove_databases("access-auth");
+}
+
+/// `GET /v1/storage/buckets/:bucketId/files/:fileId`: a route whose path names a container.
+struct Files;
+
+impl Module for Files {
+    fn name(&self) -> &'static str {
+        "files"
+    }
+
+    fn routes(&self) -> Vec<Route> {
+        vec![appwrite_core::route! {
+            utopia_http::Method::GET, "/v1/storage/buckets/:bucketId/files/:fileId",
+            namespace: "files",
+            name: "getFile",
+            sdk: "get",
+            scopes: &["public"],
+            groups: &[Group::Api],
+            labels: Labels::NONE,
+            action: whoami,
+        }]
+    }
+}
+
+/// A request refused before dispatch (its route switched off, or a replay sent to a live
+/// process) still names its route and the containers its path names, never the file's ID.
+#[utopia_async::test]
+async fn an_early_refusal_s_access_line_names_the_containers() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
+
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("access-refused", &*telemetry).await;
+    let api = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+        config.access_log = Some(appwrite_core::config::AccessLog { sample_authenticated_2xx_get: 1.0 });
+        config.routes_disabled = vec!["GET /v1/storage/buckets/:bucketId/files/:fileId".to_owned()];
+    })
+    .await
+    .module(&Files);
+    let headers = [("host", "localhost"), ("x-appwrite-project", "active")];
+
+    let lines = access_lines(&captured, async {
+        call(&api, "GET", "/v1/storage/buckets/bucket-1/files/file-secret-1", &headers).await;
+    })
+    .await;
+
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    for field in [
+        "http.route=\"/v1/storage/buckets/:bucketId/files/:fileId\"",
+        "http.response.status_code=405",
+        "bucket.id=\"bucket-1\"",
+        "error.type=\"general_not_implemented\"",
+    ] {
+        assert!(lines[0].contains(field), "{field} is not in {}", lines[0]);
+    }
+    assert!(!lines[0].contains("file-secret-1"), "never a file's ID: {}", lines[0]);
+
+    // A live process refuses a request marked as a replay the same way, before dispatch.
+    let live = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+        config.access_log = Some(appwrite_core::config::AccessLog { sample_authenticated_2xx_get: 1.0 });
+    })
+    .await
+    .module(&Files);
+    let replay = [
+        ("host", "localhost"),
+        ("x-appwrite-project", "active"),
+        ("content-type", appwrite_core::shadow::REPLAY_CONTENT_TYPE),
+    ];
+    let lines = access_lines(&captured, async {
+        call(&live, "GET", "/v1/storage/buckets/bucket-2/files/file-secret-2", &replay).await;
+    })
+    .await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    for field in [
+        "http.route=\"/v1/storage/buckets/:bucketId/files/:fileId\"",
+        "bucket.id=\"bucket-2\"",
+        "error.type=\"general_not_implemented\"",
+    ] {
+        assert!(lines[0].contains(field), "{field} is not in {}", lines[0]);
+    }
+    assert!(!lines[0].contains("file-secret-2"), "never a file's ID: {}", lines[0]);
+
+    remove_databases("access-refused");
 }

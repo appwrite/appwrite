@@ -2,6 +2,7 @@
 
 use Appwrite\Certificates\Certificates;
 use Appwrite\Database\Factory as DatabaseFactory;
+use Appwrite\Encryption\CachePurge;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Event;
@@ -33,7 +34,6 @@ use Appwrite\Messaging\PushService;
 use Appwrite\Network\Validator\DeploymentHostname;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Network\Validator\PublicURL;
-use Appwrite\Platform\Modules\Videos\SegmentCache;
 use Appwrite\PubSub\Adapter\Pool as PubSubPool;
 use Appwrite\Storage\Uploads;
 use Appwrite\Usage\Connection as UsageConnection;
@@ -393,16 +393,28 @@ $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $datab
 // Each project's data keys, wrapped with _APP_OPENSSL_KEY_V3
 $container->set('projectKeys', fn (Database $dbForPlatform) => new Keys($dbForPlatform, new Env()), ['dbForPlatform']);
 
+// phpredis connects on the first command, so nothing connects unless the purge runs
+$container->set('cachePurge', function (): CachePurge {
+    $password = System::getEnv('_APP_REDIS_PASS', '');
+    $timeout = (float) System::getEnv('_APP_REDIS_TIMEOUT', 3);
+    // Some services cache on the server _APP_CONNECTIONS_CACHE names. Given no server, the purge fails instead of missing it
+    $servers = System::getEnv('_APP_CONNECTIONS_CACHE', '') !== '' ? [] : [new \Redis([
+        'host' => System::getEnv('_APP_REDIS_HOST', 'redis'),
+        'port' => (int) System::getEnv('_APP_REDIS_PORT', '6379'),
+        'connectTimeout' => $timeout,
+        'readTimeout' => $timeout,
+        ...($password === '' ? [] : ['auth' => \array_values(\array_filter([System::getEnv('_APP_REDIS_USER', ''), $password]))]),
+    ])];
+
+    return new CachePurge($servers, Config::getParam('collections', []), ['', System::getEnv('_APP_CACHE_NAMESPACE', '')]);
+}, []);
+
 $container->set('cache', function (Registry $register, Telemetry $telemetry) {
     $cache = $register->get('cache', fresh: true);
     $cache->setTelemetry($telemetry);
 
     return $cache;
 }, ['register', 'telemetry']);
-
-// Cloud replaces this with a Fastly purge of the video Surrogate-Key.
-// Self-hosted has no CDN in front of playback, so the default does nothing.
-$container->set('purgeVideoSegmentCache', fn () => new SegmentCache());
 
 
 $container->set('locks', fn (Group $pools) => new Locks($pools), ['pools']);

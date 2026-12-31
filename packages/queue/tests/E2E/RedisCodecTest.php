@@ -4,11 +4,7 @@ declare(strict_types=1);
 
 namespace Utopia\Queue\Tests\E2E;
 
-use PHPUnit\Framework\Attributes\DataProvider;
 use Utopia\Queue\Broker\Redis as Broker;
-use Utopia\Queue\Codec;
-use Utopia\Queue\Codec\Compat;
-use Utopia\Queue\Codec\Igbinary;
 use Utopia\Queue\Codec\Json;
 use Utopia\Queue\Message;
 use Utopia\Queue\Queue;
@@ -17,25 +13,10 @@ final class RedisCodecTest extends RedisTestCase
 {
     private const string QUEUE = 'codec';
 
-    /**
-     * @return iterable<string, array{Codec}>
-     */
-    public static function codecs(): iterable
-    {
-        yield 'json' => [new Json()];
-        yield 'compat writing json' => [new Compat()];
-
-        if (\function_exists('igbinary_serialize')) {
-            yield 'igbinary' => [new Igbinary()];
-            yield 'compat writing igbinary' => [new Compat(new Igbinary())];
-        }
-    }
-
-    #[DataProvider('codecs')]
-    public function testPublishAndReceiveRoundTrip(Codec $codec): void
+    public function testPublishAndReceiveRoundTrip(): void
     {
         $connection = $this->connection;
-        $broker = new Broker($connection, $connection, $codec);
+        $broker = new Broker($connection, $connection);
         $queue = new Queue(self::QUEUE, $this->namespace);
 
         $broker->publish($queue, ['to' => 'a@example.com', 'attempt' => 1]);
@@ -46,10 +27,9 @@ final class RedisCodecTest extends RedisTestCase
         $this->assertSame(self::QUEUE, $message->getQueue());
     }
 
-    #[DataProvider('codecs')]
-    public function testReleasePreservesPayloadAndAttempts(Codec $codec): void
+    public function testReleasePreservesPayloadAndAttempts(): void
     {
-        $broker = new Broker($this->connection, $this->connection, $codec);
+        $broker = new Broker($this->connection, $this->connection);
         $queue = new Queue(self::QUEUE, $this->namespace);
         $payload = ['nested' => ['values' => [1, null, false, 'text']]];
         $broker->publish($queue, $payload);
@@ -61,23 +41,6 @@ final class RedisCodecTest extends RedisTestCase
         $this->assertSame($message->getAttempts(), $released->getAttempts());
         $broker->commit($queue, $released);
         $this->assertSame([], $broker->receive($queue, 0));
-    }
-
-    /**
-     * The cutover: a message written before the deploy is still on the list.
-     */
-    public function testCompatReadsAMessageAnEarlierReleaseWrote(): void
-    {
-        $connection = $this->connection;
-        $queue = new Queue(self::QUEUE, $this->namespace);
-
-        new Broker($connection, $connection, new Json())->publish($queue, ['n' => 1]);
-
-        $writer = \function_exists('igbinary_serialize') ? new Igbinary() : new Json();
-        $message = (new Broker($connection, $connection, new Compat($writer))->receive($queue, 0)[0] ?? null);
-
-        $this->assertInstanceOf(Message::class, $message);
-        $this->assertSame(['n' => 1], $message->getPayload());
     }
 
     /**

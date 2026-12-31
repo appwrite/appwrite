@@ -32,6 +32,8 @@ abstract class Base extends Action
      */
     public const NATIVE_CLIENT_IDS_MAX = 20;
 
+    private const int UPDATE_ATTEMPTS = 3;
+
     /**
      * Provider ID used in paths, database keys and event labels.
      *
@@ -538,7 +540,8 @@ abstract class Base extends Action
      *
      * Providers that need to serialize multiple values into a single secret
      * (e.g. GitLab, which stores `{clientSecret, endpoint}` as JSON) should
-     * encode those values into `$clientSecret` before calling this method.
+     * pass a closure that encodes those values from the supplied project.
+     * The closure runs again with the latest project if the settings change.
      *
      * `$clientIds` are the additional client IDs accepted as ID token
      * audiences by providers that support native ID token sign-in. Null
@@ -557,7 +560,7 @@ abstract class Base extends Action
         Authorization $authorization,
         Client $clientForOAuth2,
         ?string $clientId,
-        ?string $clientSecret,
+        string|\Closure|null $clientSecret,
         ?bool $enabled,
         ?array $clientIds = null,
         ?bool $nativeEnabled = null
@@ -567,39 +570,105 @@ abstract class Base extends Action
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Provider ' . $providerId . ' is not supported by server configuration.');
         }
 
-        $oAuthProviders = $project->getAttribute('oAuthProviders', []);
+        $projectId = $project->getId();
+        $fields = \array_fill_keys([
+            $providerId . 'Appid',
+            $providerId . 'Secret',
+            $providerId . 'Enabled',
+            $providerId . 'ClientIds',
+            $providerId . 'NativeEnabled',
+        ], true);
 
+        for ($attempt = 0; $attempt < self::UPDATE_ATTEMPTS; $attempt++) {
+            $previous = \array_intersect_key($project->getAttribute('oAuthProviders', []), $fields);
+            $failure = null;
+            $settings = [];
+            // Credential verification can call the provider. Keep it outside the row lock.
+            try {
+                $secret = $clientSecret instanceof \Closure ? $clientSecret($project) : $clientSecret;
+                $settings = $this->prepareCredentials($previous, $clientForOAuth2, $clientId, $secret, $enabled, $clientIds, $nativeEnabled);
+            } catch (Exception $exception) {
+                $failure = $exception;
+            }
+
+            [$project, $saved] = $authorization->skip(fn () => $dbForPlatform->withTransaction(
+                function () use ($dbForPlatform, $projectId, $fields, $previous, $settings, $failure): array {
+                    $locked = $dbForPlatform->getDocument('projects', $projectId, forUpdate: true);
+                    if ($locked->isEmpty()) {
+                        throw new Exception(Exception::PROJECT_NOT_FOUND);
+                    }
+
+                    $providers = $locked->getAttribute('oAuthProviders', []);
+                    if (\array_intersect_key($providers, $fields) !== $previous) {
+                        return [$locked, false];
+                    }
+                    if ($failure !== null) {
+                        throw $failure;
+                    }
+
+                    $updated = $dbForPlatform->updateDocument('projects', $projectId, new Document([
+                        'oAuthProviders' => \array_replace($providers, $settings),
+                    ]));
+
+                    return [$updated, true];
+                }
+            ));
+            if ($saved) {
+                $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $projectId));
+
+                return $project;
+            }
+        }
+
+        throw new Exception(Exception::TRANSACTION_CONFLICT);
+    }
+
+    /**
+     * @param array<string, mixed> $settings
+     * @param list<string>|null $clientIds
+     * @return array<string, mixed>
+     */
+    private function prepareCredentials(
+        array $settings,
+        Client $clientForOAuth2,
+        ?string $clientId,
+        ?string $clientSecret,
+        ?bool $enabled,
+        ?array $clientIds,
+        ?bool $nativeEnabled,
+    ): array {
+        $providerId = static::getProviderId();
         $appIdKey = $providerId . 'Appid';
         $appSecretKey = $providerId . 'Secret';
         $enabledKey = $providerId . 'Enabled';
         $nativeEnabledKey = $providerId . 'NativeEnabled';
 
         if (!\is_null($clientId)) {
-            $oAuthProviders[$appIdKey] = $clientId;
+            $settings[$appIdKey] = $clientId;
         }
 
         if (!\is_null($clientSecret)) {
-            $oAuthProviders[$appSecretKey] = $clientSecret;
+            $settings[$appSecretKey] = $clientSecret;
         }
 
         if (!\is_null($clientIds)) {
-            $oAuthProviders[$providerId . 'ClientIds'] = \array_values($clientIds);
+            $settings[$providerId . 'ClientIds'] = \array_values($clientIds);
         }
 
         if (!\is_null($enabled)) {
-            $oAuthProviders[$enabledKey] = $enabled;
+            $settings[$enabledKey] = $enabled;
         }
 
         if (!\is_null($nativeEnabled)) {
-            $oAuthProviders[$nativeEnabledKey] = $nativeEnabled;
+            $settings[$nativeEnabledKey] = $nativeEnabled;
         }
 
         // Only ever validated on an explicit switch-on, so callers that touch
         // other fields cannot trip over it.
         if ($nativeEnabled === true) {
             $audiences = \array_filter(\array_merge(
-                [$oAuthProviders[$appIdKey] ?? ''],
-                $oAuthProviders[$providerId . 'ClientIds'] ?? [],
+                [$settings[$appIdKey] ?? ''],
+                $settings[$providerId . 'ClientIds'] ?? [],
             ));
             if (empty($audiences)) {
                 throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'A client ID or at least one native client ID is required when enabling native sign-in, so tokens can be matched to your app.');
@@ -613,19 +682,19 @@ abstract class Base extends Action
 
         if ($enabled === true || $implicitEnable) {
             try {
-                if (empty($oAuthProviders[$appIdKey]) || !$this->hasClientSecret($oAuthProviders[$appSecretKey] ?? '')) {
+                if (empty($settings[$appIdKey]) || !$this->hasClientSecret($settings[$appSecretKey] ?? '')) {
                     throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Client ID and Client Secret are required when enabling OAuth2 provider.');
                 }
 
                 $providerClass = static::getProviderClass();
-                $providerInstance = new $providerClass(client: $clientForOAuth2, appId: $oAuthProviders[$appIdKey], appSecret: $oAuthProviders[$appSecretKey], callback: '', state: [], scopes: []);
+                $providerInstance = new $providerClass(client: $clientForOAuth2, appId: $settings[$appIdKey], appSecret: $settings[$appSecretKey], callback: '', state: [], scopes: []);
 
                 // E2E integration check
                 if (\method_exists($providerInstance, 'verifyCredentials')) {
                     $providerInstance->verifyCredentials();
                 }
 
-                $oAuthProviders[$enabledKey] = true;
+                $settings[$enabledKey] = true;
             } catch (\Throwable $err) {
                 if ($enabled === true) {
                     throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Could not enable OAuth2 provider: ' . $err->getMessage());
@@ -633,14 +702,7 @@ abstract class Base extends Action
             }
         }
 
-        $updates = new Document([
-            'oAuthProviders' => $oAuthProviders
-        ]);
-
-        $project = $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), $updates));
-        $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
-
-        return $project;
+        return $settings;
     }
 
     public function action(
@@ -685,23 +747,27 @@ abstract class Base extends Action
 
         $this->validatePrompt($prompt);
 
-        $encodedSecret = null;
-        if (!\is_null($clientSecret) || !\is_null($prompt)) {
-            $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
-            $existing = $this->decodeStoredSecret($project);
-            if (!empty($storedRaw) && empty($existing)) {
-                $existing = ['clientSecret' => $storedRaw];
+        $encodeSecret = function (Document $project) use ($providerId, $clientSecret, $prompt): ?string {
+            $encodedSecret = null;
+            if (!\is_null($clientSecret) || !\is_null($prompt)) {
+                $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
+                $existing = $this->decodeStoredSecret($project);
+                if (!empty($storedRaw) && empty($existing)) {
+                    $existing = ['clientSecret' => $storedRaw];
+                }
+
+                $secret = [
+                    'clientSecret' => $clientSecret ?? ($existing['clientSecret'] ?? ''),
+                    'prompt' => $prompt ?? ($existing['prompt'] ?? []),
+                ];
+
+                $encodedSecret = \json_encode($secret);
             }
 
-            $secret = [
-                'clientSecret' => $clientSecret ?? ($existing['clientSecret'] ?? ''),
-                'prompt' => $prompt ?? ($existing['prompt'] ?? []),
-            ];
+            return $encodedSecret;
+        };
 
-            $encodedSecret = \json_encode($secret);
-        }
-
-        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $encodedSecret, $enabled);
+        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $encodeSecret, $enabled);
 
         $response->dynamic($this->buildReadResponse($project), static::getResponseModel());
     }

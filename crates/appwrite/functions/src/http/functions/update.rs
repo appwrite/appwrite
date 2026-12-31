@@ -10,6 +10,7 @@ use appwrite_core::platform::params::{ProjectUid, RequiredText};
 use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
 use appwrite_core::{Error, ErrorType, Result, params};
 use utopia_database::Document;
+use utopia_database::datetime::Timestamp;
 use utopia_http::{Method, Response};
 
 use crate::{GROUPS, LABELS};
@@ -69,7 +70,7 @@ impl Params {
     pub(crate) async fn load_for_update(&self, context: &mut ActionContext<'_>) -> Result<(Document, Vec<String>)> {
         let db = context.db()?;
         // PHP may have just repaired an incomplete link. Decide handover on a fresh row.
-        let function = db.get_document("functions", &self.function_id, Vec::new(), true).await?;
+        let function = super::write::load_for_write(&db, &self.function_id).await?;
         if function.is_empty() {
             return Err(Error::new(ErrorType::FunctionNotFound));
         }
@@ -97,7 +98,14 @@ impl Params {
         let schedule = stored_schedule.update(self.schedule.clone(), self.interval).ok_or_else(selection::conflict)?;
         let stored = function.string_or_empty("runtime");
         let mut selected = Selection {
-            runtime: if selection::present(&self.runtime) { self.runtime.clone() } else { stored.clone() },
+            // Clients written before a migration send the version it moved the function from.
+            runtime: if selection::present(&self.runtime)
+                && !context.runtime_stages().migrated(&self.runtime, &stored, Timestamp::now())
+            {
+                self.runtime.clone()
+            } else {
+                stored.clone()
+            },
             framework: self.framework.clone().unwrap_or_else(|| function.string_or_empty("framework")),
             entrypoint: self.entrypoint.clone().unwrap_or_else(|| function.string_or_empty("entrypoint")),
             commands: self.commands.clone().unwrap_or_else(|| function.string_or_empty("commands")),

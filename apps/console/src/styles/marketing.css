@@ -33,7 +33,6 @@
 @source not "../routes/_protected";
 @source not "../components/global/providers/AgentChat.tsx";
 @source not "../components/global/providers/AgentChatRuntime.tsx";
-@source not "../components/global/providers/DebugMenu.tsx";
 @source not "../components/global/providers/BuildNotificationsProvider.tsx";
 @source not "../components/global/providers/ConsoleRightPane.tsx";
 @source not "../components/global/providers/ConsoleRootMounts.tsx";

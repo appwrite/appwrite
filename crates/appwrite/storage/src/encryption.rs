@@ -45,7 +45,7 @@ pub(crate) fn master(context: &Context, version: &str) -> String {
 /// when the project has none. Only the console's files keep the current master key.
 pub(crate) async fn create_envelope(context: &Context) -> Result<Json> {
     if !context.project.is_console() {
-        return project_keys::new_file_key(&context.platform_db()?, &context.project.sequence)
+        return project_keys::new_file_key(&context.platform_db()?, &context.project)
             .await
             .map_err(|message| Error::with_message(ErrorType::GeneralServerError, message));
     }

@@ -17,12 +17,15 @@ pub const ROUTE: Route = route!(
     description: "Get a key by its unique ID. ",
     group: "keys", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("key")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
+    let Params { key_id } = params;
+
     let db = ctx.platform_db()?;
-    let key = store::find(ctx, &db, &params.key_id).await?;
+
+    let key = store::find(ctx, &db, &key_id).await?;
 
     Ok(ctx.ok(&store::show(ctx, &key)))
 }

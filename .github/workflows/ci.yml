@@ -691,7 +691,7 @@ jobs:
     if: needs.changes.outputs.extension == 'true'
     runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-extension-{1}/runner=build/disk={2}gb', github.run_id, strategy.job-index, (matrix.task == 'tests' && 150 || 100)) || 'ubuntu-24.04' }}
     # A fork's run compiles without a cache.
-    timeout-minutes: ${{ needs.changes.outputs.same-repo == 'true' && 45 || 120 }}
+    timeout-minutes: ${{ needs.changes.outputs.same-repo == 'true' && (matrix.task == 'tests' && 60 || 45) || 120 }}
     strategy:
       fail-fast: false
       matrix:
@@ -1923,6 +1923,7 @@ jobs:
             "POST /v1/migrations/csv/exports" "POST /v1/migrations/json/exports" \
             "PATCH /v1/migrations/unknown" \
             "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
+            "PATCH /v1/account/receipts/changelog" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
             "POST /v1/databases/transactions" "POST /v1/tablesdb/transactions" \
             "POST /v1/databases/transactions/unknown/operations" "POST /v1/tablesdb/transactions/unknown/operations" \

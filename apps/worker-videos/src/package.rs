@@ -1,5 +1,4 @@
-//! What a rendition's rows say about its files, in the shape the playback endpoints read
-//! (`Appwrite\Video\Hls` and `Dash`).
+//! What a rendition's rows say about its files, in the shape the playback endpoints read.
 
 use serde_json::{Map, Value as Json, json};
 use utopia_database::{Document, id};

@@ -216,7 +216,8 @@ class Update extends Base
             $framework = $site->getAttribute('framework');
         }
 
-        if (empty($buildRuntime)) {
+        // Clients written before a migration resend the version it moved the site from.
+        if (empty($buildRuntime) || RuntimeStages::current()->migrated($buildRuntime, $site->getAttribute('buildRuntime'), new \DateTimeImmutable())) {
             $buildRuntime = $site->getAttribute('buildRuntime');
         }
 

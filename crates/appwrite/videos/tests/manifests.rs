@@ -1,7 +1,7 @@
-//! The manifests against the ones PHP renders of the same videos.
+//! The manifests against the ones the PHP module rendered of the same videos.
 //!
 //! `fixtures/manifests/videos.json` holds the videos, and the files beside it what
-//! `Modules/Videos/Http/Videos/Outputs/Manifest/Base.php` made of them, for a request in the
+//! it made of them, for a request in the
 //! environment `env 1` of `console-project` and a video updated at `2026-01-02T03:04:05`.
 
 mod support;

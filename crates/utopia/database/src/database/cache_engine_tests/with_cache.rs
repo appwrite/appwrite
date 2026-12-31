@@ -76,7 +76,7 @@ fn project_queries() -> Vec<Query> {
 async fn store(cache: &Arc<Leasable>, key: &str, hash: &str, value: php_std::Value) {
     let epoch = "test-epoch";
     cache.put(&format!("{key}#epoch").to_lowercase(), "", php_std::Value::from(epoch));
-    cache.put(&format!("{key}#{epoch}:{hash}").to_lowercase(), "", value);
+    cache.put(&format!("{key}#{epoch}:2:{hash}").to_lowercase(), "", value);
 }
 
 fn assoc(pairs: Vec<(&str, php_std::Value)>) -> php_std::Value {

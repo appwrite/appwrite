@@ -1,10 +1,10 @@
 [package]
 name = "utopia-auth"
 description = "Password hash algorithms (scrypt, Firebase's modified scrypt, phpass) and, behind features, JWTs, proofs, session stores, OAuth2 values and passkeys."
-version = "0.1.1"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository.workspace = true
 publish.workspace = true
 

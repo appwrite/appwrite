@@ -10,7 +10,10 @@ import {
   headerAlertOutlineButtonClass,
   headerAlertTextButtonClass,
 } from '@/components/global/shared/HeaderAlertBar'
-import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
+import {
+  formatCurrency,
+  getOrganizationCurrency,
+} from '@/components/pages/organizations/$orgId/billing/utils'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
   creditsExpiryBannerId,
@@ -101,7 +104,10 @@ export function OrganizationCreditsExpiryHeaderBanner({
     )
   if (dismissed) return null
 
-  const amount = formatCurrency(expiring.amount)
+  const amount = formatCurrency(
+    expiring.amount,
+    getOrganizationCurrency(organization),
+  )
   const headline = (
     expiring.daysLeft <= 0
       ? t('{amount} in credits expire today.')

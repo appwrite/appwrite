@@ -37,11 +37,12 @@ pub(in crate::platform) async fn auth_methods(context: &Context) -> Result<()> {
         Some(Authentication::EmailOtp) => ("emailOtp", true, "Email OTP"),
         Some(Authentication::Passkey) => ("passkey", false, "Passkey"),
         Some(Authentication::Qr) => ("qr", true, "QR code"),
+        Some(Authentication::Ldap) => ("LDAP", false, "LDAP"),
         None => {
             return Err(Error::with_message(ErrorType::UserAuthMethodUnsupported, "Unsupported authentication route"));
         }
     };
-    // PHP refuses `=== false`, and a passkey `!== true`.
+    // PHP refuses `=== false`, and a passkey and LDAP `!== true`.
     let value = context.project.auths.get(key);
     let refused = if default { value == Some(&Value::Bool(false)) } else { value != Some(&Value::Bool(true)) };
     if refused {

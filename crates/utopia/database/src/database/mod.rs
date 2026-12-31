@@ -279,6 +279,9 @@ pub(crate) struct Toggles {
     /// Whether a read may select a relationship attribute's stored column (internal: the
     /// relationship hook's own reads, which skip population).
     pub(crate) relationship_columns: Scoped<bool>,
+    /// `$deferral`: what the documents a filter reads leave their encrypted values to while it
+    /// decodes, `None` when none does.
+    pub(crate) deferral: Scoped<Option<Arc<documents::encrypted::Encrypted>>>,
 }
 
 impl Default for Toggles {
@@ -296,6 +299,7 @@ impl Default for Toggles {
             grant_checking: Scoped::new(false),
             rewriting: Scoped::new(true),
             relationship_columns: Scoped::new(false),
+            deferral: Scoped::new(None),
         }
     }
 }
