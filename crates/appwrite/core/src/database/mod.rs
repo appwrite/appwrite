@@ -772,10 +772,15 @@ fn get_platform_project(collection: &str, document: &Document) -> String {
     }
 }
 
-/// Records on a database of `project` the key version the request read the project with: the
-/// `encrypt` filter writes with it, without a `projects` read per value (`project_keys::recorded`).
-fn record_key_version(project: &Project, database: &Database) {
-    if let Some(Value::Int(version)) = project.document.get("encryptionKeyVersion") {
+/// `Project\Keys::record()`: records on `database`, one of `project` or the platform's, the key version
+/// the request read the project with. The `encrypt` filter writes the project's values with it, without
+/// a `projects` read per value (`project_keys::recorded`).
+pub(crate) fn record_key_version(project: &Project, database: &Database) {
+    if let Some(Value::Int(version)) = project.document.get("encryptionKeyVersion")
+        && project_keys::recorded(database, &project.sequence) != u64::try_from(*version).ok()
+    {
+        // No version while the project changes: a write in between looks its own up.
+        database.set_metadata(project_keys::VERSION, Value::Int(0));
         database.set_metadata(project_keys::SEQUENCE, Value::from(project.sequence.as_str()));
         database.set_metadata(project_keys::VERSION, Value::Int(*version));
     }
@@ -818,6 +823,19 @@ mod tests {
             assert!(databases.products.set(HashMap::from([("documentsdb".to_owned(), product)])).is_ok());
             let db = databases.product("documentsdb", &project, Databases::unchecked()).await.unwrap().unwrap();
             assert_eq!(recorded(&db), [Some(Value::from("7")), Some(Value::Int(1))]);
+
+            // A platform database records nothing by itself, then the project the request acts in. Another
+            // project replaces both, and one without a version leaves both to the project before it.
+            let db = databases.platform(Databases::unchecked()).unwrap();
+            assert_eq!(recorded(&db), [None, None]);
+            record_key_version(&project, &db);
+            assert_eq!(recorded(&db), [Some(Value::from("7")), Some(Value::Int(1))]);
+            project.sequence = "8".to_owned();
+            project.document.put("encryptionKeyVersion", Value::Int(0));
+            record_key_version(&project, &db);
+            assert_eq!(recorded(&db), [Some(Value::from("8")), Some(Value::Int(0))]);
+            record_key_version(&Project::empty(), &db);
+            assert_eq!(recorded(&db), [Some(Value::from("8")), Some(Value::Int(0))]);
         });
     }
 
