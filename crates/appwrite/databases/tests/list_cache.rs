@@ -1,6 +1,6 @@
 //! The list cache's keys, fields and values against what PHP computed for the same inputs
 //! (`fixtures/list_cache.json`, written by `fixtures/list_cache.php` with the actual
-//! `getListCacheKey()`, `getListCacheField()` and the igbinary codec of the Redis cache), byte
+//! `getListCacheKey()`, `getListCacheField()` and the values it saves), byte
 //! for byte.
 
 use std::collections::HashSet;
@@ -106,16 +106,16 @@ fn fields_match_php() {
 fn values_match_php() {
     let fixture = fixture();
     let values = &fixture["values"];
-    let igbinary = |value: &php_std::Value| php_std::encoding::bin2hex(&php_std::igbinary::serialize(value));
+    let serialized = |value: &php_std::Value| php_std::encoding::bin2hex(&php_std::serialize::serialize(value));
 
     let documents = documents(text(&values["documentsJson"]));
-    assert_eq!(igbinary(&list_cache::documents_value(&documents)), text(&values["documents"]));
+    assert_eq!(serialized(&list_cache::documents_value(&documents)), text(&values["documents"]));
 
     let counts: Vec<i64> = values["operationsList"].as_array().unwrap().iter().map(|c| c.as_i64().unwrap()).collect();
-    assert_eq!(igbinary(&list_cache::operations_value(&counts)), text(&values["operations"]));
+    assert_eq!(serialized(&list_cache::operations_value(&counts)), text(&values["operations"]));
 
     let total = values["totalInt"].as_i64().unwrap();
-    assert_eq!(igbinary(&list_cache::total_value(total)), text(&values["total"]));
+    assert_eq!(serialized(&list_cache::total_value(total)), text(&values["total"]));
 }
 
 /// What a hit reads back: the documents as PHP's `new Document($row)` hydrates them, the counts
@@ -127,7 +127,7 @@ fn cached_values_read_back_as_php_reads_them() {
     let decode = |hex: &str| {
         let bytes =
             (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect::<Vec<_>>();
-        php_std::igbinary::unserialize(&bytes::Bytes::from(bytes)).unwrap()
+        php_std::serialize::unserialize(&bytes, &Default::default()).unwrap().value
     };
 
     let documents = documents(text(&values["documentsJson"]));
