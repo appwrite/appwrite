@@ -238,8 +238,8 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
     let error = read.map(|document| document.get("httpPass").cloned()).unwrap_err().to_string();
     assert!(error.contains("but is stored in project console."), "{error}");
 
-    // A handle reads a key once: `shared` has it when the row is gone, a new handle does not, nor one
-    // that read it in a transaction, which might have been rolled back.
+    // A handle reads a key once, in a transaction too: `shared` and `reader` have it when the row is gone, a new
+    // handle does not.
     let reader = platform(&connections, &cache, "platform");
     reader
         .with_transaction(|| async {
@@ -251,10 +251,10 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
     shared.purge_cached_document("variables", "variable").await.unwrap();
     let read = shared.authorization().skip(shared.get_document("variables", "variable", vec![], false)).await;
     assert_eq!(read.unwrap().get("secret"), Some(&Value::from("shared")));
-    for handle in [reader, platform(&connections, &cache, "platform")] {
+    for (handle, kept) in [(reader, true), (platform(&connections, &cache, "platform"), false)] {
         handle.purge_cached_document("schedules", "backup").await.unwrap();
         let read = handle.authorization().skip(handle.get_document("schedules", "backup", vec![], false)).await;
-        assert!(read.is_err(), "a handle without the key read its row's value");
+        assert_eq!(read.is_ok(), kept, "{:?}", read.err());
     }
 }
 
