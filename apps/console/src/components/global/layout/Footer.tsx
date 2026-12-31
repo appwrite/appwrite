@@ -48,6 +48,8 @@ import {
   footerShowSeparatorMd,
   footerShowSocialIcons,
   footerShowTrustBadge,
+  footerShowVersion,
+  footerShowVersionLabel,
 } from '@/components/global/layout/footer-container'
 import { useI18n } from '@/lib/i18n'
 import { useT } from '@/lib/i18n/translate'
@@ -1038,15 +1040,19 @@ export function ConsoleFooter({
           </span>
 
           {serverVersion ? (
-            <>
+            <div className={cn('items-center gap-2', footerShowVersion)}>
               <div className="h-4 w-px shrink-0 bg-border" />
-              <span className="whitespace-nowrap py-1.5 text-[13px] text-muted-foreground">
-                <span className="sr-only @[640px]/footer:not-sr-only">
-                  {t('Version')}
-                </span>{' '}
-                <bdi dir="ltr">{serverVersion}</bdi>
+              <span className="flex items-center gap-1 whitespace-nowrap py-1.5 text-[13px] text-muted-foreground">
+                <span className={footerShowVersionLabel}>{t('Version')}</span>
+                <bdi
+                  dir="ltr"
+                  className="max-w-20 truncate"
+                  title={serverVersion}
+                >
+                  {serverVersion}
+                </bdi>
               </span>
-            </>
+            </div>
           ) : null}
         </div>
       </div>
