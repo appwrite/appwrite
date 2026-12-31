@@ -67,7 +67,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     update::action(
         ctx,
         "google",
-        Update { client_id, client_secret, prompt, enabled, native_client_ids, native_enabled, ..Update::default() },
+        Update { client_id, client_secret, enabled, prompt, native_client_ids, native_enabled, ..Update::default() },
     )
     .await
 }

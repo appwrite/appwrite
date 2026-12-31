@@ -84,7 +84,7 @@ impl Format {
         )
     }
 
-    fn endpoint_changes<'a>(self, extra: &'a Extras) -> Vec<(&'static str, Option<&'a str>)> {
+    fn endpoint_changes(self, extra: &Extras) -> Vec<(&'static str, Option<&str>)> {
         match self {
             Self::Endpoint(member) => vec![(member, extra.endpoint.as_deref())],
             Self::Auth0 => vec![("auth0Domain", extra.endpoint.as_deref())],

@@ -90,7 +90,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
             client_secret,
             prompt,
             enabled,
-            other: Extras { well_known_url, authorization_url, token_url, user_info_url, max_age, ..Extras::default() },
+            other: Extras { authorization_url, well_known_url, token_url, user_info_url, max_age, ..Extras::default() },
             ..Update::default()
         },
     )
