@@ -1,7 +1,7 @@
 //! [`Publisher`] writes what `Broker\Nats` and `Broker\Redis` write.
 //!
-//! `fixtures/broker_nats.json` holds messages PHP's `Broker\Nats` stored, with the codec Cloud
-//! runs (`Compat` over `Json`), recorded by `fixtures/record.php`: their subject, headers and
+//! `fixtures/broker_nats.json` holds messages PHP's `Broker\Nats` stored, with Cloud's default
+//! JSON codec, recorded by `fixtures/record.php`: their subject, headers and
 //! bytes. What this writes decodes to the same values as PHP's bytes, which is all a consumer
 //! reads; the bytes can differ (PHP escapes `/` and non-ASCII characters). That test runs by
 //! default. The rest need servers, so they do not:
