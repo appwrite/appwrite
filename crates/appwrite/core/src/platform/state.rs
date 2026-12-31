@@ -219,12 +219,6 @@ impl State {
         assets::verify(&config.asset(""))?;
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
         let telemetry = crate::telemetry::from_config(&config);
-        let timed = match (&redis.cache, unless_none(&config.redis.cache)) {
-            (Some(cache), Some(dsn)) if config.telemetry_endpoint.is_some() => {
-                Some((cache.connections()[0].clone(), redis_client(&dsn.url())?))
-            }
-            _ => None,
-        };
         let shadow = Shadow::from_env()?;
 
         // Database pools, de-duplicated by server so that `console` and
@@ -280,11 +274,22 @@ impl State {
 
         let mut dedicated = None;
         let mut cache_health = None;
+        let mut timed = None;
         let backends = Backends {
             cache: match redis.cache {
                 Some(connection) => {
+                    let client = redis_client(&config.redis.cache.url())?;
+                    let serving: Vec<_> = connection
+                        .connections()
+                        .iter()
+                        .cloned()
+                        .map(|manager| crate::cache_health::ServingConnection::new(manager, client.clone()))
+                        .collect();
+                    if config.telemetry_endpoint.is_some() {
+                        timed = Some((serving[0].clone(), client));
+                    }
                     let (connection, health) = crate::telemetry::CountedConnection::pool(
-                        connection.connections(),
+                        &serving,
                         &config.redis.cache.host,
                         config.redis.cache.port,
                         telemetry.clone(),
@@ -719,10 +724,10 @@ fn short_wait_connection(dsn: &RedisDsn) -> utopia_cache::redis::RedisResult<Con
 /// round trip while an earlier reply is outstanding on the same socket.
 fn redis_client(url: &str) -> utopia_cache::redis::RedisResult<utopia_cache::redis::Client> {
     use utopia_cache::redis::IntoConnectionInfo;
-    use utopia_cache::redis::io::tcp::TcpSettings;
-    utopia_cache::redis::Client::open(
-        url.into_connection_info()?.set_tcp_settings(TcpSettings::default().set_nodelay(true)),
-    )
+    use utopia_cache::redis::io::tcp::{TcpSettings, socket2::TcpKeepalive};
+    utopia_cache::redis::Client::open(url.into_connection_info()?.set_tcp_settings(
+        TcpSettings::default().set_nodelay(true).set_keepalive(TcpKeepalive::new().with_time(Duration::from_secs(30))),
+    ))
 }
 
 /// `dsn` unless it is `none://`.
@@ -927,6 +932,7 @@ async fn connection_engines(pools: &HashMap<String, Connections>) -> HashMap<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     fn dsn(scheme: &str, port: u16) -> DatabaseDsn {
         DatabaseDsn {
@@ -1180,15 +1186,21 @@ mod tests {
     }
 
     fn tagging_redis_with_ping(received: Received, ping_reply: &'static [u8]) -> u16 {
-        tagging_redis_on(std::net::TcpListener::bind("127.0.0.1:0").unwrap(), received, ping_reply)
+        tagging_redis_on(std::net::TcpListener::bind("127.0.0.1:0").unwrap(), received, ping_reply, None)
     }
 
-    fn tagging_redis_on(listener: std::net::TcpListener, received: Received, ping_reply: &'static [u8]) -> u16 {
+    fn tagging_redis_on(
+        listener: std::net::TcpListener,
+        received: Received,
+        ping_reply: &'static [u8],
+        pause_first: Option<Arc<AtomicBool>>,
+    ) -> u16 {
         use std::io::{BufRead, BufReader, Read, Write};
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
             for (n, stream) in listener.incoming().flatten().enumerate() {
                 let received = received.clone();
+                let pause_first = pause_first.clone();
                 std::thread::spawn(move || {
                     let mut writer = stream.try_clone().unwrap();
                     let mut reader = BufReader::new(stream);
@@ -1219,6 +1231,9 @@ mod tests {
                             _ => b"+OK\r\n",
                         };
                         received.lock().unwrap().push((n, name));
+                        if n == 0 && pause_first.as_ref().is_some_and(|pause| pause.load(Ordering::Relaxed)) {
+                            continue;
+                        }
                         if writer.write_all(reply).is_err() {
                             return;
                         }
@@ -1322,20 +1337,61 @@ mod tests {
     /// cache's commands stay off the spare.
     #[utopia_async::test]
     async fn the_cache_s_connection_is_timed_next_to_a_spare() {
+        use utopia_cache::redis::cmd;
+
         let received = Received::default();
-        let client = redis_client(&local("_APP_CONNECTIONS_CACHE", tagging_redis(received.clone())).url()).unwrap();
-        let serving = ConnectionManager::new(client.clone()).await.unwrap();
-        let telemetry = utopia_telemetry::MemoryTelemetry::new();
+        let pause = Arc::new(AtomicBool::new(false));
+        let port = tagging_redis_on(
+            std::net::TcpListener::bind("127.0.0.1:0").unwrap(),
+            received.clone(),
+            b"+PONG\r\n",
+            Some(pause.clone()),
+        );
+        let client = redis_client(&local("_APP_CONNECTIONS_CACHE", port).url()).unwrap();
+        let manager = ConnectionManager::new(client.clone()).await.unwrap();
+        let serving = crate::cache_health::ServingConnection::new(manager, client.clone());
+        let telemetry = Arc::new(utopia_telemetry::MemoryTelemetry::new());
+        let (mut cache, health) = crate::telemetry::CountedConnection::pool(
+            std::slice::from_ref(&serving),
+            "127.0.0.1",
+            port,
+            telemetry.clone(),
+        );
         let every = Duration::from_millis(20);
-        let timed = crate::telemetry::CacheConnections::every(every, &telemetry, serving.clone(), client);
-        utopia_async::sleep(every * 10).await;
-        drop(timed);
+        let timed = crate::telemetry::CacheConnections::every(every, &*telemetry, serving.clone(), client);
+        let sampled = || {
+            let points =
+                telemetry.points(utopia_telemetry::Kind::Histogram, "cache.connection.ping").unwrap_or_default();
+            ["serving", "spare"].iter().all(|connection| {
+                points.iter().any(|point| format!("{point:?}").contains(&format!("\"{connection}\"")))
+            })
+        };
+        utopia_async::timeout(Duration::from_secs(2), async {
+            while !sampled() {
+                utopia_async::sleep(every).await;
+            }
+        })
+        .await
+        .unwrap();
         let sent: HashSet<usize> = senders(&received, "PING").into_iter().collect();
         assert_eq!(sent.len(), 2, "one connection each: {sent:?}");
-        let points = telemetry.points(utopia_telemetry::Kind::Histogram, "cache.connection.ping").unwrap();
-        for connection in ["serving", "spare"] {
-            assert!(points.iter().any(|p| format!("{p:?}").contains(&format!("\"{connection}\""))), "{points:?}");
-        }
+
+        // The first socket accepts SET and stays connected without answering.
+        pause.store(true, Ordering::Relaxed);
+        assert!(cmd("SET").arg("first").arg("v").exec_async(&mut cache).await.unwrap_err().is_timeout());
+        utopia_async::timeout(Duration::from_secs(8), async {
+            while health.before_update().await {
+                utopia_async::sleep(every).await;
+            }
+        })
+        .await
+        .unwrap();
+
+        cmd("SET").arg("next").arg("v").exec_async(&mut cache).await.unwrap();
+        assert_eq!(senders(&received, "SET"), [0, 2], "each mutation was sent once");
+        assert!(senders(&received, "PING").contains(&2), "recovery probed the replacement");
+        assert!(serving.replace().await.is_err(), "a second replacement waits for the cooldown");
+        drop(timed);
     }
 
     /// A spare that can't connect counts as failed and is tried ever less often, while the cache's
@@ -1363,7 +1419,7 @@ mod tests {
         assert!(timed_pings > failed * 2, "{timed_pings} timed, {failed} failures");
 
         reserved.listen(128).unwrap();
-        tagging_redis_on(reserved.into(), Received::default(), b"+PONG\r\n");
+        tagging_redis_on(reserved.into(), Received::default(), b"+PONG\r\n", None);
         let spare = || pings().iter().any(|p| format!("{p:?}").contains("\"spare\""));
         for _ in 0..200 {
             if spare() {
