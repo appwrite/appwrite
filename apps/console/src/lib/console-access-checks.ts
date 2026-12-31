@@ -185,19 +185,19 @@ export function canManageVideoProfiles(
 }
 
 /** See the DRM providers tab (`project.videos.drm.providers.read`). */
-export function canSeeVideoProviders(
+export function canSeeVideoDrmProviders(
   access: ConsoleAccess,
   features: AccessCheckFeatures,
 ): boolean {
-  return whenOrgRoles(access, features, access.canSeeVideoProviders)
+  return whenOrgRoles(access, features, access.canSeeVideoDrmProviders)
 }
 
 /** Connect, update, and delete DRM providers (`project.videos.drm.providers.write`). */
-export function canManageVideoProviders(
+export function canManageVideoDrmProviders(
   access: ConsoleAccess,
   features: AccessCheckFeatures,
 ): boolean {
-  return whenOrgRoles(access, features, access.canWriteVideoProviders)
+  return whenOrgRoles(access, features, access.canWriteVideoDrmProviders)
 }
 
 /** Turn code review on or off for a repository (`reviews.write`). */

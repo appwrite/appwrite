@@ -19,7 +19,7 @@ import {
   canShowFunctionSecuritySettings,
   canShowSiteSettingsTab,
   canShowVideoSettings,
-  canSeeVideoProviders,
+  canSeeVideoDrmProviders,
   canShowTopicSettingsTab,
   canWriteMonitors,
   canAccessOrgSettingsOverview,
@@ -82,9 +82,8 @@ async function getOrganizationAccess(
   if (!features.orgRoles) return null
 
   try {
-    const { organizationScopesQueryOptions } = await import(
-      '@/lib/react-query/hooks/organizations'
-    )
+    const { organizationScopesQueryOptions } =
+      await import('@/lib/react-query/hooks/organizations')
     const scopes = await queryClient.ensureQueryData(
       organizationScopesQueryOptions(organizationId),
     )
@@ -227,14 +226,14 @@ export async function canAccessVideoSettings(
 }
 
 /** Videos DRM providers. */
-export async function canAccessVideoProviders(
+export async function canAccessVideoDrmProviders(
   queryClient: QueryClient,
   projectId: string,
 ): Promise<boolean> {
   const access = await getProjectAccess(queryClient, projectId)
   if (!access) return true
   const features = getActiveProfileFeatures()
-  return canSeeVideoProviders(access, features)
+  return canSeeVideoDrmProviders(access, features)
 }
 
 /** Messaging topic Settings. */

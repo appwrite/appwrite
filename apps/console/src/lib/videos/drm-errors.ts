@@ -19,27 +19,27 @@ export const VIDEO_DRM_ERROR_DESCRIPTIONS: Record<
   string,
   { message: string; action: VideoDrmErrorAction }
 > = {
-  video_provider_not_found: {
+  video_drm_provider_not_found: {
     message:
       'This DRM provider no longer exists. It may have been deleted in another tab.',
     action: null,
   },
-  video_provider_already_exists: {
+  video_drm_provider_already_exists: {
     message:
       'This project already has a provider of this type. Open it to update its settings.',
     action: null,
   },
-  video_provider_incorrect_type: {
+  video_drm_provider_incorrect_type: {
     message:
       'This provider is of another type. Refresh the page and open it again.',
     action: null,
   },
-  video_provider_missing_credentials: {
+  video_drm_provider_missing_credentials: {
     message:
       'Fill in every required field before you enable this provider, or save it turned off.',
     action: null,
   },
-  video_provider_conflict: {
+  video_drm_provider_conflict: {
     message:
       'Another enabled provider already licenses this DRM system. Turn it off first.',
     action: 'providers',
@@ -71,7 +71,7 @@ export const VIDEO_DRM_ERROR_DESCRIPTIONS: Record<
   },
   video_license_failed: {
     message:
-      'The DRM provider refused the license request. Check its credentials and URL.',
+      'The DRM provider refused the license request. Check its communication key and license service URLs.',
     action: 'providers',
   },
 }
@@ -79,7 +79,14 @@ export const VIDEO_DRM_ERROR_DESCRIPTIONS: Record<
 /** Clear Key routes answer this outside development mode. */
 const CLEARKEY_UNAVAILABLE = {
   message:
-    'Clear Key works only when Appwrite runs in development mode. Use Widevine, PlayReady or FairPlay in production.',
+    'Clear Key works only when Appwrite runs in development mode. Connect Axinom in production.',
+  action: null,
+} as const
+
+/** The provider routes answer this while another change to the project's providers is being saved. */
+const PROVIDERS_LOCKED = {
+  message:
+    'Another change to the DRM providers of this project is being saved. Try again in a moment.',
   action: null,
 } as const
 
@@ -92,11 +99,12 @@ const RATE_LIMITED = {
 /**
  * The description of a DRM refusal, or null when `error` is not one.
  * `context.clearKey` reads `general_not_implemented` as the Clear Key refusal;
+ * `context.providers` reads a locked resource as the provider routes' own;
  * `context.license` reads a rate limit as the license routes' own.
  */
 export function describeVideoDrmError(
   error: unknown,
-  context: { clearKey?: boolean; license?: boolean } = {},
+  context: { clearKey?: boolean; providers?: boolean; license?: boolean } = {},
 ): VideoDrmErrorDescription | null {
   const { type } = getAppwriteErrorInfo(error)
   if (!type) return null
@@ -104,6 +112,8 @@ export function describeVideoDrmError(
   if (known) return { type, ...known }
   if (context.clearKey && type === 'general_not_implemented')
     return { type, ...CLEARKEY_UNAVAILABLE }
+  if (context.providers && type === 'general_resource_locked')
+    return { type, ...PROVIDERS_LOCKED }
   if (context.license && type === 'general_rate_limit_exceeded')
     return { type, ...RATE_LIMITED }
   return null

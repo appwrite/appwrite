@@ -8,30 +8,32 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { useSaveVideoProvider } from '@/lib/react-query/hooks'
+import { useSaveVideoDrmProvider } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
-import { VIDEO_PROVIDER_LABELS, type VideoProviderType } from '@/lib/videos/drm'
+import {
+  VIDEO_DRM_PROVIDER_LABELS,
+  type VideoDrmProviderType,
+} from '@/lib/videos/drm'
 import { describeVideoDrmError } from '@/lib/videos/drm-errors'
 import {
-  getVideoProviderFieldErrors,
-  getVideoProviderForm,
-  hasVideoProviderChanges,
-  isVideoProviderEndpointChanged,
-  toVideoProviderParams,
-  type VideoProviderForm,
+  getVideoDrmProviderFieldErrors,
+  getVideoDrmProviderForm,
+  hasVideoDrmProviderChanges,
+  isVideoDrmProviderEndpointChanged,
+  toVideoDrmProviderParams,
+  type VideoDrmProviderForm,
 } from '@/lib/videos/drm-providers'
 import { ProviderFields } from './ProviderFields'
 
-/** What each provider licenses, shown under the drawer title and on its card. */
-export const VIDEO_PROVIDER_DESCRIPTIONS: Record<VideoProviderType, string> = {
-  widevine:
-    'Licenses protected DASH and CMAF videos in Chrome, Firefox and Edge, and on Android.',
-  playready:
-    'Licenses protected DASH and CMAF videos in Edge on Windows, and on Xbox and smart TVs.',
-  fairplay:
-    'Licenses protected CMAF videos in Safari and on Apple devices, through your own key server.',
+/** What each provider type is, shown under the drawer title. */
+export const VIDEO_DRM_PROVIDER_DESCRIPTIONS: Record<
+  VideoDrmProviderType,
+  string
+> = {
+  axinom:
+    'Licenses protected videos through your Axinom DRM tenant: Widevine, PlayReady and FairPlay, each when you give its license service.',
   clearkey:
     'Licenses protected videos in any browser without protecting the key. For development only.',
 }
@@ -40,12 +42,12 @@ type Props = {
   open: boolean
   onOpenChange: (open: boolean) => void
   projectId: string
-  type: VideoProviderType | null
+  type: VideoDrmProviderType | null
   /** The connected provider of `type`, or null to connect one. */
-  provider: Models.VideoProvider | null
+  provider: Models.VideoDrmProvider | null
   canWrite: boolean
   writeDisabledReason?: string
-  onDelete: (provider: Models.VideoProvider) => void
+  onDelete: (provider: Models.VideoDrmProvider) => void
   /** Called when the API says Clear Key is not available on this instance. */
   onClearKeyUnavailable: () => void
 }
@@ -62,8 +64,8 @@ export function ProviderDrawer({
   onClearKeyUnavailable,
 }: Props) {
   const t = useT()
-  const saveMutation = useSaveVideoProvider(projectId)
-  const [form, setForm] = useState<VideoProviderForm | null>(null)
+  const saveMutation = useSaveVideoDrmProvider(projectId)
+  const [form, setForm] = useState<VideoDrmProviderForm | null>(null)
   const [validationTouched, setValidationTouched] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
 
@@ -74,7 +76,7 @@ export function ProviderDrawer({
   if (session !== formSession) {
     setFormSession(session)
     if (session && type) {
-      setForm(getVideoProviderForm(type, provider))
+      setForm(getVideoDrmProviderForm(type, provider))
       setValidationTouched(false)
       setApiError(null)
     }
@@ -82,7 +84,7 @@ export function ProviderDrawer({
 
   const fieldErrors = useMemo(
     () =>
-      type && form ? getVideoProviderFieldErrors(type, form, provider) : {},
+      type && form ? getVideoDrmProviderFieldErrors(type, form, provider) : {},
     [type, form, provider],
   )
 
@@ -94,17 +96,17 @@ export function ProviderDrawer({
     )
   }
 
-  const label = VIDEO_PROVIDER_LABELS[type]
+  const label = VIDEO_DRM_PROVIDER_LABELS[type]
   const updating = Boolean(provider)
   const changed = provider
-    ? hasVideoProviderChanges(type, form, provider)
+    ? hasVideoDrmProviderChanges(type, form, provider)
     : true
   const pending = saveMutation.isPending
   const fieldsDisabled = pending || !canWrite
   const visibleErrors = validationTouched ? fieldErrors : {}
   const turningOff = Boolean(provider?.enabled) && !form.enabled
 
-  const patch = (next: Partial<VideoProviderForm>) => {
+  const patch = (next: Partial<VideoDrmProviderForm>) => {
     setForm((current) => (current ? { ...current, ...next } : current))
     setApiError(null)
   }
@@ -116,7 +118,7 @@ export function ProviderDrawer({
       {
         type,
         providerId: provider?.$id,
-        params: toVideoProviderParams(type, form, provider),
+        params: toVideoDrmProviderParams(type, form, provider),
       },
       {
         onSuccess: () => {
@@ -128,6 +130,7 @@ export function ProviderDrawer({
         onError: (error) => {
           const described = describeVideoDrmError(error, {
             clearKey: type === 'clearkey',
+            providers: true,
           })
           if (described?.type === 'general_not_implemented') {
             onClearKeyUnavailable()
@@ -147,7 +150,7 @@ export function ProviderDrawer({
       open={open}
       onOpenChange={onOpenChange}
       title={label}
-      description={t(VIDEO_PROVIDER_DESCRIPTIONS[type])}
+      description={t(VIDEO_DRM_PROVIDER_DESCRIPTIONS[type])}
       maxWidth="sm:max-w-lg"
       disableAutoFocus
     >
@@ -215,7 +218,7 @@ export function ProviderDrawer({
                 onChange={patch}
                 errors={visibleErrors}
                 updating={updating}
-                secretsRequired={isVideoProviderEndpointChanged(form, provider)}
+                keyRequired={isVideoDrmProviderEndpointChanged(form, provider)}
                 disabled={fieldsDisabled}
               />
 

@@ -25,7 +25,7 @@ import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
   canManageVideoProfiles,
-  canSeeVideoProviders,
+  canSeeVideoDrmProviders,
 } from '@/lib/console-access-checks'
 import {
   useDeleteVideoProfile,
@@ -308,7 +308,7 @@ export function View() {
   const tabs = useMemo(
     () =>
       getVideosServiceTabs(projectId, {
-        showProviders: canSeeVideoProviders(access, features),
+        showProviders: canSeeVideoDrmProviders(access, features),
       }).map((tab) => ({
         ...tab,
         label: t(tab.label),

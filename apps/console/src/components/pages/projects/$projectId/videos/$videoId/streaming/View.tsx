@@ -26,11 +26,11 @@ import {
 } from '@/lib/react-query/hooks'
 import type { VideoGlossaryTerm } from '@/lib/videos/glossary'
 import {
+  getLicensingVideoDrmSystems,
   getVideoOutputDrmSystems,
   getVideoEncryption,
   isVideoProtected,
-  VIDEO_PROVIDER_LABELS,
-  type VideoDrmSystem,
+  VIDEO_DRM_SYSTEM_LABELS,
 } from '@/lib/videos/drm'
 import { useProtectedOutputs } from '../../_components/useProtectedOutputs'
 import {
@@ -204,19 +204,16 @@ function LicenseUrlsCard({
   projectId: string
   videoId: string
   readyByOutput: Record<string, number>
-  providers: Models.VideoProvider[] | null
+  providers: Models.VideoDrmProvider[] | null
 }) {
   const t = useT()
-  // Systems the project licenses, or every system when the providers cannot be read.
-  const licensed = (system: VideoDrmSystem) =>
-    !providers ||
-    providers.some(
-      (provider) => provider.enabled && provider.provider === system,
-    )
+  // The systems the project licenses for each output, or every system that
+  // plays it when that is not known.
   const rows = (['cmaf', 'dash'] as const).flatMap((output) =>
-    getVideoOutputDrmSystems(output)
-      .filter(licensed)
-      .map((system) => ({ output, system })),
+    (
+      getLicensingVideoDrmSystems(output, providers) ??
+      getVideoOutputDrmSystems(output)
+    ).map((system) => ({ output, system })),
   )
   return (
     <VideoSectionCard
@@ -243,7 +240,7 @@ function LicenseUrlsCard({
           {rows.map(({ output, system }) => (
             <VideoUrlRow
               key={`${output}-${system}`}
-              label={VIDEO_PROVIDER_LABELS[system]}
+              label={VIDEO_DRM_SYSTEM_LABELS[system]}
               meta={output.toUpperCase()}
               url={getVideoLicenseUrl(projectId, videoId, output, system)}
               openable={false}

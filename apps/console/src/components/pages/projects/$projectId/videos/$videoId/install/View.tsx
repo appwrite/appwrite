@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/select'
 import { useProjectVideo, useVideoRenditions } from '@/lib/react-query/hooks'
 import {
+  getLicensingVideoDrmSystems,
   getVideoEncryption,
   getVideoOutputDrmSystems,
   isVideoProtected,
@@ -152,21 +153,18 @@ export function View() {
     if (!isProtected) return undefined
     const output = format === 'dash' ? 'dash' : 'cmaf'
     const servers: PlayerDrmServers = {}
-    for (const system of getVideoOutputDrmSystems(output)) {
+    // Every system that plays the output when the licensed ones are not known.
+    const licensed =
+      getLicensingVideoDrmSystems(output, providers) ??
+      getVideoOutputDrmSystems(output)
+    for (const system of licensed) {
       if (system === 'fairplay') continue
-      const licensed =
-        !providers ||
-        providers.some(
-          (provider) => provider.enabled && provider.provider === system,
-        )
-      if (licensed) {
-        servers[KEY_SYSTEMS[system]] = getVideoLicenseUrl(
-          projectId,
-          videoId,
-          output,
-          system,
-        )
-      }
+      servers[KEY_SYSTEMS[system]] = getVideoLicenseUrl(
+        projectId,
+        videoId,
+        output,
+        system,
+      )
     }
     return servers
   }, [isProtected, format, providers, projectId, videoId])

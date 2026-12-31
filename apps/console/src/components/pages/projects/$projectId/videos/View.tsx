@@ -27,7 +27,7 @@ import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   canCreateVideo,
-  canSeeVideoProviders,
+  canSeeVideoDrmProviders,
 } from '@/lib/console-access-checks'
 import {
   Dependencies,
@@ -339,7 +339,7 @@ export function View() {
   const tabs: Tab[] = useMemo(
     () =>
       getVideosServiceTabs(projectId, {
-        showProviders: canSeeVideoProviders(access, features),
+        showProviders: canSeeVideoDrmProviders(access, features),
       }).map((tab) => ({
         ...tab,
         label: t(tab.label),

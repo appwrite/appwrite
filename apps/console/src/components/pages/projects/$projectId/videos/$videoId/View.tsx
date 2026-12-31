@@ -23,11 +23,8 @@ import {
   videoSourceHasAudio,
 } from '@/lib/react-query/hooks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import { canManageVideoProviders } from '@/lib/console-access-checks'
-import {
-  formatBitrate,
-  formatResolution,
-} from '@/lib/utils/video-format'
+import { canManageVideoDrmProviders } from '@/lib/console-access-checks'
+import { formatBitrate, formatResolution } from '@/lib/utils/video-format'
 import { useT } from '@/lib/i18n/translate'
 
 export type VideoOverviewInitialData = {
@@ -78,7 +75,7 @@ export function View({ initialData }: ViewProps = {}) {
         video={video}
         renditions={renditions}
         variant="featured"
-        drmLinks={canManageVideoProviders(access, features)}
+        drmLinks={canManageVideoDrmProviders(access, features)}
       />
     </VideoPage>
   )
@@ -300,4 +297,3 @@ function FactGroup({
     </div>
   )
 }
-

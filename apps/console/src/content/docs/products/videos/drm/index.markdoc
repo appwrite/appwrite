@@ -1,16 +1,16 @@
 ---
 layout: article
 title: Protect videos with DRM
-description: Encrypt a video's renditions and license them through your own Widevine, PlayReady and FairPlay accounts, so only viewers you allow can play it.
+description: Encrypt a video's renditions and license them through your own DRM provider, for Widevine, PlayReady and FairPlay, so only viewers you allow can play it.
 ---
 
 [Permissions](/docs/products/videos/permissions) decide who may request a video's streams, but a viewer who can request the segments can also keep them. DRM closes that gap: Appwrite encrypts a protected video's renditions, and a player can only decrypt them with a license that your DRM provider issues to one viewer's device.
 
-You bring your own DRM accounts. Appwrite keeps the keys, adds DRM signalling to the manifests it serves, and asks your provider for a license only after it checks that the viewer may read the video.
+You bring your own DRM provider. Appwrite keeps the keys, adds DRM signalling to the manifests it serves, and asks your provider for a license only after it checks that the viewer may read the video.
 
 # How it works {% #how-it-works %}
 
-1. **Connect your DRM providers.** Add each account under **Videos** > **DRM providers**. Credentials are stored encrypted and never returned.
+1. **Connect a DRM provider.** Add it under **Videos** > **DRM providers**. Its secret is stored encrypted and never returned.
 2. **Protect a video.** Choose **DRM** when you create the video, or in its **Settings** before it has renditions.
 3. **Create renditions.** Appwrite makes one content key per video and output, encrypts the renditions with it, and stores only encrypted segments.
 4. **Play.** The video's DASH manifests name every DRM system your project licenses, with its license URL. The player sends the license request the browser's DRM module writes, Appwrite checks the viewer's read access, and your provider returns a license for that device.
@@ -21,59 +21,35 @@ Revoking read access stops new licenses at once. A license already issued lasts 
 
 A protected video is encrypted per [output](/docs/products/videos/outputs):
 
-| Output | Encryption | Licensed by |
+| Output | Encryption | Plays with |
 |---|---|---|
 | CMAF | `cbcs` | Widevine, PlayReady, FairPlay |
 | DASH | `cenc` | Widevine, PlayReady |
 | HLS | Not available | HLS segments are MPEG-TS, which DRM does not cover. CMAF plays in HLS players too. |
 
-Renditions show their encryption in the **Renditions** tab. A rendition can only be created when an enabled provider licenses its output.
+Renditions show their encryption in the **Renditions** tab. A rendition can only be created when an enabled provider licenses a DRM system that plays its output.
 
 # Connect a provider {% #connect-a-provider %}
 
-Open **Videos** > **DRM providers**, select a provider, enter its settings, and click **Connect**. A project connects one account per DRM system. Turning a provider off stops its licenses without deleting its settings.
+Open **Videos** > **DRM providers**, select a provider, enter its settings, and click **Connect**. A project connects one provider of each type. Turning a provider off stops its licenses without deleting its settings.
 
 {% tabs %}
 
-{% tabsitem #widevine title="Widevine" %}
-Widevine plays protected videos in Chrome, Firefox and Edge, and on Android.
+{% tabsitem #axinom title="Axinom" %}
+Axinom DRM runs one license service per DRM system: Widevine for Chrome, Firefox, Edge and Android, PlayReady for Edge on Windows, Xbox and smart TVs, and FairPlay for Safari and Apple devices. Appwrite forwards a device's license request to the service of its DRM system, with a message signed with your tenant's communication key that carries the video's content key.
 
-- **Account name**: the provider name Google gave your Widevine account.
-- **Signing key** and **Signing IV**: the 64 and 32 hex characters that sign each license request.
-- **License service URL**: leave empty for Google's production service. Google's published test account (`widevine_test`) uses `https://license.uat.widevine.com`.
-- **License duration**: seconds a license stays usable on a device. Empty uses your account's policy.
-{% /tabsitem %}
+- **Communication key ID** and **Communication key**: the communication key of your Axinom DRM tenant. The ID is a GUID and the key is 32 bytes in base64. The key is stored encrypted and never returned.
+- **Widevine**, **PlayReady** and **FairPlay license service URL**: the license services of your tenant. Each is optional, and the provider licenses the DRM systems you fill in.
+- **FairPlay certificate**: your FairPlay Streaming certificate from Apple, as a `.cer` file or base64. It is needed with the FairPlay URL, because Apple devices fetch it from Appwrite before they ask for a license. Never use the private key.
+- **License duration**: seconds a license stays usable on a device. Empty leaves it to your tenant's policy.
 
-{% tabsitem #playready title="PlayReady" %}
-PlayReady plays protected videos in Edge on Windows, and on Xbox and smart TVs.
-
-- **License server URL**: Appwrite forwards each license request to it, with the content key in the URL. The URL must carry `{key:base64}` or `{key:hex}`, and may carry `{kid}`, `{kid:base64}` and `{type}`.
-
-Microsoft's test server takes a URL such as:
+A license service URL looks like this, with `widevine`, `playready` or `fairplay` for the DRM system:
 
 ```text
-https://test.playready.microsoft.com/service/rightsmanager.asmx?cfg=(kid:{kid},contentkey:{key:base64},ckt:{type})
-```
-{% /tabsitem %}
-
-{% tabsitem #fairplay title="FairPlay" %}
-FairPlay plays protected CMAF videos in Safari and on Apple devices. Apple runs no license service, so the license comes from your own key server, built with your FairPlay Streaming credentials.
-
-- **Application certificate**: the certificate Apple issued your account, as a `.cer` file or base64. Apple devices fetch it from Appwrite before they ask for a license.
-- **Key server URL**: Appwrite posts each license request to it.
-- **Shared secret**: at least 32 characters. Appwrite signs every request to your key server with it.
-
-Appwrite sends your key server one JSON request per license:
-
-```http
-POST <key server URL>
-Content-Type: application/json
-X-Signature: <hex HMAC-SHA256 of the body, keyed with the shared secret>
-
-{"spc": "<the device's request, base64>", "keyId": "<hex>", "key": "<hex>", "iv": "<hex>", "duration": 3600}
+https://<TENANT>.drm-widevine-licensing.axprod.net/AcquireLicense
 ```
 
-Your key server checks the signature, builds the license (CKC) for that key and IV, and answers `200` with it.
+Changing a license service URL needs the communication key again, because a stored key only signs for the service it was given for.
 {% /tabsitem %}
 
 {% tabsitem #clearkey title="Clear Key" %}
@@ -141,8 +117,8 @@ FairPlay plays only the CMAF output, through its HLS playlist (`outputs/cmaf/mas
 | `video_protection_in_use` | 409 | Protection cannot change while the video has renditions. |
 | `video_key_not_found` | 404 | The output has no key yet: wait for a rendition to be ready. |
 | `video_license_not_valid` | 400 | The license request is not what the browser's DRM module wrote. |
-| `video_license_failed` | 424 | Your DRM provider refused or failed the request. Check its credentials and URL. |
-| `video_provider_conflict` | 409 | Another enabled provider already licenses this DRM system. |
-| `video_provider_missing_credentials` | 400 | A provider cannot be enabled until every credential is set. |
+| `video_license_failed` | 424 | Your DRM provider refused or failed the request. Check its communication key and license service URLs. |
+| `video_drm_provider_conflict` | 409 | Another enabled provider already licenses one of the same DRM systems. |
+| `video_drm_provider_missing_credentials` | 400 | A provider cannot be enabled until everything its type needs is set. |
 
 Each viewer can send 60 license requests a minute for one video.

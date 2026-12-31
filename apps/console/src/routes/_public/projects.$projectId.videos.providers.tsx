@@ -1,9 +1,9 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { View } from '@/components/pages/projects/$projectId/videos/providers/View'
-import { canAccessVideoProviders } from '@/lib/console-rbac-loader'
+import { canAccessVideoDrmProviders } from '@/lib/console-rbac-loader'
 import {
   projectQueryOptions,
-  videoProvidersQueryOptions,
+  videoDrmProvidersQueryOptions,
 } from '@/lib/react-query/hooks'
 import { pageTitle } from '@/lib/utils/page-title'
 
@@ -16,7 +16,7 @@ export const Route = createFileRoute(
     const { projectId } = params
     const { queryClient } = context
 
-    const canAccess = await canAccessVideoProviders(queryClient, projectId)
+    const canAccess = await canAccessVideoDrmProviders(queryClient, projectId)
     if (!canAccess) {
       throw redirect({
         to: '/projects/$projectId/videos',
@@ -28,7 +28,7 @@ export const Route = createFileRoute(
     await queryClient.ensureQueryData(projectQueryOptions(projectId))
     // The page renders its own error state with a retry.
     await queryClient
-      .ensureQueryData(videoProvidersQueryOptions(projectId))
+      .ensureQueryData(videoDrmProvidersQueryOptions(projectId))
       .catch(() => null)
   },
   component: View,

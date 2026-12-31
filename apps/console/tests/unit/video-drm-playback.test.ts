@@ -517,13 +517,13 @@ describe('describing a protected playback failure', () => {
     ).toBeNull()
   })
 
-  test('blames the FairPlay key server when the browser cannot use its answer', () => {
+  test('blames the FairPlay certificate when the browser cannot use the FairPlay license', () => {
     expect(
       describeDashFailure({ code: 6008, data: [] }, 'console', {
         fairPlay: true,
       }),
     ).toMatchObject({
-      message: DRM_FAILURE_COPY.keyServer,
+      message: DRM_FAILURE_COPY.fairPlayLicense,
       action: 'providers',
     })
   })

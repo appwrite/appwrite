@@ -28,8 +28,8 @@ import {
 } from '@appwrite.io/console'
 import { withAdminMode } from '@/lib/appwrite/admin-resource-url'
 import { getProjectApiEndpoint, sdk } from '@/lib/appwrite/sdk'
-import type { VideoProviderType } from '@/lib/videos/drm'
-import type { VideoProviderParams } from '@/lib/videos/drm-providers'
+import type { VideoDrmProviderType } from '@/lib/videos/drm'
+import type { VideoDrmProviderParams } from '@/lib/videos/drm-providers'
 import {
   publicHlsPlayback,
   type PublicHlsPlayback,
@@ -99,11 +99,7 @@ export function getVideoEncodingStatus(
  * report an empty status; treat those as possibly ready.
  */
 export type VideoTimelineState =
-  | 'processing'
-  | 'ready'
-  | 'skipped'
-  | 'error'
-  | 'unknown'
+  'processing' | 'ready' | 'skipped' | 'error' | 'unknown'
 
 export function getVideoTimelineState(
   video: Pick<Models.Video, 'timelineStatus'> | null | undefined,
@@ -162,7 +158,7 @@ export const videoKeys = {
   profiles: (projectId: string | null | undefined) =>
     ['video-profiles', 'project', projectId] as const,
   providers: (projectId: string | null | undefined) =>
-    ['video-providers', 'project', projectId] as const,
+    ['video-drm-providers', 'project', projectId] as const,
   codecs: (projectId: string | null | undefined) =>
     ['video-codecs', 'project', projectId] as const,
   timeline: (
@@ -265,10 +261,10 @@ export async function fetchVideoProfiles(
  * The project's DRM providers. A project has at most one per type, so one page
  * holds them all.
  */
-export async function fetchVideoProviders(
+export async function fetchVideoDrmProviders(
   projectId: string,
-): Promise<Models.VideoProviderList> {
-  return sdk.forProject(projectId).project.listVideoProviders({
+): Promise<Models.VideoDrmProviderList> {
+  return sdk.forProject(projectId).project.listVideoDrmProviders({
     queries: [Query.limit(VIDEO_PROFILES_LIMIT)],
   })
 }
@@ -557,13 +553,13 @@ export function videoProfilesQueryOptions(
   })
 }
 
-export function videoProvidersQueryOptions(
+export function videoDrmProvidersQueryOptions(
   projectId: string | null | undefined,
   options: { enabled?: boolean } = {},
 ) {
   return queryOptions({
     queryKey: videoKeys.providers(projectId),
-    queryFn: () => fetchVideoProviders(projectId!),
+    queryFn: () => fetchVideoDrmProviders(projectId!),
     enabled: !!projectId && options.enabled !== false,
     ...PREFETCHED_QUERY_DEFAULTS,
   })
@@ -703,11 +699,11 @@ export function useVideoCodecs(projectId: string | null | undefined) {
 }
 
 /** The project's DRM providers; pass `enabled: false` when the caller cannot read them. */
-export function useVideoProviders(
+export function useVideoDrmProviders(
   projectId: string | null | undefined,
   options: { enabled?: boolean } = {},
 ) {
-  return useQuery(videoProvidersQueryOptions(projectId, options))
+  return useQuery(videoDrmProvidersQueryOptions(projectId, options))
 }
 
 // ---------------------------------------------------------------------------
@@ -994,9 +990,9 @@ export function useCreateVideoProfiles(projectId: string | null | undefined) {
 
 /**
  * Connect a DRM provider of `type`, or update `providerId` with only the
- * changed settings and the secrets that were typed.
+ * changed settings, and the communication key when it was typed.
  */
-export function useSaveVideoProvider(projectId: string | null | undefined) {
+export function useSaveVideoDrmProvider(projectId: string | null | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({
@@ -1004,44 +1000,23 @@ export function useSaveVideoProvider(projectId: string | null | undefined) {
       providerId,
       params,
     }: {
-      type: VideoProviderType
+      type: VideoDrmProviderType
       providerId?: string
-      params: VideoProviderParams
+      params: VideoDrmProviderParams
     }) => {
       const project = sdk.forProject(projectId!).project
-      const { name, enabled } = params
+      const { name, enabled, ...axinom } = params
       if (providerId) {
         switch (type) {
-          case 'widevine':
-            return project.updateWidevineVideoProvider({
+          case 'axinom':
+            return project.updateAxinomVideoDrmProvider({
               providerId,
               name,
               enabled,
-              signer: params.signer,
-              secret: params.secret,
-              iv: params.iv,
-              endpoint: params.endpoint,
-              duration: params.duration,
-            })
-          case 'playready':
-            return project.updatePlayReadyVideoProvider({
-              providerId,
-              name,
-              enabled,
-              endpoint: params.endpoint,
-            })
-          case 'fairplay':
-            return project.updateFairPlayVideoProvider({
-              providerId,
-              name,
-              enabled,
-              certificate: params.certificate,
-              endpoint: params.endpoint,
-              secret: params.secret,
-              duration: params.duration,
+              ...axinom,
             })
           case 'clearkey':
-            return project.updateClearKeyVideoProvider({
+            return project.updateClearKeyVideoDrmProvider({
               providerId,
               name,
               enabled,
@@ -1050,36 +1025,17 @@ export function useSaveVideoProvider(projectId: string | null | undefined) {
       }
       const id = ID.unique()
       switch (type) {
-        case 'widevine':
-          return project.createWidevineVideoProvider({
+        case 'axinom':
+          return project.createAxinomVideoDrmProvider({
             providerId: id,
             name,
             enabled,
-            signer: params.signer ?? '',
-            secret: params.secret ?? '',
-            iv: params.iv ?? '',
-            endpoint: params.endpoint,
-            duration: params.duration,
-          })
-        case 'playready':
-          return project.createPlayReadyVideoProvider({
-            providerId: id,
-            name,
-            enabled,
-            endpoint: params.endpoint ?? '',
-          })
-        case 'fairplay':
-          return project.createFairPlayVideoProvider({
-            providerId: id,
-            name,
-            enabled,
-            certificate: params.certificate ?? '',
-            endpoint: params.endpoint ?? '',
-            secret: params.secret ?? '',
-            duration: params.duration,
+            ...axinom,
+            communicationKeyId: axinom.communicationKeyId ?? '',
+            communicationKey: axinom.communicationKey ?? '',
           })
         case 'clearkey':
-          return project.createClearKeyVideoProvider({
+          return project.createClearKeyVideoDrmProvider({
             providerId: id,
             name,
             enabled,
@@ -1094,11 +1050,13 @@ export function useSaveVideoProvider(projectId: string | null | undefined) {
   })
 }
 
-export function useDeleteVideoProvider(projectId: string | null | undefined) {
+export function useDeleteVideoDrmProvider(
+  projectId: string | null | undefined,
+) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (providerId: string) =>
-      sdk.forProject(projectId!).project.deleteVideoProvider({ providerId }),
+      sdk.forProject(projectId!).project.deleteVideoDrmProvider({ providerId }),
     onSuccess: async () => {
       await queryClient.refetchQueries({
         queryKey: videoKeys.providers(projectId),

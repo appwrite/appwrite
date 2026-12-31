@@ -3871,6 +3871,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 6
   },
   {
+    "slug": "products/videos/drm",
+    "title": "Protect videos with DRM",
+    "description": "Encrypt a video's renditions and license them through your own DRM provider, for Widevine, PlayReady and FairPlay, so only viewers you allow can play it.",
+    "layout": "article",
+    "readingTimeMinutes": 5
+  },
+  {
     "slug": "products/videos/inspector",
     "title": "Inspect playback",
     "description": "Use the Appwrite Videos inspector to watch a playback session's experience score, buffer, bitrate, network requests, and manifests.",

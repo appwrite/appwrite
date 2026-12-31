@@ -226,10 +226,7 @@ export function playsOnlyFairPlay(support: DrmSupport | null): boolean {
 }
 
 export type DrmBlockReason =
-  | 'insecure'
-  | 'unsupported'
-  | 'fairplay-needs-cmaf'
-  | 'embed-policy'
+  'insecure' | 'unsupported' | 'fairplay-needs-cmaf' | 'embed-policy'
 
 /**
  * How a protected video plays: through a DASH manifest, or with FairPlay
@@ -386,14 +383,14 @@ export const DRM_FAILURE_COPY = {
   unreachable:
     'The license server could not be reached. Check your connection and try again.',
   noSystem:
-    'This browser has none of the DRM systems this project licenses. Watch in another browser, or enable another provider.',
+    'This browser has none of the DRM systems this project licenses. Watch in another browser, or license its DRM system in DRM providers.',
   cdm: 'The browser could not start its DRM module. Check that protected content is allowed in its settings, then try again.',
   rejected:
     'The browser could not use the license for this video. The provider may use another key or test environment.',
   certificate:
-    'The browser refused the FairPlay certificate. Check the certificate in the FairPlay provider.',
-  keyServer:
-    "The browser could not use the key server's answer. Check that the FairPlay provider's certificate matches its key server.",
+    'The browser refused the FairPlay certificate. Check the FairPlay certificate of your DRM provider.',
+  fairPlayLicense:
+    "The browser could not use the FairPlay license. Check that your DRM provider's FairPlay certificate belongs to the FairPlay account its license service uses.",
   expired: 'The license for this video expired. Try again to get a new one.',
   restricted:
     'The license does not allow playback on this display. Disconnect external displays, then try again.',
@@ -510,7 +507,7 @@ export function describeDashFailure(
     case CODE.LICENSE_RESPONSE_REJECTED:
       return plain(
         context.fairPlay
-          ? DRM_FAILURE_COPY.keyServer
+          ? DRM_FAILURE_COPY.fairPlayLicense
           : DRM_FAILURE_COPY.rejected,
         toProviders,
       )

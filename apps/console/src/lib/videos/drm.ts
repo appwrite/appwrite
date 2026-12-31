@@ -2,29 +2,45 @@ import { VideoOutput, VideoProtection, type Models } from '@appwrite.io/console'
 
 /**
  * Video DRM: which outputs a protected video can have, how each is encrypted,
- * and which of the project's DRM providers can license it.
+ * and which DRM systems the project's providers license.
  *
  * A protected video is encrypted once per output with a key Appwrite makes:
  * `dash` with `cenc`, `cmaf` with `cbcs`. HLS is MPEG-TS, which these schemes
- * do not cover, so a protected video has no `hls` output. The tables mirror the
- * API's (`Protection::PLAYS` in the video package).
+ * do not cover, so a protected video has no `hls` output.
+ *
+ * A provider is not a DRM system. One provider licenses the systems it is set
+ * up for, and a device asks for a license by system, so everything here that
+ * decides what plays is worked out in systems. The rules mirror the API's
+ * (`Appwrite\Video\Provider`).
  */
 
 export type VideoDrmSystem = 'widevine' | 'playready' | 'fairplay' | 'clearkey'
 
 export type VideoEncryption = '' | 'cenc' | 'cbcs'
 
-export type VideoProviderType = VideoDrmSystem
+/** The provider types this Console can connect. */
+export type VideoDrmProviderType = 'axinom' | 'clearkey'
 
-/** Providers in the order the Console lists them. Clear Key is for development only. */
-export const VIDEO_PROVIDER_TYPES: VideoProviderType[] = [
+/** Provider types in the order the Console lists them. Clear Key is for development only. */
+export const VIDEO_DRM_PROVIDER_TYPES: VideoDrmProviderType[] = [
+  'axinom',
+  'clearkey',
+]
+
+export const VIDEO_DRM_PROVIDER_LABELS: Record<VideoDrmProviderType, string> = {
+  axinom: 'Axinom',
+  clearkey: 'Clear Key',
+}
+
+/** DRM systems in the order the Console names them. */
+export const VIDEO_DRM_SYSTEMS: VideoDrmSystem[] = [
   'widevine',
   'playready',
   'fairplay',
   'clearkey',
 ]
 
-export const VIDEO_PROVIDER_LABELS: Record<VideoProviderType, string> = {
+export const VIDEO_DRM_SYSTEM_LABELS: Record<VideoDrmSystem, string> = {
   widevine: 'Widevine',
   playready: 'PlayReady',
   fairplay: 'FairPlay',
@@ -65,67 +81,114 @@ export function getVideoOutputDrmSystems(output: string): VideoDrmSystem[] {
   return encryption ? VIDEO_DRM_SYSTEMS_BY_ENCRYPTION[encryption] : []
 }
 
-export function isVideoProviderType(
+export function isVideoDrmProviderType(
   value: unknown,
-): value is VideoProviderType {
+): value is VideoDrmProviderType {
   return (
     typeof value === 'string' &&
-    (VIDEO_PROVIDER_TYPES as string[]).includes(value)
+    (VIDEO_DRM_PROVIDER_TYPES as string[]).includes(value)
   )
 }
 
-export type VideoProviderOptions = {
-  signer?: string
-  endpoint?: string
+export type VideoDrmProviderOptions = {
+  communicationKeyId?: string
+  widevineEndpoint?: string
+  playreadyEndpoint?: string
+  fairplayEndpoint?: string
+  fairplayCertificate?: string
   duration?: number
 }
 
 /** The provider's non-secret settings. The API types `options` as free JSON. */
-export function readVideoProviderOptions(
-  provider: Pick<Models.VideoProvider, 'options'>,
-): VideoProviderOptions {
+export function readVideoDrmProviderOptions(
+  provider: Pick<Models.VideoDrmProvider, 'options'>,
+): VideoDrmProviderOptions {
   const options = (provider.options ?? {}) as Record<string, unknown>
+  const text = (name: string) => {
+    const value = options[name]
+    return typeof value === 'string' && value !== '' ? value : undefined
+  }
   return {
-    signer: typeof options.signer === 'string' ? options.signer : undefined,
-    endpoint:
-      typeof options.endpoint === 'string' ? options.endpoint : undefined,
+    communicationKeyId: text('communicationKeyId'),
+    widevineEndpoint: text('widevineEndpoint'),
+    playreadyEndpoint: text('playreadyEndpoint'),
+    fairplayEndpoint: text('fairplayEndpoint'),
+    fairplayCertificate: text('fairplayCertificate'),
     duration:
       typeof options.duration === 'number' ? options.duration : undefined,
   }
 }
 
 /**
- * The enabled provider types that can license `output`, or null when the
- * providers are unknown (no read access, or not loaded).
+ * The DRM systems a provider licenses once it is enabled. Axinom runs one
+ * license service per system, so it licenses the systems it has a service for,
+ * and FairPlay only with the certificate a device needs before it can ask.
+ * A type this Console does not know gives none: see `getLicensedVideoDrmSystems`.
  */
-export function getLicensingProviderTypes(
-  output: string,
-  providers: Pick<Models.VideoProvider, 'provider' | 'enabled'>[] | null,
-): VideoProviderType[] | null {
+export function getVideoDrmProviderSystems(
+  provider: Pick<Models.VideoDrmProvider, 'provider' | 'options'>,
+): VideoDrmSystem[] {
+  if (provider.provider === 'clearkey') return ['clearkey']
+  if (provider.provider !== 'axinom') return []
+  const options = readVideoDrmProviderOptions(provider)
+  const systems: VideoDrmSystem[] = []
+  if (options.widevineEndpoint) systems.push('widevine')
+  if (options.playreadyEndpoint) systems.push('playready')
+  if (options.fairplayEndpoint && options.fairplayCertificate)
+    systems.push('fairplay')
+  return systems
+}
+
+export type LicensingVideoDrmProvider = Pick<
+  Models.VideoDrmProvider,
+  'provider' | 'enabled' | 'options'
+>
+
+/**
+ * The systems the project's enabled providers license, or null when that is
+ * not known: the providers could not be read, or one that is enabled is of a
+ * type this Console has no rule for (another edition of Appwrite may offer
+ * more types than this one). Null leaves the decision to the API.
+ */
+export function getLicensedVideoDrmSystems(
+  providers: LicensingVideoDrmProvider[] | null,
+): VideoDrmSystem[] | null {
   if (!providers) return null
+  const enabled = providers.filter((provider) => provider.enabled)
+  if (enabled.some((provider) => !isVideoDrmProviderType(provider.provider)))
+    return null
+  const licensed = enabled.flatMap(getVideoDrmProviderSystems)
+  return VIDEO_DRM_SYSTEMS.filter((system) => licensed.includes(system))
+}
+
+/**
+ * The licensed systems that can play `output`, or null when the licensed
+ * systems are not known.
+ */
+export function getLicensingVideoDrmSystems(
+  output: string,
+  providers: LicensingVideoDrmProvider[] | null,
+): VideoDrmSystem[] | null {
+  const licensed = getLicensedVideoDrmSystems(providers)
+  if (!licensed) return null
   const systems = getVideoOutputDrmSystems(output)
-  return VIDEO_PROVIDER_TYPES.filter(
-    (type) =>
-      systems.includes(type) &&
-      providers.some(
-        (provider) => provider.enabled && provider.provider === type,
-      ),
-  )
+  return licensed.filter((system) => systems.includes(system))
 }
 
 export type ProtectedOutputIssue = 'unsupported' | 'unlicensed'
 
 /**
  * Why a protected video cannot get a rendition of `output`: `unsupported` for
- * HLS, `unlicensed` when no enabled provider can license its scheme. Null when
- * it can, or when the providers are unknown and the API has to decide.
+ * HLS, `unlicensed` when no enabled provider licenses a system that plays its
+ * scheme. Null when it can, or when the licensed systems are not known and the
+ * API has to decide.
  */
 export function getProtectedOutputIssue(
   output: string,
-  providers: Pick<Models.VideoProvider, 'provider' | 'enabled'>[] | null,
+  providers: LicensingVideoDrmProvider[] | null,
 ): ProtectedOutputIssue | null {
   if (!getVideoEncryption(output)) return 'unsupported'
-  const licensing = getLicensingProviderTypes(output, providers)
+  const licensing = getLicensingVideoDrmSystems(output, providers)
   if (licensing && licensing.length === 0) return 'unlicensed'
   return null
 }

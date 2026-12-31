@@ -1991,20 +1991,27 @@ const CLEARKEY_PROVIDER = {
   provider: 'clearkey',
   enabled: true,
   options: {},
-} satisfies Models.VideoProvider
+} satisfies Models.VideoDrmProvider
 
-const WIDEVINE_PROVIDER = {
-  $id: 'provider00000000000widevine',
+const AXINOM_KEY_ID = '01234567-89ab-cdef-0123-456789abcdef'
+/** A communication key as Axinom issues one: 32 bytes in base64. Made here, so it is nobody's. */
+const AXINOM_KEY = Buffer.alloc(32, 7).toString('base64')
+const AXINOM_WIDEVINE =
+  'https://tenant.drm-widevine-licensing.axprod.net/AcquireLicense'
+
+/** An Axinom provider as the API returns one: its options, never its communication key. */
+const AXINOM_PROVIDER = {
+  $id: 'provider0000000000000axinom',
   $createdAt: NOW,
   $updatedAt: NOW,
-  name: 'Widevine',
-  provider: 'widevine',
+  name: 'Axinom',
+  provider: 'axinom',
   enabled: true,
   options: {
-    signer: 'widevine_test',
-    endpoint: 'https://license.uat.widevine.com',
+    communicationKeyId: AXINOM_KEY_ID,
+    widevineEndpoint: AXINOM_WIDEVINE,
   },
-} satisfies Models.VideoProvider
+} satisfies Models.VideoDrmProvider
 
 /** A protected DASH master as the API writes one: the scheme and key ID, then each licensed system with its license URL. */
 function protectedMpd(origin: string, output: 'cmaf' | 'dash'): string {
@@ -2214,10 +2221,35 @@ type ProviderCalls = {
   deletes: string[]
 }
 
+/** The options the API stores and returns: never the communication key. */
+const PROVIDER_OPTIONS = [
+  'communicationKeyId',
+  'widevineEndpoint',
+  'playreadyEndpoint',
+  'fairplayEndpoint',
+  'fairplayCertificate',
+  'duration',
+]
+
+/** A provider's options after a request, as the API merges them: an absent value keeps what is stored, an empty one or 0 clears it. */
+function storedOptions(
+  stored: object,
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  const options: Record<string, unknown> = { ...stored }
+  for (const name of PROVIDER_OPTIONS) {
+    const value = body[name]
+    if (value === undefined || value === null) continue
+    if (value === '' || value === 0) delete options[name]
+    else options[name] = value
+  }
+  return options
+}
+
 /** The project's DRM providers, over the API mock. `refuse` answers a create of that type with an error. */
-async function mockVideoProviders(
+async function mockVideoDrmProviders(
   page: Page,
-  initial: Models.VideoProvider[] = [],
+  initial: Models.VideoDrmProvider[] = [],
   refuse: Record<string, { code: number; type: string; message: string }> = {},
 ): Promise<ProviderCalls> {
   const store = [...initial]
@@ -2255,10 +2287,7 @@ async function mockVideoProviders(
         name: String(body.name),
         provider: type,
         enabled: body.enabled !== false,
-        options: {
-          ...(body.signer ? { signer: body.signer } : {}),
-          ...(body.endpoint ? { endpoint: body.endpoint } : {}),
-        },
+        options: storedOptions({}, body),
       }
       store.push(created)
       return json(201, created)
@@ -2274,6 +2303,7 @@ async function mockVideoProviders(
         ...(body.enabled === undefined
           ? {}
           : { enabled: Boolean(body.enabled) }),
+        options: storedOptions(store[index].options ?? {}, body),
       }
       return json(200, store[index])
     }
@@ -2448,7 +2478,8 @@ test.describe('video DRM (mocked API)', () => {
             'content-type': 'application/json',
           },
           body: JSON.stringify({
-            message: 'The DRM provider refused or failed the licence request.',
+            message:
+              "The DRM provider refused or failed the licence request. Check the provider's credentials and endpoint.",
             code: 424,
             type: 'video_license_failed',
             version: '1.0',
@@ -2459,7 +2490,7 @@ test.describe('video DRM (mocked API)', () => {
 
     const alert = page.getByRole('alert')
     await expect(alert).toContainText(
-      'The DRM provider refused the license request. Check its credentials and URL.',
+      'The DRM provider refused the license request. Check its communication key and license service URLs.',
       { timeout: 60_000 },
     )
     await expect(
@@ -2479,7 +2510,7 @@ test.describe('video DRM (mocked API)', () => {
         code: 409,
         type: 'video_protection_unavailable',
         message:
-          'No enabled video provider can license this video for the requested DRM system.',
+          'No enabled video DRM provider can license this video for the requested DRM system. Connect and enable a provider in the project settings.',
       },
     })
     await open(page, `/${VIDEO_ID}`, (page) => page.locator('video').first())
@@ -2595,7 +2626,7 @@ test.describe('video DRM (mocked API)', () => {
           },
           body: JSON.stringify({
             message:
-              'No enabled video provider can license this video for the requested DRM system.',
+              'No enabled video DRM provider can license this video for the requested DRM system. Connect and enable a provider in the project settings.',
             code: 409,
             type: 'video_protection_unavailable',
             version: '1.0',
@@ -2629,7 +2660,7 @@ test.describe('video DRM (mocked API)', () => {
         code: 409,
         type: 'video_protection_unavailable',
         message:
-          'No enabled video provider can license this video for the requested DRM system.',
+          'No enabled video DRM provider can license this video for the requested DRM system. Connect and enable a provider in the project settings.',
       },
     })
     await open(page, `/${VIDEO_ID}`, (page) => page.locator('video').first())
@@ -2664,43 +2695,64 @@ test.describe('video DRM (mocked API)', () => {
     ).toHaveAttribute('data-drm-issue', 'insecure', { timeout: 60_000 })
   })
 
-  test('connects a Widevine provider with its secrets', async ({ page }) => {
+  test('connects an Axinom provider with its communication key and license services', async ({
+    page,
+  }) => {
     await selectSelfHostedProfile(page)
     await mockAppwriteApi(page)
-    const providers = await mockVideoProviders(page)
+    const providers = await mockVideoDrmProviders(page)
     await open(page, '/providers', (page) =>
-      page.locator('[data-provider="widevine"]'),
+      page.locator('[data-provider="axinom"]'),
     )
 
-    await page.locator('[data-provider="widevine"]').click()
-    await page.getByLabel('Account name').fill('widevine_test')
-    await page
-      .getByLabel('Signing key')
-      .fill('1ae8ccd0e7985cc0b6203a55855a1034afc252980e970ca90e5202689f947ab9') // pragma: allowlist secret
-    await page.getByLabel('Signing IV').fill('d58ce954203b7c9a9a9d467f59839249')
-    await page
-      .getByRole('button', { name: "Use Google's test service" })
-      .click()
+    const card = page.locator('[data-provider="axinom"]')
+    await expect(card).toContainText('Not connected')
+    await card.click()
+    await page.getByLabel('Communication key ID').fill(AXINOM_KEY_ID)
+    await page.getByLabel('Communication key', { exact: true }).fill(AXINOM_KEY)
+    await page.getByLabel('Widevine license service URL').fill(AXINOM_WIDEVINE)
     await page.getByRole('button', { name: 'Connect', exact: true }).click()
 
     await expect(page.getByText('Provider connected')).toBeVisible()
     expect(providers.creates).toEqual([
       {
-        type: 'widevine',
-        body: expect.objectContaining({
-          name: 'Widevine',
+        type: 'axinom',
+        body: {
+          providerId: expect.any(String),
+          name: 'Axinom',
           enabled: true,
-          signer: 'widevine_test',
-          secret:
-            '1ae8ccd0e7985cc0b6203a55855a1034afc252980e970ca90e5202689f947ab9', // pragma: allowlist secret
-          iv: 'd58ce954203b7c9a9a9d467f59839249',
-          endpoint: 'https://license.uat.widevine.com',
-        }),
+          communicationKeyId: AXINOM_KEY_ID,
+          communicationKey: AXINOM_KEY,
+          widevineEndpoint: AXINOM_WIDEVINE,
+        },
       },
     ])
-    await expect(page.locator('[data-provider="widevine"]')).toContainText(
-      'enabled',
+    // The card names what the stored provider licenses: the one system it has a service for.
+    await expect(card).toContainText('enabled')
+    await expect(card.getByTestId('video-provider-systems')).toHaveText(
+      'Axinom · Widevine',
     )
+  })
+
+  test('does not connect an enabled Axinom provider that has no license service', async ({
+    page,
+  }) => {
+    await selectSelfHostedProfile(page)
+    await mockAppwriteApi(page)
+    const providers = await mockVideoDrmProviders(page)
+    await open(page, '/providers', (page) =>
+      page.locator('[data-provider="axinom"]'),
+    )
+
+    await page.locator('[data-provider="axinom"]').click()
+    await page.getByLabel('Communication key ID').fill(AXINOM_KEY_ID)
+    await page.getByLabel('Communication key', { exact: true }).fill(AXINOM_KEY)
+    await page.getByRole('button', { name: 'Connect', exact: true }).click()
+
+    await expect(page.getByTestId('video-provider-endpoints-note')).toHaveText(
+      'Enter the license service of at least one DRM system, or save the provider turned off.',
+    )
+    expect(providers.creates).toEqual([])
   })
 
   test('takes only a certificate as the FairPlay certificate, never a private key', async ({
@@ -2708,14 +2760,14 @@ test.describe('video DRM (mocked API)', () => {
   }) => {
     await selectSelfHostedProfile(page)
     await mockAppwriteApi(page)
-    const providers = await mockVideoProviders(page)
+    const providers = await mockVideoDrmProviders(page)
     await open(page, '/providers', (page) =>
-      page.locator('[data-provider="fairplay"]'),
+      page.locator('[data-provider="axinom"]'),
     )
 
-    await page.locator('[data-provider="fairplay"]').click()
+    await page.locator('[data-provider="axinom"]').click()
     const upload = page.getByTestId('video-provider-certificate-file')
-    const field = page.getByLabel('Application certificate')
+    const field = page.getByLabel('FairPlay certificate')
     const refusal = page.getByText('This is not a certificate.')
 
     // Every device fetches the certificate: a key picked by mistake never
@@ -2741,65 +2793,108 @@ test.describe('video DRM (mocked API)', () => {
     expect(providers.creates).toEqual([])
   })
 
-  test('keeps the stored secrets when a provider is updated', async ({
-    page,
-  }) => {
+  test('keeps the stored key when a provider is updated', async ({ page }) => {
     await selectSelfHostedProfile(page)
     await mockAppwriteApi(page)
-    const providers = await mockVideoProviders(page, [WIDEVINE_PROVIDER])
+    const providers = await mockVideoDrmProviders(page, [AXINOM_PROVIDER])
     await open(page, '/providers', (page) =>
-      page.locator('[data-provider="widevine"]'),
+      page.locator('[data-provider="axinom"]'),
     )
 
-    await page.locator('[data-provider="widevine"]').click()
-    // Secrets are never returned, so they start blank.
-    await expect(page.getByLabel('Signing key')).toHaveValue('')
-    await page.getByLabel('Name', { exact: true }).fill('Widevine production')
+    await page.locator('[data-provider="axinom"]').click()
+    // The key is never returned, so it starts blank; everything else is shown.
+    await expect(
+      page.getByLabel('Communication key', { exact: true }),
+    ).toHaveValue('')
+    await expect(page.getByLabel('Communication key ID')).toHaveValue(
+      AXINOM_KEY_ID,
+    )
+    await page.getByLabel('Name', { exact: true }).fill('Axinom production')
     await page.getByRole('button', { name: 'Update', exact: true }).click()
 
     await expect(page.getByText('Provider updated')).toBeVisible()
     expect(providers.updates).toEqual([
       {
-        type: 'widevine',
-        body: { name: 'Widevine production', enabled: true },
+        type: 'axinom',
+        body: { name: 'Axinom production', enabled: true },
       },
     ])
   })
 
-  test('asks for the secrets again when the license URL changes', async ({
+  test('asks for the key again when a license service URL changes', async ({
     page,
   }) => {
     await selectSelfHostedProfile(page)
     await mockAppwriteApi(page)
-    const providers = await mockVideoProviders(page, [WIDEVINE_PROVIDER])
+    const providers = await mockVideoDrmProviders(page, [AXINOM_PROVIDER])
     await open(page, '/providers', (page) =>
-      page.locator('[data-provider="widevine"]'),
+      page.locator('[data-provider="axinom"]'),
     )
 
-    await page.locator('[data-provider="widevine"]').click()
+    await page.locator('[data-provider="axinom"]').click()
     await page
-      .getByLabel('License service URL')
-      .fill('https://license.widevine.com')
+      .getByLabel('Widevine license service URL')
+      .fill(AXINOM_WIDEVINE.replace('tenant', 'other'))
     await page.getByRole('button', { name: 'Update', exact: true }).click()
 
     await expect(
-      page.getByText('Enter the 64 hex characters of the signing key.'),
-    ).toBeVisible()
-    await expect(
-      page.getByText('Enter the 32 hex characters of the signing IV.'),
+      page.getByText(
+        'Enter the communication key: 32 bytes in base64, 44 characters.',
+      ),
     ).toBeVisible()
     expect(providers.updates).toEqual([])
+  })
+
+  // Another edition of Appwrite may offer provider types this Console has no
+  // form for. The Console lists them and leaves what they license to the API.
+  test('lists a provider of a type it does not know, and blocks no output because of it', async ({
+    page,
+  }) => {
+    await selectSelfHostedProfile(page)
+    await mockAppwriteApi(page, PROTECTED_VIDEO, [])
+    await mockVideoDrmProviders(page, [
+      {
+        ...CLEARKEY_PROVIDER,
+        $id: 'provider000000000000another',
+        name: 'Another edition',
+        provider: 'another',
+      },
+    ])
+    await open(page, '/providers', (page) =>
+      page.locator('[data-provider="another"]'),
+    )
+
+    const card = page.locator('[data-provider="another"]')
+    await expect(card).toContainText('Another edition')
+    await expect(card).toContainText(
+      "This provider type can't be changed from this Console.",
+    )
+    await card.click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    await open(page, `/${VIDEO_ID}/renditions`, (page) =>
+      page.getByRole('button', { name: 'Create renditions' }).first(),
+    )
+    await page
+      .getByRole('button', { name: 'Create renditions' })
+      .first()
+      .click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog).not.toContainText(
+      'no enabled DRM provider licenses this output yet',
+    )
   })
 
   test('explains that Clear Key needs development mode', async ({ page }) => {
     await selectSelfHostedProfile(page)
     await mockAppwriteApi(page)
-    await mockVideoProviders(page, [], {
+    await mockVideoDrmProviders(page, [], {
       clearkey: {
         code: 405,
         type: 'general_not_implemented',
         message:
-          'The clearkey video provider is only available in development mode.',
+          'The clearkey video DRM provider is only available in development mode.',
       },
     })
     await open(page, '/providers', (page) =>
@@ -2811,7 +2906,7 @@ test.describe('video DRM (mocked API)', () => {
 
     await expect(
       page.getByText(
-        'Clear Key works only when Appwrite runs in development mode. Use Widevine, PlayReady or FairPlay in production.',
+        'Clear Key works only when Appwrite runs in development mode. Connect Axinom in production.',
       ),
     ).toBeVisible()
   })
@@ -2819,7 +2914,7 @@ test.describe('video DRM (mocked API)', () => {
   test('locks protection while a video has renditions', async ({ page }) => {
     await selectSelfHostedProfile(page)
     await mockAppwriteApi(page)
-    await mockVideoProviders(page, [CLEARKEY_PROVIDER])
+    await mockVideoDrmProviders(page, [CLEARKEY_PROVIDER])
     await open(page, `/${VIDEO_ID}/settings`, (page) =>
       page.locator('form#protection'),
     )
@@ -2834,7 +2929,7 @@ test.describe('video DRM (mocked API)', () => {
   test('protects a video that has no renditions yet', async ({ page }) => {
     await selectSelfHostedProfile(page)
     const api = await mockAppwriteApi(page, VIDEO, [])
-    await mockVideoProviders(page, [CLEARKEY_PROVIDER])
+    await mockVideoDrmProviders(page, [CLEARKEY_PROVIDER])
     await open(page, `/${VIDEO_ID}/settings`, (page) =>
       page.locator('form#protection'),
     )
@@ -2853,7 +2948,7 @@ test.describe('video DRM (mocked API)', () => {
   }) => {
     await selectSelfHostedProfile(page)
     await mockAppwriteApi(page, PROTECTED_VIDEO, [])
-    await mockVideoProviders(page)
+    await mockVideoDrmProviders(page)
     await open(page, `/${VIDEO_ID}/renditions`, (page) =>
       page.getByRole('button', { name: 'Create renditions' }).first(),
     )
@@ -2879,7 +2974,7 @@ test.describe('video DRM (mocked API)', () => {
     await mockAppwriteApi(page, PROTECTED_VIDEO, [
       protectedRendition(VideoOutput.Cmaf, 'cbcs'),
     ])
-    await mockVideoProviders(page, [CLEARKEY_PROVIDER])
+    await mockVideoDrmProviders(page, [CLEARKEY_PROVIDER])
     await open(page, `/${VIDEO_ID}/renditions`, (page) =>
       page.getByText('cbcs').first(),
     )
@@ -2890,7 +2985,7 @@ test.describe('video DRM (mocked API)', () => {
     await mockAppwriteApi(page, PROTECTED_VIDEO, [
       protectedRendition(VideoOutput.Cmaf, 'cbcs'),
     ])
-    await mockVideoProviders(page, [CLEARKEY_PROVIDER])
+    await mockVideoDrmProviders(page, [CLEARKEY_PROVIDER])
     await open(page, `/${VIDEO_ID}/streaming`, (page) =>
       page.getByText('License servers'),
     )

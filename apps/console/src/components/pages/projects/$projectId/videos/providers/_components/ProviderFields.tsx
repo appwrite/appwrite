@@ -6,253 +6,182 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
-import type { VideoProviderType } from '@/lib/videos/drm'
+import type { VideoDrmProviderType } from '@/lib/videos/drm'
 import {
   NOT_A_CERTIFICATE,
-  PLAYREADY_PLACEHOLDERS,
   readCertificateFile,
-  WIDEVINE_TEST_ENDPOINT,
-  type VideoProviderFieldErrors,
-  type VideoProviderForm,
+  type AxinomEndpoint,
+  type VideoDrmProviderFieldErrors,
+  type VideoDrmProviderForm,
 } from '@/lib/videos/drm-providers'
 
 type FieldsProps = {
-  type: VideoProviderType
-  form: VideoProviderForm
-  onChange: (patch: Partial<VideoProviderForm>) => void
-  errors: VideoProviderFieldErrors
-  /** True when updating: secrets start blank and are kept unless typed. */
+  type: VideoDrmProviderType
+  form: VideoDrmProviderForm
+  onChange: (patch: Partial<VideoDrmProviderForm>) => void
+  errors: VideoDrmProviderFieldErrors
+  /** True when updating: the key starts blank and is kept unless typed. */
   updating: boolean
-  /** True when the URL changed, so the stored secrets have to be typed again. */
-  secretsRequired: boolean
+  /** True when a license service moved, so the stored key has to be typed again. */
+  keyRequired: boolean
   disabled: boolean
 }
 
 /** The settings of one DRM provider type, below the drawer's name and switch. */
 export function ProviderFields(props: FieldsProps) {
   switch (props.type) {
-    case 'widevine':
-      return <WidevineFields {...props} />
-    case 'playready':
-      return <PlayReadyFields {...props} />
-    case 'fairplay':
-      return <FairPlayFields {...props} />
+    case 'axinom':
+      return <AxinomFields {...props} />
     case 'clearkey':
       return <ClearKeyNote />
   }
 }
 
-function WidevineFields({
+/** The license service of each DRM system an Axinom tenant has, in the order of the form. */
+const AXINOM_SERVICES: Array<{
+  endpoint: AxinomEndpoint
+  label: string
+  placeholder: string
+}> = [
+  {
+    endpoint: 'widevineEndpoint',
+    label: 'Widevine license service URL',
+    placeholder:
+      'https://[tenant].drm-widevine-licensing.axprod.net/AcquireLicense',
+  },
+  {
+    endpoint: 'playreadyEndpoint',
+    label: 'PlayReady license service URL',
+    placeholder:
+      'https://[tenant].drm-playready-licensing.axprod.net/AcquireLicense',
+  },
+  {
+    endpoint: 'fairplayEndpoint',
+    label: 'FairPlay license service URL',
+    placeholder:
+      'https://[tenant].drm-fairplay-licensing.axprod.net/AcquireLicense',
+  },
+]
+
+function AxinomFields({
   form,
   onChange,
   errors,
   updating,
-  secretsRequired,
+  keyRequired,
   disabled,
 }: FieldsProps) {
   const t = useT()
-  const secretHint = useSecretHint(updating, secretsRequired)
   return (
     <>
       <Field
-        id="video-provider-signer"
-        label={t('Account name')}
-        error={errors.signer}
+        id="video-provider-communication-key-id"
+        label={t('Communication key ID')}
+        error={errors.communicationKeyId}
         hint={t(
-          'The provider name Google gave your Widevine account. It signs every license request.',
+          'The ID of the communication key of your Axinom DRM tenant, a GUID.',
         )}
       >
         <Input
-          id="video-provider-signer"
-          value={form.signer}
-          onChange={(event) => onChange({ signer: event.target.value })}
-          placeholder="widevine_test"
-          className={inputClass(errors.signer)}
-          aria-invalid={errors.signer ? true : undefined}
+          id="video-provider-communication-key-id"
+          value={form.communicationKeyId}
+          onChange={(event) =>
+            onChange({ communicationKeyId: event.target.value })
+          }
+          placeholder="01234567-89ab-cdef-0123-456789abcdef"
+          className={cn('font-mono', inputClass(errors.communicationKeyId))}
+          aria-invalid={errors.communicationKeyId ? true : undefined}
           autoComplete="off"
+          spellCheck={false}
           disabled={disabled}
         />
       </Field>
       <Field
-        id="video-provider-secret"
-        label={t('Signing key')}
-        error={errors.secret}
-        hint={secretHint}
-      >
-        <SecretInput
-          id="video-provider-secret"
-          value={form.secret}
-          onChange={(secret) => onChange({ secret })}
-          placeholder={t('64 hex characters')}
-          error={errors.secret}
-          disabled={disabled}
-        />
-      </Field>
-      <Field
-        id="video-provider-iv"
-        label={t('Signing IV')}
-        error={errors.iv}
-        hint={secretHint}
-      >
-        <SecretInput
-          id="video-provider-iv"
-          value={form.iv}
-          onChange={(iv) => onChange({ iv })}
-          placeholder={t('32 hex characters')}
-          error={errors.iv}
-          disabled={disabled}
-        />
-      </Field>
-      <Field
-        id="video-provider-endpoint"
-        label={t('License service URL')}
-        optional
-        error={errors.endpoint}
-        hint={t(
-          "Leave empty for Google's production service. Google's test account uses its test service.",
-        )}
-        action={
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-6 px-2 text-[12px]"
-            onClick={() => onChange({ endpoint: WIDEVINE_TEST_ENDPOINT })}
-            disabled={disabled}
-          >
-            {t("Use Google's test service")}
-          </Button>
-        }
-      >
-        <Input
-          id="video-provider-endpoint"
-          value={form.endpoint}
-          onChange={(event) => onChange({ endpoint: event.target.value })}
-          placeholder="https://license.widevine.com"
-          className={inputClass(errors.endpoint)}
-          aria-invalid={errors.endpoint ? true : undefined}
-          autoComplete="off"
-          disabled={disabled}
-        />
-      </Field>
-      <DurationField
-        form={form}
-        onChange={onChange}
-        error={errors.duration}
-        disabled={disabled}
-        hint={t(
-          "Seconds a license stays usable on a device. Empty uses your account's policy.",
-        )}
-      />
-    </>
-  )
-}
-
-function PlayReadyFields({ form, onChange, errors, disabled }: FieldsProps) {
-  const t = useT()
-  return (
-    <Field
-      id="video-provider-endpoint"
-      label={t('License server URL')}
-      error={errors.endpoint}
-      hint={
-        <>
-          {t(
-            'Appwrite forwards each license request here, with the content key in the URL. Include {key:base64} or {key:hex}.',
-          )}{' '}
-          {t('Optional placeholders:')}{' '}
-          <code className="font-mono">
-            {PLAYREADY_PLACEHOLDERS.filter(
-              (placeholder) => !placeholder.startsWith('{key'),
-            ).join(', ')}
-          </code>
-        </>
-      }
-    >
-      <Textarea
-        id="video-provider-endpoint"
-        value={form.endpoint}
-        onChange={(event) => onChange({ endpoint: event.target.value })}
-        placeholder="https://playready.example.com/rightsmanager.asmx?cfg=(kid:{kid},contentkey:{key:base64},ckt:{type})"
-        className={cn(
-          'min-h-20 font-mono text-[12px]',
-          errors.endpoint && 'border-destructive',
-        )}
-        aria-invalid={errors.endpoint ? true : undefined}
-        autoComplete="off"
-        spellCheck={false}
-        disabled={disabled}
-      />
-    </Field>
-  )
-}
-
-function FairPlayFields({
-  form,
-  onChange,
-  errors,
-  updating,
-  secretsRequired,
-  disabled,
-}: FieldsProps) {
-  const t = useT()
-  const secretHint = useSecretHint(updating, secretsRequired)
-  return (
-    <>
-      <CertificateField
-        value={form.certificate}
-        onChange={(certificate) => onChange({ certificate })}
-        error={errors.certificate}
+        id="video-provider-communication-key"
+        label={t('Communication key')}
+        error={errors.communicationKey}
         hint={
-          updating
-            ? secretHint
-            : t(
-                'Your FairPlay Streaming application certificate from Apple. Apple devices fetch it before they ask for a license.',
+          !updating
+            ? t(
+                'Appwrite signs each license request with it. Stored encrypted and never shown again.',
               )
+            : keyRequired
+              ? t(
+                  'Enter it again: a license service URL changed, and the key only signs for the service it was given for.',
+                )
+              : t(
+                  'Leave empty to keep the current key. Enter it again when you change a license service URL.',
+                )
         }
-        disabled={disabled}
-      />
-      <Field
-        id="video-provider-endpoint"
-        label={t('Key server URL')}
-        error={errors.endpoint}
-        hint={t(
-          'Your FairPlay key server. Appwrite posts each license request to it, signed with the shared secret.',
-        )}
-      >
-        <Input
-          id="video-provider-endpoint"
-          value={form.endpoint}
-          onChange={(event) => onChange({ endpoint: event.target.value })}
-          placeholder="https://keys.example.com/fairplay"
-          className={inputClass(errors.endpoint)}
-          aria-invalid={errors.endpoint ? true : undefined}
-          autoComplete="off"
-          disabled={disabled}
-        />
-      </Field>
-      <Field
-        id="video-provider-secret"
-        label={t('Shared secret')}
-        error={errors.secret}
-        hint={secretHint}
       >
         <SecretInput
-          id="video-provider-secret"
-          value={form.secret}
-          onChange={(secret) => onChange({ secret })}
-          placeholder={t('32 to 256 characters')}
-          error={errors.secret}
+          id="video-provider-communication-key"
+          value={form.communicationKey}
+          onChange={(communicationKey) => onChange({ communicationKey })}
+          placeholder={t('32 bytes in base64')}
+          error={errors.communicationKey}
           disabled={disabled}
         />
       </Field>
+
+      <div className="space-y-4 rounded-lg border border-border p-4">
+        <div className="space-y-1">
+          <p className="text-[12px] font-medium text-foreground">
+            {t('License services')}
+          </p>
+          <p
+            className={cn(
+              'text-[11px]',
+              errors.endpoints ? 'text-destructive' : 'text-muted-foreground',
+            )}
+            data-testid="video-provider-endpoints-note"
+          >
+            {errors.endpoints
+              ? t(errors.endpoints)
+              : t(
+                  'Your tenant has one license service per DRM system. Fill in the systems this project should license, and leave the others empty.',
+                )}
+          </p>
+        </div>
+        {AXINOM_SERVICES.map(({ endpoint, label, placeholder }) => (
+          <Field
+            key={endpoint}
+            id={`video-provider-${endpoint}`}
+            label={t(label)}
+            optional
+            error={errors[endpoint]}
+          >
+            <Input
+              id={`video-provider-${endpoint}`}
+              value={form[endpoint]}
+              onChange={(event) => onChange({ [endpoint]: event.target.value })}
+              placeholder={placeholder}
+              className={inputClass(errors[endpoint])}
+              aria-invalid={errors[endpoint] ? true : undefined}
+              autoComplete="off"
+              spellCheck={false}
+              disabled={disabled}
+            />
+          </Field>
+        ))}
+        <CertificateField
+          value={form.fairplayCertificate}
+          onChange={(fairplayCertificate) => onChange({ fairplayCertificate })}
+          error={errors.fairplayCertificate}
+          hint={t(
+            'Needed with the FairPlay URL: your FairPlay Streaming certificate from Apple. Apple devices fetch it before they ask for a license, so it is not a secret.',
+          )}
+          disabled={disabled}
+        />
+      </div>
+
       <DurationField
         form={form}
         onChange={onChange}
         error={errors.duration}
         disabled={disabled}
         hint={t(
-          'Seconds a license stays usable on a device. Empty means no limit.',
+          "Seconds a license stays usable on a device. Empty leaves it to your tenant's policy.",
         )}
       />
     </>
@@ -270,18 +199,6 @@ function ClearKeyNote() {
   )
 }
 
-function useSecretHint(updating: boolean, required: boolean): string {
-  const t = useT()
-  if (!updating) return t('Stored encrypted and never shown again.')
-  if (required)
-    return t(
-      'Enter it again: the URL changed, and a secret only works with the server it was given for.',
-    )
-  return t(
-    'Leave empty to keep the current value. Enter it again when you change the URL.',
-  )
-}
-
 function DurationField({
   form,
   onChange,
@@ -289,8 +206,8 @@ function DurationField({
   hint,
   disabled,
 }: {
-  form: VideoProviderForm
-  onChange: (patch: Partial<VideoProviderForm>) => void
+  form: VideoDrmProviderForm
+  onChange: (patch: Partial<VideoDrmProviderForm>) => void
   error?: string
   hint: string
   disabled: boolean
@@ -340,7 +257,8 @@ function CertificateField({
   return (
     <Field
       id="video-provider-certificate"
-      label={t('Application certificate')}
+      label={t('FairPlay certificate')}
+      optional
       error={uploadError ?? error}
       hint={hint}
       action={

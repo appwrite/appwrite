@@ -1283,29 +1283,65 @@ export const jaVideosDictionary: Record<string, string> = {
   'Failed to download thumbnails': 'サムネイルをダウンロードできませんでした',
 
   // DRM: providers, protection, encryption and protected playback
-  '32 hex characters': '16 進数 32 文字',
-  '32 to 256 characters': '32〜256 文字',
-  '64 hex characters': '16 進数 64 文字',
-  'Account name': 'アカウント名',
-  'Add the application certificate.':
-    'アプリケーション証明書を追加してください。',
-  'Add {key:base64} or {key:hex}: the license server needs the content key.':
-    '{key:base64} または {key:hex} を追加してください。ライセンスサーバーにはコンテンツキーが必要です。',
+  'Communication key ID': 'コミュニケーションキー ID',
+  'The ID of the communication key of your Axinom DRM tenant, a GUID.':
+    'Axinom DRM テナントのコミュニケーションキーの ID です（GUID 形式）。',
+  'Communication key': 'コミュニケーションキー',
+  'Appwrite signs each license request with it. Stored encrypted and never shown again.':
+    'Appwrite はこのキーで各ライセンスリクエストに署名します。暗号化して保存され、再び表示されることはありません。',
+  'Enter it again: a license service URL changed, and the key only signs for the service it was given for.':
+    'ライセンスサービスの URL が変更されたため、もう一度入力してください。キーは、設定時のサービスに対する署名にのみ使われます。',
+  'Leave empty to keep the current key. Enter it again when you change a license service URL.':
+    '空欄のままにすると現在のキーが維持されます。ライセンスサービスの URL を変更するときはもう一度入力してください。',
+  '32 bytes in base64': 'base64 で 32 バイト',
+  'License services': 'ライセンスサービス',
+  'Your tenant has one license service per DRM system. Fill in the systems this project should license, and leave the others empty.':
+    'テナントには DRM システムごとにライセンスサービスが 1 つあります。このプロジェクトでライセンスを発行するシステムを入力し、それ以外は空欄のままにしてください。',
+  'Widevine license service URL': 'Widevine ライセンスサービスの URL',
+  'PlayReady license service URL': 'PlayReady ライセンスサービスの URL',
+  'FairPlay license service URL': 'FairPlay ライセンスサービスの URL',
+  'Needed with the FairPlay URL: your FairPlay Streaming certificate from Apple. Apple devices fetch it before they ask for a license, so it is not a secret.':
+    'FairPlay の URL を指定する場合に必要です。Apple から発行された FairPlay Streaming 証明書です。Apple デバイスはライセンスを要求する前にこれを取得するため、秘密情報ではありません。',
+  "Seconds a license stays usable on a device. Empty leaves it to your tenant's policy.":
+    'ライセンスがデバイスで有効な秒数です。空欄の場合はテナントのポリシーに従います。',
+  'Enter the communication key ID.':
+    'コミュニケーションキー ID を入力してください。',
+  'Enter the ID as a GUID, like 01234567-89ab-cdef-0123-456789abcdef.':
+    'ID は GUID 形式で入力してください（例: 01234567-89ab-cdef-0123-456789abcdef）。',
+  'Enter the communication key: 32 bytes in base64, 44 characters.':
+    'コミュニケーションキーを入力してください（base64 で 32 バイト、44 文字）。',
+  'Enter the license service of at least one DRM system, or save the provider turned off.':
+    '少なくとも 1 つの DRM システムのライセンスサービスを入力するか、プロバイダーを無効のまま保存してください。',
+  'Add the FairPlay certificate: Apple devices fetch it before they ask for a license.':
+    'FairPlay 証明書を追加してください。Apple デバイスはライセンスを要求する前にこれを取得します。',
+  'Licenses protected videos through your Axinom DRM tenant: Widevine, PlayReady and FairPlay, each when you give its license service.':
+    'Axinom DRM テナントを通じて、保護された動画のライセンスを発行します。Widevine、PlayReady、FairPlay は、それぞれのライセンスサービスを指定すると有効になります。',
+  'No license service yet': 'ライセンスサービスは未設定です',
+  "This provider type can't be changed from this Console.":
+    'この種類のプロバイダーは、このコンソールからは変更できません。',
+  'Connect a DRM provider to protect videos. Appwrite encrypts a protected video once, with a key it keeps, and asks the provider for a license for each device after it checks that the viewer may watch.':
+    'DRM プロバイダーを接続して動画を保護します。Appwrite は保護された動画を自身が管理するキーで一度だけ暗号化し、視聴者に視聴権限があることを確認してから、デバイスごとにプロバイダーへライセンスを要求します。',
+  'Another change to the DRM providers of this project is being saved. Try again in a moment.':
+    'このプロジェクトの DRM プロバイダーに対する別の変更を保存中です。しばらくしてからもう一度お試しください。',
+  'The DRM provider refused the license request. Check its communication key and license service URLs.':
+    'DRM プロバイダーがライセンスリクエストを拒否しました。コミュニケーションキーとライセンスサービスの URL を確認してください。',
+  'Clear Key works only when Appwrite runs in development mode. Connect Axinom in production.':
+    'Clear Key は Appwrite が開発モードで動作しているときのみ使えます。本番では Axinom を接続してください。',
+  'This browser has none of the DRM systems this project licenses. Watch in another browser, or license its DRM system in DRM providers.':
+    'このブラウザは、このプロジェクトがライセンスを発行する DRM システムに対応していません。別のブラウザで視聴するか、DRM プロバイダーでこのブラウザの DRM システムのライセンスを設定してください。',
+  'The browser refused the FairPlay certificate. Check the FairPlay certificate of your DRM provider.':
+    'ブラウザが FairPlay 証明書を拒否しました。DRM プロバイダーの FairPlay 証明書を確認してください。',
+  "The browser could not use the FairPlay license. Check that your DRM provider's FairPlay certificate belongs to the FairPlay account its license service uses.":
+    'ブラウザは FairPlay ライセンスを使用できませんでした。DRM プロバイダーの FairPlay 証明書が、そのライセンスサービスが使う FairPlay アカウントのものであることを確認してください。',
+  'Licensed for {systems}.': 'ライセンス対象: {systems}。',
   'Another enabled provider already licenses this DRM system. Turn it off first.':
     '有効な別のプロバイダーがこの DRM システムのライセンスをすでに発行しています。先にそのプロバイダーを無効にしてください。',
-  'Application certificate': 'アプリケーション証明書',
-  'Appwrite forwards each license request here, with the content key in the URL. Include {key:base64} or {key:hex}.':
-    'Appwrite は各ライセンスリクエストを、URL にコンテンツキーを含めてここに転送します。{key:base64} または {key:hex} を含めてください。',
   'Browsers play protected videos only on HTTPS pages.':
     'ブラウザは保護された動画を HTTPS のページでのみ再生します。',
   'Clear Key hands the content key to the browser without protecting it. Use it to try protected playback while Appwrite runs in development mode; it has no settings.':
     'Clear Key はコンテンツキーを保護せずにブラウザに渡します。Appwrite が開発モードで動作しているときに、保護された再生を試すために使います。設定項目はありません。',
   'Clear Key works only when Appwrite runs in development mode.':
     'Clear Key は Appwrite が開発モードで動作しているときのみ使えます。',
-  'Clear Key works only when Appwrite runs in development mode. Use Widevine, PlayReady or FairPlay in production.':
-    'Clear Key は Appwrite が開発モードで動作しているときのみ使えます。本番では Widevine、PlayReady、FairPlay のいずれかを使ってください。',
-  'Connect your DRM accounts to protect videos. Appwrite encrypts a protected video once, with a key it keeps, and asks the provider of each DRM system for a license after it checks that the viewer may watch.':
-    'DRM アカウントを接続して動画を保護します。Appwrite は保護された動画を自身が管理するキーで一度だけ暗号化し、視聴者に視聴権限があることを確認してから、各 DRM システムのプロバイダーにライセンスを要求します。',
   "DASH manifests name these URLs, so most players need no DRM setup. A player posts the request the browser's DRM module wrote, with the same access as segments: the video's read permission, a session, or an app user's JWT. Each viewer may send 60 license requests a minute for one video.":
     'DASH マニフェストにはこれらの URL が含まれているため、ほとんどのプレーヤーは DRM の設定が不要です。プレーヤーは、ブラウザの DRM モジュールが作成したリクエストを、セグメントと同じアクセス権（動画の読み取り権限、セッション、またはアプリユーザーの JWT）で送信します。各視聴者は 1 本の動画につき 1 分間に 60 件までライセンスをリクエストできます。',
   DRM: 'DRM',
@@ -1320,17 +1356,6 @@ export const jaVideosDictionary: Record<string, string> = {
     'https:// で始まる URL を入力してください。',
   'Enter a whole number of seconds, at most 31536000.':
     '31536000 以下の秒数を整数で入力してください。',
-  'Enter it again: the URL changed, and a secret only works with the server it was given for.':
-    'URL が変更されたため、もう一度入力してください。シークレットは、設定時のサーバーでのみ有効です。',
-  'Enter the 32 hex characters of the signing IV.':
-    '署名 IV の 16 進数 32 文字を入力してください。',
-  'Enter the 64 hex characters of the signing key.':
-    '署名キーの 16 進数 64 文字を入力してください。',
-  'Enter the URL of your key server.':
-    'キーサーバーの URL を入力してください。',
-  'Enter the account name.': 'アカウント名を入力してください。',
-  'Enter the license server URL.':
-    'ライセンスサーバーの URL を入力してください。',
   'Failed to delete the provider': 'プロバイダーを削除できませんでした',
   'Failed to load DRM providers': 'DRM プロバイダーを読み込めませんでした',
   'Failed to save the provider': 'プロバイダーを保存できませんでした',
@@ -1344,24 +1369,10 @@ export const jaVideosDictionary: Record<string, string> = {
     'このプロバイダーのアクセス資格情報は削除されます。この操作は元に戻せません。',
   'Its iframe needs allow="encrypted-media".':
     'iframe に allow="encrypted-media" が必要です。',
-  'Key server URL': 'キーサーバーの URL',
   'Key system': 'キーシステム',
-  "Leave empty for Google's production service. Google's test account uses its test service.":
-    '空欄にすると Google の本番サービスを使います。Google のテストアカウントではテストサービスを使います。',
-  'Leave empty to keep the current value. Enter it again when you change the URL.':
-    '空欄のままにすると現在の値が維持されます。URL を変更するときはもう一度入力してください。',
   'License duration': 'ライセンスの有効期間',
-  'License server URL': 'ライセンスサーバーの URL',
   'License servers': 'ライセンスサーバー',
-  'License service URL': 'ライセンスサービスの URL',
   'License time': 'ライセンス取得時間',
-  'Licensed by {providers}.': 'ライセンス発行元: {providers}。',
-  'Licenses protected CMAF videos in Safari and on Apple devices, through your own key server.':
-    'Safari と Apple デバイスで、保護された CMAF 動画のライセンスを独自のキーサーバー経由で発行します。',
-  'Licenses protected DASH and CMAF videos in Chrome, Firefox and Edge, and on Android.':
-    'Chrome、Firefox、Edge と Android で、保護された DASH と CMAF の動画のライセンスを発行します。',
-  'Licenses protected DASH and CMAF videos in Edge on Windows, and on Xbox and smart TVs.':
-    'Windows の Edge、Xbox、スマートテレビで、保護された DASH と CMAF の動画のライセンスを発行します。',
   'Licenses protected videos in any browser without protecting the key. For development only.':
     'キーを保護せずに、あらゆるブラウザで保護された動画のライセンスを発行します。開発専用です。',
   'Licenses protected videos of this project.':
@@ -1378,7 +1389,6 @@ export const jaVideosDictionary: Record<string, string> = {
     'この動画のライセンスを発行する有効な DRM プロバイダーはまだありません。',
   'Open DRM providers': 'DRM プロバイダーを開く',
   'Open renditions': 'レンディションを開く',
-  'Optional placeholders:': '任意のプレースホルダー:',
   'Paste the certificate as base64, or upload the .cer file':
     '証明書を base64 で貼り付けるか、.cer ファイルをアップロードしてください',
   'Paste the certificate as base64, or upload the .cer file.':
@@ -1409,27 +1419,12 @@ export const jaVideosDictionary: Record<string, string> = {
     'レンディションは暗号化されます。視聴者に視聴権限があることを Appwrite が確認すると、視聴者のデバイスは DRM プロバイダーからライセンスを取得します。',
   'Safari and Apple devices play protected videos with FairPlay, which needs a CMAF rendition, and this video has none ready. Watch in Chrome, Edge or Firefox.':
     'Safari と Apple デバイスは保護された動画を FairPlay で再生します。FairPlay には CMAF のレンディションが必要ですが、この動画にはまだ準備できたものがありません。Chrome、Edge、Firefox で視聴してください。',
-  'Seconds a license stays usable on a device. Empty means no limit.':
-    'ライセンスがデバイスで有効な秒数です。空欄の場合は無期限です。',
-  "Seconds a license stays usable on a device. Empty uses your account's policy.":
-    'ライセンスがデバイスで有効な秒数です。空欄の場合はアカウントのポリシーに従います。',
   'Segments are stored in the clear. Read permissions decide who can play the video.':
     'セグメントは暗号化されずに保存されます。動画を再生できるユーザーは読み取り権限で決まります。',
-  'Shared secret': '共有シークレット',
-  'Signing IV': '署名 IV',
-  'Signing key': '署名キー',
-  'Stored encrypted and never shown again.':
-    '暗号化して保存され、再び表示されることはありません。',
-  'The DRM provider refused the license request. Check its credentials and URL.':
-    'DRM プロバイダーがライセンスリクエストを拒否しました。アクセス資格情報と URL を確認してください。',
   'The browser could not start its DRM module. Check that protected content is allowed in its settings, then try again.':
     'ブラウザが DRM モジュールを起動できませんでした。ブラウザの設定で保護されたコンテンツが許可されていることを確認してから、もう一度お試しください。',
-  "The browser could not use the key server's answer. Check that the FairPlay provider's certificate matches its key server.":
-    'ブラウザはキーサーバーの応答を使用できませんでした。FairPlay プロバイダーの証明書がキーサーバーと一致していることを確認してください。',
   'The browser could not use the license for this video. The provider may use another key or test environment.':
     'ブラウザはこの動画のライセンスを使用できませんでした。プロバイダーが別のキーまたはテスト環境を使っている可能性があります。',
-  'The browser refused the FairPlay certificate. Check the certificate in the FairPlay provider.':
-    'ブラウザが FairPlay 証明書を拒否しました。FairPlay プロバイダーの証明書を確認してください。',
   'The certificate is too large: at most 8192 characters of base64.':
     '証明書が大きすぎます。base64 で 8192 文字までです。',
   'The license does not allow playback on this display. Disconnect external displays, then try again.':
@@ -1442,16 +1437,12 @@ export const jaVideosDictionary: Record<string, string> = {
     'ライセンスサーバーに接続できませんでした。接続を確認して、もう一度お試しください。',
   'The page embedding this player blocks protected playback':
     'このプレーヤーを埋め込んでいるページが保護された再生をブロックしています',
-  'The provider name Google gave your Widevine account. It signs every license request.':
-    'Google が Widevine アカウントに割り当てたプロバイダー名です。すべてのライセンスリクエストの署名に使われます。',
   'This DRM provider no longer exists. It may have been deleted in another tab.':
     'この DRM プロバイダーはもう存在しません。別のタブで削除された可能性があります。',
   'This browser cannot decrypt this format':
     'このブラウザはこの形式を復号できません',
   'This browser cannot play protected videos':
     'このブラウザは保護された動画を再生できません',
-  'This browser has none of the DRM systems this project licenses. Watch in another browser, or enable another provider.':
-    'このブラウザは、このプロジェクトがライセンスを発行する DRM システムに対応していません。別のブラウザで視聴するか、別のプロバイダーを有効にしてください。',
   'This is not a certificate. Use the FairPlay certificate (.cer), never the private key: every device that plays a protected video fetches it.':
     'これは証明書ではありません。FairPlay 証明書 (.cer) を使用してください。秘密鍵は絶対に使用しないでください。保護された動画を再生するすべてのデバイスが証明書を取得します。',
   'This output has no encryption key yet. Licenses work once a rendition of this output is ready.':
@@ -1470,22 +1461,14 @@ export const jaVideosDictionary: Record<string, string> = {
     'この動画へのライセンスリクエストが多すぎます。1 分待ってから、もう一度お試しください。',
   'Turning protection off deletes the encryption keys of this video.':
     '保護をオフにすると、この動画の暗号鍵が削除されます。',
-  "Use Google's test service": 'Google のテストサービスを使用',
   'Use a recent Chrome, Edge, Firefox or Safari, and check that protected content is allowed in its settings.':
     '最新の Chrome、Edge、Firefox、Safari を使い、ブラウザの設定で保護されたコンテンツが許可されていることを確認してください。',
   'Use at most 128 characters.': '128 文字以内で入力してください。',
-  'Use between 32 and 256 characters.': '32〜256 文字で入力してください。',
-  'Use only the placeholders {kid}, {kid:base64}, {key:base64}, {key:hex} and {type}.':
-    'プレースホルダーは {kid}、{kid:base64}、{key:base64}、{key:hex}、{type} のみ使えます。',
   'Video protected with DRM': '動画を DRM で保護しました',
   "What a player's DRM module needs to decrypt a protected video. Appwrite checks that the viewer may watch, then asks your DRM provider for it.":
     'プレーヤーの DRM モジュールが保護された動画を復号するために必要なものです。Appwrite は視聴者に視聴権限があることを確認してから、DRM プロバイダーにライセンスを要求します。',
   "You don't have permission to manage DRM providers.":
     'DRM プロバイダーを管理する権限がありません。',
-  'Your FairPlay Streaming application certificate from Apple. Apple devices fetch it before they ask for a license.':
-    'Apple から発行された FairPlay Streaming のアプリケーション証明書です。Apple デバイスはライセンスを要求する前にこれを取得します。',
-  'Your FairPlay key server. Appwrite posts each license request to it, signed with the shared secret.':
-    'FairPlay のキーサーバーです。Appwrite は各ライセンスリクエストを共有シークレットで署名して送信します。',
   'Protected with DRM': 'DRM で保護',
   'Protected with {system}': '{system} で保護',
   'Waiting for a license': 'ライセンス待ち',

@@ -16,42 +16,41 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
-  canManageVideoProviders,
-  canSeeVideoProviders,
+  canManageVideoDrmProviders,
+  canSeeVideoDrmProviders,
 } from '@/lib/console-access-checks'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { useT } from '@/lib/i18n/translate'
 import {
-  useDeleteVideoProvider,
+  useDeleteVideoDrmProvider,
   useOrganizationScopes,
   useProject,
-  useVideoProviders,
+  useVideoDrmProviders,
 } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import {
-  getLicensingProviderTypes,
-  readVideoProviderOptions,
-  VIDEO_PROVIDER_LABELS,
-  type VideoProviderType,
+  getLicensingVideoDrmSystems,
+  getVideoDrmProviderSystems,
+  isVideoDrmProviderType,
+  readVideoDrmProviderOptions,
+  VIDEO_DRM_PROVIDER_LABELS,
+  VIDEO_DRM_SYSTEM_LABELS,
+  type VideoDrmProviderType,
+  type VideoDrmSystem,
 } from '@/lib/videos/drm'
 import { describeVideoDrmError } from '@/lib/videos/drm-errors'
+import { AXINOM_ENDPOINTS } from '@/lib/videos/drm-providers'
 import { getVideosServiceTabs } from '../_components/videos-service-tabs'
 import { ProviderDrawer } from './_components/ProviderDrawer'
 
-/** The outputs each provider type licenses, as its card names them. */
-const LICENSES: Record<VideoProviderType, string> = {
-  widevine: 'DASH, CMAF',
-  playready: 'DASH, CMAF',
-  fairplay: 'CMAF (HLS)',
-  clearkey: 'DASH, CMAF',
+/** The DRM systems each provider type can license, named on its card until it is connected. */
+const CAN_LICENSE: Record<VideoDrmProviderType, VideoDrmSystem[]> = {
+  axinom: ['widevine', 'playready', 'fairplay'],
+  clearkey: ['clearkey'],
 }
 
-const PRODUCTION_TYPES: VideoProviderType[] = [
-  'widevine',
-  'playready',
-  'fairplay',
-]
+const PRODUCTION_TYPES: VideoDrmProviderType[] = ['axinom']
 
 export function View() {
   const t = useT()
@@ -59,34 +58,41 @@ export function View() {
   const { project } = useProject(projectId)
   const { features } = useConsoleProfile()
   const { access } = useOrganizationScopes(project?.teamId)
-  const canWrite = canManageVideoProviders(access, features)
+  const canWrite = canManageVideoDrmProviders(access, features)
   const writeDisabledReason = canWrite
     ? undefined
     : t("You don't have permission to manage DRM providers.")
   const { data, isLoading, isFetching, error, refetch } =
-    useVideoProviders(projectId)
-  const deleteMutation = useDeleteVideoProvider(projectId)
+    useVideoDrmProviders(projectId)
+  const deleteMutation = useDeleteVideoDrmProvider(projectId)
 
-  const [drawerType, setDrawerType] = useState<VideoProviderType | null>(null)
+  const [drawerType, setDrawerType] = useState<VideoDrmProviderType | null>(
+    null,
+  )
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [deleting, setDeleting] = useState<Models.VideoProvider | null>(null)
+  const [deleting, setDeleting] = useState<Models.VideoDrmProvider | null>(null)
   // The API refuses Clear Key outside development mode; there is no flag to ask first.
   const [clearKeyUnavailable, setClearKeyUnavailable] = useState(false)
 
   const providers = useMemo(() => data?.providers ?? [], [data?.providers])
-  const byType = (type: VideoProviderType) =>
+  const byType = (type: VideoDrmProviderType) =>
     providers.find((provider) => provider.provider === type) ?? null
   const showClearKey = !isCloudProfile() || Boolean(byType('clearkey'))
+  // Another edition of Appwrite may offer provider types this Console has no
+  // form for. They are listed as they are, so nobody takes them for missing.
+  const otherProviders = providers.filter(
+    (provider) => !isVideoDrmProviderType(provider.provider),
+  )
 
   const tabs = useMemo(
     () =>
       getVideosServiceTabs(projectId, {
-        showProviders: canSeeVideoProviders(access, features),
+        showProviders: canSeeVideoDrmProviders(access, features),
       }).map((tab) => ({ ...tab, label: t(tab.label) })),
     [projectId, t, access, features],
   )
 
-  const openDrawer = (type: VideoProviderType) => {
+  const openDrawer = (type: VideoDrmProviderType) => {
     setDrawerType(type)
     setDrawerOpen(true)
   }
@@ -115,18 +121,18 @@ export function View() {
     : providers
   const leavesOutputUnlicensed =
     deleting?.enabled &&
-    (getLicensingProviderTypes('cmaf', remainingAfterDelete)?.length === 0 ||
-      getLicensingProviderTypes('dash', remainingAfterDelete)?.length === 0)
+    (getLicensingVideoDrmSystems('cmaf', remainingAfterDelete)?.length === 0 ||
+      getLicensingVideoDrmSystems('dash', remainingAfterDelete)?.length === 0)
 
-  const renderCard = (type: VideoProviderType) => {
+  const renderCard = (type: VideoDrmProviderType) => {
     const provider = byType(type)
-    const options = provider ? readVideoProviderOptions(provider) : null
-    const detail =
-      type === 'widevine'
-        ? options?.signer
-        : options?.endpoint
-          ? hostOf(options.endpoint)
-          : undefined
+    const options = provider ? readVideoDrmProviderOptions(provider) : null
+    const systems = provider
+      ? getVideoDrmProviderSystems(provider)
+      : CAN_LICENSE[type]
+    const endpoint = AXINOM_ENDPOINTS.map((name) => options?.[name]).find(
+      Boolean,
+    )
     const unavailable = type === 'clearkey' && clearKeyUnavailable && !provider
     return (
       <button
@@ -145,16 +151,23 @@ export function View() {
       >
         <div className="flex w-full min-w-0 items-center justify-between gap-2">
           <span className="truncate text-[13px] font-medium text-foreground">
-            {provider?.name || VIDEO_PROVIDER_LABELS[type]}
+            {provider?.name || VIDEO_DRM_PROVIDER_LABELS[type]}
           </span>
           <ProviderStatus provider={provider} />
         </div>
         <div className="flex min-w-0 items-center gap-2 text-[12px] text-muted-foreground">
-          <span className="shrink-0">
-            {VIDEO_PROVIDER_LABELS[type]} · {LICENSES[type]}
+          <span className="shrink-0" data-testid="video-provider-systems">
+            {VIDEO_DRM_PROVIDER_LABELS[type]} ·{' '}
+            {systems.length > 0
+              ? systems
+                  .map((system) => VIDEO_DRM_SYSTEM_LABELS[system])
+                  .join(', ')
+              : t('No license service yet')}
           </span>
-          {detail ? (
-            <span className="truncate font-mono text-[11px]">{detail}</span>
+          {endpoint ? (
+            <span className="truncate font-mono text-[11px]">
+              {hostOf(endpoint)}
+            </span>
           ) : null}
         </div>
         {unavailable ? (
@@ -203,6 +216,30 @@ export function View() {
       <>
         <div className={RESOURCE_CARD_GRID_CLASSNAME}>
           {PRODUCTION_TYPES.map(renderCard)}
+          {otherProviders.map((provider) => (
+            <div
+              key={provider.$id}
+              data-provider={provider.provider}
+              className={cn(
+                'flex w-full min-w-0 flex-col gap-2',
+                RESOURCE_CARD_PADDED_CLASSNAME,
+                RESOURCE_CARD_SHELL_CLASSNAME,
+              )}
+            >
+              <div className="flex w-full min-w-0 items-center justify-between gap-2">
+                <span className="truncate text-[13px] font-medium text-foreground">
+                  {provider.name || provider.provider}
+                </span>
+                <ProviderStatus provider={provider} />
+              </div>
+              <span className="truncate font-mono text-[11px] text-muted-foreground">
+                {provider.provider}
+              </span>
+              <span className="text-[12px] text-muted-foreground">
+                {t("This provider type can't be changed from this Console.")}
+              </span>
+            </div>
+          ))}
         </div>
         {showClearKey ? (
           <>
@@ -240,7 +277,7 @@ export function View() {
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <p className="text-[13px] text-muted-foreground">
             {t(
-              'Connect your DRM accounts to protect videos. Appwrite encrypts a protected video once, with a key it keeps, and asks the provider of each DRM system for a license after it checks that the viewer may watch.',
+              'Connect a DRM provider to protect videos. Appwrite encrypts a protected video once, with a key it keeps, and asks the provider for a license for each device after it checks that the viewer may watch.',
             )}{' '}
             <DocsRouteLink
               href="/docs/products/videos/drm"
@@ -292,7 +329,7 @@ export function View() {
 function ProviderStatus({
   provider,
 }: {
-  provider: Models.VideoProvider | null
+  provider: Models.VideoDrmProvider | null
 }) {
   const t = useT()
   if (!provider) {
@@ -315,7 +352,7 @@ function ProviderStatus({
 
 function hostOf(url: string): string {
   try {
-    return new URL(url.split('{').join('').split('}').join('')).host
+    return new URL(url).host
   } catch {
     return url
   }

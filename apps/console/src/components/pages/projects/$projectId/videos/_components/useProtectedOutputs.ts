@@ -1,17 +1,17 @@
 import { VideoOutput } from '@appwrite.io/console'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import { canSeeVideoProviders } from '@/lib/console-access-checks'
+import { canSeeVideoDrmProviders } from '@/lib/console-access-checks'
 import { useT } from '@/lib/i18n/translate'
 import {
   useOrganizationScopes,
   useProject,
-  useVideoProviders,
+  useVideoDrmProviders,
 } from '@/lib/react-query/hooks'
 import {
-  getLicensingProviderTypes,
+  getLicensingVideoDrmSystems,
   getProtectedOutputIssue,
   getVideoEncryption,
-  VIDEO_PROVIDER_LABELS,
+  VIDEO_DRM_SYSTEM_LABELS,
   type ProtectedOutputIssue,
 } from '@/lib/videos/drm'
 import type { OutputDisabledReasons } from './RenditionOptions'
@@ -26,8 +26,8 @@ export function useProtectedOutputs(projectId: string, isProtected: boolean) {
   const { project } = useProject(projectId)
   const { features } = useConsoleProfile()
   const { access } = useOrganizationScopes(project?.teamId)
-  const canRead = canSeeVideoProviders(access, features)
-  const { data } = useVideoProviders(projectId, {
+  const canRead = canSeeVideoDrmProviders(access, features)
+  const { data } = useVideoDrmProviders(projectId, {
     enabled: isProtected && canRead,
   })
   const providers = canRead && data ? data.providers : null
@@ -55,21 +55,21 @@ export function useProtectedOutputs(projectId: string, isProtected: boolean) {
     }
   }
 
-  /** "Encrypted with cbcs. Licensed by Widevine, Clear Key." for a protected output. */
+  /** "Encrypted with cbcs. Licensed for Widevine, FairPlay." for a protected output. */
   const summaryFor = (output: VideoOutput): string | undefined => {
     if (!isProtected) return undefined
     const encryption = getVideoEncryption(output)
     if (!encryption) return undefined
-    const licensing = getLicensingProviderTypes(output, providers)
+    const licensing = getLicensingVideoDrmSystems(output, providers)
     const encrypted = t('Encrypted with {scheme}.').replace(
       '{scheme}',
       encryption,
     )
     if (!licensing || licensing.length === 0) return encrypted
     const names = licensing
-      .map((type) => VIDEO_PROVIDER_LABELS[type])
+      .map((system) => VIDEO_DRM_SYSTEM_LABELS[system])
       .join(', ')
-    return `${encrypted} ${t('Licensed by {providers}.').replace('{providers}', names)}`
+    return `${encrypted} ${t('Licensed for {systems}.').replace('{systems}', names)}`
   }
 
   return { providers, issueFor, disabledReasons, summaryFor }

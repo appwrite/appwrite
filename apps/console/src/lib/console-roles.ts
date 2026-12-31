@@ -80,7 +80,7 @@ export type ConsoleAccess = {
   canSeeTeams: boolean
   canSeeSites: boolean
   canSeeVideos: boolean
-  canSeeVideoProviders: boolean
+  canSeeVideoDrmProviders: boolean
   canSeeReviews: boolean
   canSeeSandboxes: boolean
   canSeeAIGenerations: boolean
@@ -110,7 +110,7 @@ export type ConsoleAccess = {
   canWriteSites: boolean
   canWriteVideos: boolean
   canWriteVideoProfiles: boolean
-  canWriteVideoProviders: boolean
+  canWriteVideoDrmProviders: boolean
   canWriteReviews: boolean
   canWriteSandboxes: boolean
   canWriteAIGenerations: boolean
@@ -147,7 +147,7 @@ export function deriveAccessFromRolesScopes(
   )
     ? has('project.videos.profiles.write')
     : videoSettingsFallback
-  const hasVideoProviderScopes = scopes.some((s) =>
+  const hasVideoDrmProviderScopes = scopes.some((s) =>
     s.startsWith('project.videos.drm.providers.'),
   )
 
@@ -163,7 +163,7 @@ export function deriveAccessFromRolesScopes(
     canSeeTeams: has('teams.read'),
     canSeeSites: has('sites.read'),
     canSeeVideos: hasVideoScopes ? has('videos.read') : has('buckets.read'),
-    canSeeVideoProviders: hasVideoProviderScopes
+    canSeeVideoDrmProviders: hasVideoDrmProviderScopes
       ? has('project.videos.drm.providers.read')
       : canWriteVideoProfiles,
     canSeeReviews: has('reviews.read'),
@@ -192,7 +192,7 @@ export function deriveAccessFromRolesScopes(
     canWriteSites: has('sites.write'),
     canWriteVideos: hasVideoScopes ? has('videos.write') : has('buckets.write'),
     canWriteVideoProfiles,
-    canWriteVideoProviders: hasVideoProviderScopes
+    canWriteVideoDrmProviders: hasVideoDrmProviderScopes
       ? has('project.videos.drm.providers.write')
       : canWriteVideoProfiles,
     canWriteReviews: has('reviews.write'),

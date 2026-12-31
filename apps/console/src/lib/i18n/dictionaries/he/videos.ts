@@ -1253,28 +1253,64 @@ export const heVideosDictionary: Record<string, string> = {
   'Failed to download thumbnails': 'הורדת התמונות הממוזערות נכשלה',
 
   // DRM: providers, protection, encryption and protected playback
-  '32 hex characters': '32 תווים הקסדצימליים',
-  '32 to 256 characters': 'בין 32 ל-256 תווים',
-  '64 hex characters': '64 תווים הקסדצימליים',
-  'Account name': 'שם החשבון',
-  'Add the application certificate.': 'הוסיפו את תעודת האפליקציה.',
-  'Add {key:base64} or {key:hex}: the license server needs the content key.':
-    'הוסיפו {key:base64} או {key:hex}: שרת הרישיונות צריך את מפתח התוכן.',
+  'Communication key ID': 'מזהה מפתח התקשורת',
+  'The ID of the communication key of your Axinom DRM tenant, a GUID.':
+    'המזהה של מפתח התקשורת בחשבון ה-Axinom DRM שלכם, בפורמט GUID.',
+  'Communication key': 'מפתח התקשורת',
+  'Appwrite signs each license request with it. Stored encrypted and never shown again.':
+    'Appwrite חותם איתו על כל בקשת רישיון. נשמר מוצפן ולא יוצג שוב.',
+  'Enter it again: a license service URL changed, and the key only signs for the service it was given for.':
+    'הזינו אותו שוב: כתובת של שירות רישיונות השתנתה, והמפתח חותם רק עבור השירות שעבורו הוא הוגדר.',
+  'Leave empty to keep the current key. Enter it again when you change a license service URL.':
+    'השאירו ריק כדי לשמור את המפתח הנוכחי. הזינו אותו שוב כשאתם משנים כתובת של שירות רישיונות.',
+  '32 bytes in base64': '32 בתים ב-base64',
+  'License services': 'שירותי רישיונות',
+  'Your tenant has one license service per DRM system. Fill in the systems this project should license, and leave the others empty.':
+    'לחשבון שלכם יש שירות רישיונות אחד לכל מערכת DRM. מלאו את המערכות שהפרויקט הזה צריך להנפיק להן רישיונות, והשאירו את השאר ריקות.',
+  'Widevine license service URL': 'כתובת שירות הרישיונות של Widevine',
+  'PlayReady license service URL': 'כתובת שירות הרישיונות של PlayReady',
+  'FairPlay license service URL': 'כתובת שירות הרישיונות של FairPlay',
+  'Needed with the FairPlay URL: your FairPlay Streaming certificate from Apple. Apple devices fetch it before they ask for a license, so it is not a secret.':
+    'נדרשת יחד עם כתובת ה-FairPlay: תעודת ה-FairPlay Streaming שקיבלתם מ-Apple. מכשירי Apple מורידים אותה לפני שהם מבקשים רישיון, ולכן היא אינה סוד.',
+  "Seconds a license stays usable on a device. Empty leaves it to your tenant's policy.":
+    'מספר השניות שבהן רישיון נשאר זמין במכשיר. ריק משאיר זאת למדיניות החשבון שלכם.',
+  'Enter the communication key ID.': 'הזינו את מזהה מפתח התקשורת.',
+  'Enter the ID as a GUID, like 01234567-89ab-cdef-0123-456789abcdef.':
+    'הזינו את המזהה בפורמט GUID, למשל 01234567-89ab-cdef-0123-456789abcdef.',
+  'Enter the communication key: 32 bytes in base64, 44 characters.':
+    'הזינו את מפתח התקשורת: 32 בתים ב-base64, 44 תווים.',
+  'Enter the license service of at least one DRM system, or save the provider turned off.':
+    'הזינו שירות רישיונות של מערכת DRM אחת לפחות, או שמרו את הספק כשהוא מושבת.',
+  'Add the FairPlay certificate: Apple devices fetch it before they ask for a license.':
+    'הוסיפו את תעודת ה-FairPlay: מכשירי Apple מורידים אותה לפני שהם מבקשים רישיון.',
+  'Licenses protected videos through your Axinom DRM tenant: Widevine, PlayReady and FairPlay, each when you give its license service.':
+    'מנפיק רישיונות לסרטונים מוגנים דרך חשבון ה-Axinom DRM שלכם: Widevine, PlayReady ו-FairPlay, כל אחת כשמגדירים את שירות הרישיונות שלה.',
+  'No license service yet': 'עדיין אין שירות רישיונות',
+  "This provider type can't be changed from this Console.":
+    'אי אפשר לשנות ספק מהסוג הזה מהקונסול הזה.',
+  'Connect a DRM provider to protect videos. Appwrite encrypts a protected video once, with a key it keeps, and asks the provider for a license for each device after it checks that the viewer may watch.':
+    'חברו ספק DRM כדי להגן על סרטונים. Appwrite מצפין סרטון מוגן פעם אחת, במפתח שהוא שומר, ומבקש מהספק רישיון לכל מכשיר אחרי שהוא בודק שהצופה רשאי לצפות.',
+  'Another change to the DRM providers of this project is being saved. Try again in a moment.':
+    'שינוי אחר בספקי ה-DRM של הפרויקט הזה נשמר כרגע. נסו שוב בעוד רגע.',
+  'The DRM provider refused the license request. Check its communication key and license service URLs.':
+    'ספק ה-DRM דחה את בקשת הרישיון. בדקו את מפתח התקשורת ואת כתובות שירותי הרישיונות שלו.',
+  'Clear Key works only when Appwrite runs in development mode. Connect Axinom in production.':
+    'Clear Key פועל רק כש-Appwrite רץ במצב פיתוח. בפרודקשן חברו את Axinom.',
+  'This browser has none of the DRM systems this project licenses. Watch in another browser, or license its DRM system in DRM providers.':
+    'בדפדפן הזה אין אף אחת ממערכות ה-DRM שהפרויקט מנפיק להן רישיונות. צפו בדפדפן אחר, או הגדירו רישיונות למערכת ה-DRM שלו בספקי ה-DRM.',
+  'The browser refused the FairPlay certificate. Check the FairPlay certificate of your DRM provider.':
+    'הדפדפן דחה את תעודת ה-FairPlay. בדקו את תעודת ה-FairPlay של ספק ה-DRM שלכם.',
+  "The browser could not use the FairPlay license. Check that your DRM provider's FairPlay certificate belongs to the FairPlay account its license service uses.":
+    'הדפדפן לא הצליח להשתמש ברישיון ה-FairPlay. ודאו שתעודת ה-FairPlay של ספק ה-DRM שלכם שייכת לחשבון ה-FairPlay ששירות הרישיונות שלו משתמש בו.',
+  'Licensed for {systems}.': 'רישיונות מונפקים עבור {systems}.',
   'Another enabled provider already licenses this DRM system. Turn it off first.':
     'ספק מופעל אחר כבר מנפיק רישיונות למערכת ה-DRM הזו. השביתו אותו קודם.',
-  'Application certificate': 'תעודת אפליקציה',
-  'Appwrite forwards each license request here, with the content key in the URL. Include {key:base64} or {key:hex}.':
-    'Appwrite מעביר לכאן כל בקשת רישיון, עם מפתח התוכן בכתובת. כללו {key:base64} או {key:hex}.',
   'Browsers play protected videos only on HTTPS pages.':
     'דפדפנים מנגנים סרטונים מוגנים רק בדפי HTTPS.',
   'Clear Key hands the content key to the browser without protecting it. Use it to try protected playback while Appwrite runs in development mode; it has no settings.':
     'Clear Key מוסר את מפתח התוכן לדפדפן בלי להגן עליו. השתמשו בו כדי לנסות ניגון מוגן כש-Appwrite רץ במצב פיתוח. אין לו הגדרות.',
   'Clear Key works only when Appwrite runs in development mode.':
     'Clear Key פועל רק כש-Appwrite רץ במצב פיתוח.',
-  'Clear Key works only when Appwrite runs in development mode. Use Widevine, PlayReady or FairPlay in production.':
-    'Clear Key פועל רק כש-Appwrite רץ במצב פיתוח. בפרודקשן השתמשו ב-Widevine, ב-PlayReady או ב-FairPlay.',
-  'Connect your DRM accounts to protect videos. Appwrite encrypts a protected video once, with a key it keeps, and asks the provider of each DRM system for a license after it checks that the viewer may watch.':
-    'חברו את חשבונות ה-DRM שלכם כדי להגן על סרטונים. Appwrite מצפין סרטון מוגן פעם אחת, במפתח שהוא שומר, ומבקש רישיון מהספק של כל מערכת DRM אחרי שהוא בודק שהצופה רשאי לצפות.',
   "DASH manifests name these URLs, so most players need no DRM setup. A player posts the request the browser's DRM module wrote, with the same access as segments: the video's read permission, a session, or an app user's JWT. Each viewer may send 60 license requests a minute for one video.":
     'מניפסטים של DASH כוללים את הכתובות האלה, כך שרוב הנגנים לא צריכים הגדרת DRM. הנגן שולח את הבקשה שמודול ה-DRM של הדפדפן כתב, עם אותה גישה כמו לסגמנטים: הרשאת הקריאה של הסרטון, סשן או JWT של משתמש באפליקציה. כל צופה יכול לשלוח 60 בקשות רישיון בדקה לכל סרטון.',
   DRM: 'DRM',
@@ -1289,15 +1325,6 @@ export const heVideosDictionary: Record<string, string> = {
     'הזינו כתובת URL שמתחילה ב-https://.',
   'Enter a whole number of seconds, at most 31536000.':
     'הזינו מספר שלם של שניות, עד 31536000.',
-  'Enter it again: the URL changed, and a secret only works with the server it was given for.':
-    'הזינו אותו שוב: הכתובת השתנתה, וסוד פועל רק מול השרת שעבורו הוא הוגדר.',
-  'Enter the 32 hex characters of the signing IV.':
-    'הזינו את 32 התווים ההקסדצימליים של ה-IV לחתימה.',
-  'Enter the 64 hex characters of the signing key.':
-    'הזינו את 64 התווים ההקסדצימליים של מפתח החתימה.',
-  'Enter the URL of your key server.': 'הזינו את כתובת שרת המפתחות שלכם.',
-  'Enter the account name.': 'הזינו את שם החשבון.',
-  'Enter the license server URL.': 'הזינו את כתובת שרת הרישיונות.',
   'Failed to delete the provider': 'מחיקת הספק נכשלה',
   'Failed to load DRM providers': 'טעינת ספקי ה-DRM נכשלה',
   'Failed to save the provider': 'שמירת הספק נכשלה',
@@ -1311,24 +1338,10 @@ export const heVideosDictionary: Record<string, string> = {
     'פרטי הגישה שלו יימחקו. אי אפשר לבטל את הפעולה הזו.',
   'Its iframe needs allow="encrypted-media".':
     'ה-iframe שלו צריך את allow="encrypted-media".',
-  'Key server URL': 'כתובת שרת המפתחות',
   'Key system': 'מערכת מפתחות',
-  "Leave empty for Google's production service. Google's test account uses its test service.":
-    'השאירו ריק כדי להשתמש בשירות הפרודקשן של Google. חשבון הבדיקה של Google משתמש בשירות הבדיקה שלה.',
-  'Leave empty to keep the current value. Enter it again when you change the URL.':
-    'השאירו ריק כדי לשמור את הערך הנוכחי. הזינו אותו שוב כשאתם משנים את הכתובת.',
   'License duration': 'משך הרישיון',
-  'License server URL': 'כתובת שרת הרישיונות',
   'License servers': 'שרתי רישיונות',
-  'License service URL': 'כתובת שירות הרישיונות',
   'License time': 'זמן קבלת הרישיון',
-  'Licensed by {providers}.': 'הרישיונות מונפקים על ידי {providers}.',
-  'Licenses protected CMAF videos in Safari and on Apple devices, through your own key server.':
-    'מנפיק רישיונות לסרטוני CMAF מוגנים ב-Safari ובמכשירי Apple, דרך שרת המפתחות שלכם.',
-  'Licenses protected DASH and CMAF videos in Chrome, Firefox and Edge, and on Android.':
-    'מנפיק רישיונות לסרטוני DASH ו-CMAF מוגנים ב-Chrome, ב-Firefox וב-Edge, וב-Android.',
-  'Licenses protected DASH and CMAF videos in Edge on Windows, and on Xbox and smart TVs.':
-    'מנפיק רישיונות לסרטוני DASH ו-CMAF מוגנים ב-Edge ב-Windows, ב-Xbox ובטלוויזיות חכמות.',
   'Licenses protected videos in any browser without protecting the key. For development only.':
     'מנפיק רישיונות לסרטונים מוגנים בכל דפדפן, בלי להגן על המפתח. לפיתוח בלבד.',
   'Licenses protected videos of this project.':
@@ -1345,7 +1358,6 @@ export const heVideosDictionary: Record<string, string> = {
     'עדיין אין ספק DRM מופעל שמנפיק רישיונות לסרטון הזה.',
   'Open DRM providers': 'פתיחת ספקי DRM',
   'Open renditions': 'פתיחת גרסאות הקידוד',
-  'Optional placeholders:': 'ממלאי מקום אופציונליים:',
   'Paste the certificate as base64, or upload the .cer file':
     'הדביקו את התעודה כ-base64, או העלו את קובץ ה-.cer',
   'Paste the certificate as base64, or upload the .cer file.':
@@ -1375,26 +1387,12 @@ export const heVideosDictionary: Record<string, string> = {
     'גרסאות הקידוד מוצפנות. המכשיר של הצופה מקבל רישיון מספק ה-DRM שלכם אחרי ש-Appwrite בודק שהצופה רשאי לצפות.',
   'Safari and Apple devices play protected videos with FairPlay, which needs a CMAF rendition, and this video has none ready. Watch in Chrome, Edge or Firefox.':
     'Safari ומכשירי Apple מנגנים סרטונים מוגנים עם FairPlay, שדורש גרסת קידוד CMAF, ולסרטון הזה עדיין אין גרסה כזו מוכנה. צפו ב-Chrome, ב-Edge או ב-Firefox.',
-  'Seconds a license stays usable on a device. Empty means no limit.':
-    'מספר השניות שבהן רישיון נשאר זמין במכשיר. ריק פירושו ללא הגבלה.',
-  "Seconds a license stays usable on a device. Empty uses your account's policy.":
-    'מספר השניות שבהן רישיון נשאר זמין במכשיר. ריק משתמש במדיניות החשבון שלכם.',
   'Segments are stored in the clear. Read permissions decide who can play the video.':
     'הסגמנטים נשמרים בלי הצפנה. הרשאות הקריאה קובעות מי יכול לנגן את הסרטון.',
-  'Shared secret': 'סוד משותף',
-  'Signing IV': 'IV לחתימה',
-  'Signing key': 'מפתח חתימה',
-  'Stored encrypted and never shown again.': 'נשמר מוצפן ולא יוצג שוב.',
-  'The DRM provider refused the license request. Check its credentials and URL.':
-    'ספק ה-DRM דחה את בקשת הרישיון. בדקו את פרטי הגישה ואת הכתובת שלו.',
   'The browser could not start its DRM module. Check that protected content is allowed in its settings, then try again.':
     'הדפדפן לא הצליח להפעיל את מודול ה-DRM שלו. ודאו שתוכן מוגן מותר בהגדרות הדפדפן, ונסו שוב.',
-  "The browser could not use the key server's answer. Check that the FairPlay provider's certificate matches its key server.":
-    'הדפדפן לא הצליח להשתמש בתשובה של שרת המפתחות. ודאו שהתעודה של ספק ה-FairPlay תואמת לשרת המפתחות שלו.',
   'The browser could not use the license for this video. The provider may use another key or test environment.':
     'הדפדפן לא הצליח להשתמש ברישיון לסרטון הזה. ייתכן שהספק משתמש במפתח אחר או בסביבת בדיקה אחרת.',
-  'The browser refused the FairPlay certificate. Check the certificate in the FairPlay provider.':
-    'הדפדפן דחה את תעודת ה-FairPlay. בדקו את התעודה בספק ה-FairPlay.',
   'The certificate is too large: at most 8192 characters of base64.':
     'התעודה גדולה מדי: עד 8192 תווי base64.',
   'The license does not allow playback on this display. Disconnect external displays, then try again.':
@@ -1407,16 +1405,12 @@ export const heVideosDictionary: Record<string, string> = {
     'לא ניתן היה להגיע לשרת הרישיונות. בדקו את החיבור ונסו שוב.',
   'The page embedding this player blocks protected playback':
     'הדף שמטמיע את הנגן הזה חוסם ניגון מוגן',
-  'The provider name Google gave your Widevine account. It signs every license request.':
-    'שם הספק ש-Google נתנה לחשבון ה-Widevine שלכם. הוא חותם על כל בקשת רישיון.',
   'This DRM provider no longer exists. It may have been deleted in another tab.':
     'ספק ה-DRM הזה כבר לא קיים. ייתכן שהוא נמחק בכרטיסייה אחרת.',
   'This browser cannot decrypt this format':
     'הדפדפן הזה לא יכול לפענח את הפורמט הזה',
   'This browser cannot play protected videos':
     'הדפדפן הזה לא יכול לנגן סרטונים מוגנים',
-  'This browser has none of the DRM systems this project licenses. Watch in another browser, or enable another provider.':
-    'בדפדפן הזה אין אף אחת ממערכות ה-DRM שהפרויקט מנפיק להן רישיונות. צפו בדפדפן אחר, או הפעילו ספק אחר.',
   'This is not a certificate. Use the FairPlay certificate (.cer), never the private key: every device that plays a protected video fetches it.':
     'זו לא תעודה. השתמשו בתעודת ה-FairPlay (.cer), אף פעם לא במפתח הפרטי: כל מכשיר שמנגן סרטון מוגן מוריד אותה.',
   'This output has no encryption key yet. Licenses work once a rendition of this output is ready.':
@@ -1435,22 +1429,14 @@ export const heVideosDictionary: Record<string, string> = {
     'יותר מדי בקשות רישיון לסרטון הזה. המתינו דקה ונסו שוב.',
   'Turning protection off deletes the encryption keys of this video.':
     'כיבוי ההגנה מוחק את מפתחות ההצפנה של הסרטון הזה.',
-  "Use Google's test service": 'שימוש בשירות הבדיקה של Google',
   'Use a recent Chrome, Edge, Firefox or Safari, and check that protected content is allowed in its settings.':
     'השתמשו בגרסה עדכנית של Chrome, Edge, Firefox או Safari, וודאו שתוכן מוגן מותר בהגדרות הדפדפן.',
   'Use at most 128 characters.': 'השתמשו בעד 128 תווים.',
-  'Use between 32 and 256 characters.': 'השתמשו ב-32 עד 256 תווים.',
-  'Use only the placeholders {kid}, {kid:base64}, {key:base64}, {key:hex} and {type}.':
-    'השתמשו רק בממלאי המקום {kid}, {kid:base64}, {key:base64}, {key:hex} ו-{type}.',
   'Video protected with DRM': 'הסרטון מוגן ב-DRM',
   "What a player's DRM module needs to decrypt a protected video. Appwrite checks that the viewer may watch, then asks your DRM provider for it.":
     'מה שמודול ה-DRM של הנגן צריך כדי לפענח סרטון מוגן. Appwrite בודק שהצופה רשאי לצפות, ואז מבקש אותו מספק ה-DRM שלכם.',
   "You don't have permission to manage DRM providers.":
     'אין לכם הרשאה לנהל ספקי DRM.',
-  'Your FairPlay Streaming application certificate from Apple. Apple devices fetch it before they ask for a license.':
-    'תעודת האפליקציה של FairPlay Streaming שקיבלתם מ-Apple. מכשירי Apple מורידים אותה לפני שהם מבקשים רישיון.',
-  'Your FairPlay key server. Appwrite posts each license request to it, signed with the shared secret.':
-    'שרת המפתחות של FairPlay שלכם. Appwrite שולח אליו כל בקשת רישיון, חתומה בסוד המשותף.',
   'Protected with DRM': 'מוגן ב-DRM',
   'Protected with {system}': 'מוגן ב-{system}',
   'Waiting for a license': 'ממתין לרישיון',
