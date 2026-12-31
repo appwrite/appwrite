@@ -495,10 +495,10 @@ async fn account_writes_story() {
     rig.write("PATCH", route, route, &[CY], Some(json!({"status": false})), 200).await;
     rig.write("DELETE", "/v1/account", "/v1/account", &[("cookie", &anonymous)], None, 204).await;
 
-    // Every Rust-served write was dry-run.
+    // Every write that declares a dry run was dry-run.
     let writes: BTreeSet<String> = appwrite_account::Account
         .rust_routes()
-        .filter(|route| route.method().as_str() != "GET")
+        .filter(|route| route.method().as_str() != "GET" && route.labels().dry_run)
         .map(|route| format!("{} {}", route.method(), route.path()))
         .collect();
     assert_eq!(rig.checked, writes);

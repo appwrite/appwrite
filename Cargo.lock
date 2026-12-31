@@ -598,6 +598,7 @@ dependencies = [
  "appwrite-core",
  "serde",
  "serde_json",
+ "utopia-client",
  "utopia-database",
  "utopia-domains",
  "utopia-emails",
@@ -797,6 +798,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
+ "flate2",
  "futures-util",
  "hex",
  "http",
@@ -823,6 +825,7 @@ dependencies = [
  "utopia-storage",
  "utopia-system",
  "utopia-validators",
+ "zstd",
 ]
 
 [[package]]

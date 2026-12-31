@@ -557,6 +557,14 @@ impl Route {
         self
     }
 
+    /// Let an edition serve a route whose Rust action is already ready.
+    pub fn into_rust(mut self) -> Self {
+        if let Serve::Ready(action) = self.action {
+            self.action = Serve::Rust(action);
+        }
+        self
+    }
+
     pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }
@@ -762,6 +770,18 @@ impl ProjectNames {
 /// Extends a rendered response using its stored row. Prepared once per request.
 pub type ModelExtension = Box<dyn Fn(&utopia_database::Document, &mut Map<String, Value>) + Send + Sync>;
 
+/// What an edition's monitors can watch besides `app/config/alerts.json`, listed after it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AlertRegistry {
+    /// Each resource type and the project collection its resources are stored in, `None` when it
+    /// has none.
+    pub resources: &'static [(&'static str, Option<&'static str>)],
+    /// Each metric and the resource types it is recorded for.
+    pub metrics: &'static [(&'static str, &'static [&'static str])],
+    /// Organization roles monitors and escalation steps may notify.
+    pub roles: &'static [&'static str],
+}
+
 /// An additional project policy. The platform supplies the ID separately from its settings.
 pub struct ProjectPolicy {
     pub id: &'static str,
@@ -842,6 +862,12 @@ pub trait Hooks: Send + Sync + 'static {
     /// Changes the `project` model's answer for `row` to the edition's. Cloud adds its LDAP, OAuth2 server
     /// and billing fields, and names an environment by the project it belongs to.
     fn project_model(&self, _context: &Context, _row: &utopia_database::Document, _answer: &mut Map<String, Value>) {}
+
+    /// The resources, metrics and roles monitor and escalation writes accept besides CE's. PHP: what an edition's
+    /// `app/config/alerts.php` adds.
+    fn alert_registry(&self) -> AlertRegistry {
+        AlertRegistry::default()
+    }
 
     /// Prepared for monitor list, get and usage create/update before any write. The returned
     /// function runs after response format conversion, on answers only, not event payloads.
@@ -986,6 +1012,13 @@ pub trait Hooks: Send + Sync + 'static {
     /// function document holds it or as its default. Cloud's `Func` model adds `emailEnabled`
     /// (default `false`). None by default.
     fn function_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
+        &[]
+    }
+
+    /// The attributes an edition's `key` model adds after CE's to a project key, each rendered as
+    /// the key document holds it or as its default. Cloud's `Key` model adds `guardrailIds`. None by
+    /// default.
+    fn key_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
         &[]
     }
 

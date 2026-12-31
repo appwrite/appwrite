@@ -37,6 +37,7 @@ use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
+use Utopia\DI\Container;
 use Utopia\Lock\Distributed;
 use Utopia\Pools\Group;
 use Utopia\Queue\Message;
@@ -420,10 +421,9 @@ final class DeletesTest extends TestCase
         $this->assertCount(1, $this->database->find('projectKeys'));
     }
 
-    public function testARetriedOrganizationDeleteCompletesAfterItsKeysAreGone(): void
+    public function testAFailedStepLeavesTheRowAndTheKeysForTheRetry(): void
     {
         $this->addSealedProjects();
-        // It fails after the first project's keys are deleted, and before its row is
         $executionStore = $this->createStub(ExecutionStore::class);
         $executionStore->method('deleteProject')->willThrowException(new \RuntimeException('Execution store unavailable'));
 
@@ -435,11 +435,56 @@ final class DeletesTest extends TestCase
         }
         $this->assertSame('Execution store unavailable', $failure);
         $this->assertSame(['first', 'second', 'kept'], $this->projectIds());
-        $this->assertCount(2, $this->database->find('projectKeys'));
+        $this->assertSame(['first', 'second', 'kept'], $this->keyOwners());
 
         $this->work($this->organization(), $this->database, $this->projectDatabase('1'));
 
         $this->assertSame(['kept'], $this->projectIds());
+        $this->assertSame(['kept'], $this->keyOwners());
+    }
+
+    public function testAFailureBetweenTheDataAndTheRecordLeavesTheRowAndTheKeysForTheRetry(): void
+    {
+        $this->addSealedProjects();
+
+        $failure = null;
+        try {
+            $this->work($this->organization(), $this->database, $this->projectDatabase('1'), worker: new InterruptedDeletes());
+        } catch (\RuntimeException $error) {
+            $failure = $error->getMessage();
+        }
+        $this->assertSame('Cleanup failed', $failure);
+        $this->assertSame(['first', 'second', 'kept'], $this->projectIds());
+        $this->assertSame(['first', 'second', 'kept'], $this->keyOwners());
+
+        $this->work($this->organization(), $this->database, $this->projectDatabase('1'));
+
+        $this->assertSame(['kept'], $this->projectIds());
+        $this->assertSame(['kept'], $this->keyOwners());
+    }
+
+    public function testAJobThatStartsOnceAProjectsKeysAreGoneFindsNoProject(): void
+    {
+        $this->addSealedProjects();
+        $project = $this->database->skipFilters(fn (): Document => $this->database->getDocument('projects', 'first'), [...APP_PROJECTS_SUBQUERIES, 'encrypt']);
+        $job = new DeleteMessage(project: $project, type: DELETE_TYPE_DOCUMENT, document: $project);
+        $this->assertSame(['password' => 'secret'], $this->loadProject($job)->getAttribute('smtp'));
+
+        $this->work($job, $this->database, $this->projectDatabase('1'));
+
+        $this->assertSame(['second', 'kept'], $this->keyOwners());
+        $this->assertTrue($this->loadProject($job)->isEmpty());
+    }
+
+    public function testAJobOfALiveProjectWithoutItsKeyFails(): void
+    {
+        $this->addSealedProjects();
+        $sequence = $this->sequence('first');
+        $this->projectKeys->delete(new Document(['$sequence' => $sequence]));
+
+        $this->expectExceptionMessage("Project key {$sequence}-1 not found.");
+
+        $this->loadProject(new DeleteMessage(project: new Document(['$id' => 'first', '$sequence' => $sequence])));
     }
 
     public function testDeletingAnOrganizationDeletesMoreThanOnePageOfProjects(): void
@@ -456,6 +501,34 @@ final class DeletesTest extends TestCase
         $this->work($this->organization(), $this->database, $this->projectDatabase('1'));
 
         $this->assertSame([], $this->projectIds());
+    }
+
+    /**
+     * The project a worker resolves for a job.
+     */
+    private function loadProject(DeleteMessage $job): Document
+    {
+        $container = new Container();
+        (require __DIR__ . '/../../../../app/init/worker/message.php')($container);
+        $container->set('message', fn (): Message => (new Message())->setPayload($job->toArray()), []);
+        $container->set('console', fn (): Document => new Document(['$id' => 'console']), []);
+        $container->set('dbForPlatform', fn (): Database => $this->database, []);
+
+        // Nothing is cached, so the row is read; its subqueries read collections this test does not have
+        $this->database->purgeCachedDocument('projects', (string) $job->project?->getId());
+
+        return $this->database->skipFilters(fn (): Document => $container->get('project'), APP_PROJECTS_SUBQUERIES);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function keyOwners(): array
+    {
+        return \array_map(
+            static fn (Document $key): string => $key->getAttribute('projectId'),
+            $this->database->find('projectKeys'),
+        );
     }
 
     private function organization(): DeleteMessage
@@ -916,10 +989,10 @@ final class DeletesTest extends TestCase
         return $dbForProject;
     }
 
-    private function work(DeleteMessage $message, Database $dbForPlatform, Database $dbForProject, ?ExecutionStore $executionStore = null): void
+    private function work(DeleteMessage $message, Database $dbForPlatform, Database $dbForProject, ?ExecutionStore $executionStore = null, Deletes $worker = new Deletes()): void
     {
         $device = $this->createStub(Device::class);
-        (new Deletes())->action(
+        $worker->action(
             message: (new Message())->setPayload($message->toArray()),
             project: new Document(),
             dbForPlatform: $dbForPlatform,

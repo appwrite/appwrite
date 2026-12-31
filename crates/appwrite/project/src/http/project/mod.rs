@@ -11,7 +11,7 @@ use fields::Field;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Project];
 
-params! { spec Empty {
+params! { Empty {
 
 } }
 

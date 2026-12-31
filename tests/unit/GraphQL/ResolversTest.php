@@ -558,7 +558,7 @@ final class ResolversTest extends TestCase
             $context->set('utopia', fn () => $http);
             Coroutine::getContext()[CoroutineServer::CONTEXT_KEY] = $context;
 
-            $modules = ['users', 'storage', 'avatars', 'videos'];
+            $modules = ['users', 'storage', 'avatars', 'videos', 'tokens'];
             foreach ($modules as $module) {
                 $route = (new Route(Http::REQUEST_METHOD_GET, "/v1/$module/mock"))->label('graphql.rust', $module);
                 Resolvers::api($http, $route, Http::REQUEST_METHOD_GET)(null, [], null, null);
@@ -577,6 +577,7 @@ final class ResolversTest extends TestCase
         $this->assertSame([
             '/v1/avatars/mock' => '_APP_RUST_STORAGE_ENDPOINT',
             '/v1/storage/mock' => '_APP_RUST_STORAGE_ENDPOINT',
+            '/v1/tokens/mock' => '_APP_RUST_STORAGE_ENDPOINT',
             '/v1/users/mock' => '_APP_RUST_GRAPHQL_ENDPOINT',
             '/v1/videos/mock' => '_APP_RUST_STORAGE_ENDPOINT',
         ], $seen);

@@ -52,5 +52,5 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         return Err(Error::new(ErrorType::ProjectProviderUnsupported));
     }
 
-    Ok(ctx.ok(&Provider::new(&id, &ctx.project().oauth_providers)))
+    Ok(ctx.ok(&Provider::new(&id, &ctx.project().oauth_providers, ctx.render())))
 }

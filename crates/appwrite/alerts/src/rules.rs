@@ -3,7 +3,9 @@
 //! `equal('resourceType', …)` and `equal('resourceId', …)`. Without a scope the monitor watches
 //! the whole project.
 //!
-//! PHP: `Appwrite\Alert\Rules`, with the registry of `app/config/alerts.json`.
+//! PHP: `Appwrite\Alert\Rules`, with the registry of `app/config/alerts.json` and what the edition
+//! adds to it.
+use appwrite_core::platform::AlertRegistry;
 use appwrite_core::{Error, ErrorType, Result};
 use utopia_database::Query;
 use utopia_query::Value;
@@ -65,10 +67,18 @@ const METRICS: [(&str, &[&str]); 37] = [
     ("videos.storage", &["project"]),
 ];
 
+fn resources(added: AlertRegistry) -> impl Iterator<Item = &'static (&'static str, Option<&'static str>)> {
+    RESOURCES.iter().chain(added.resources)
+}
+
+fn metrics(added: AlertRegistry) -> impl Iterator<Item = &'static (&'static str, &'static [&'static str])> {
+    METRICS.iter().chain(added.metrics)
+}
+
 /// The project collection the resources of `resource_type` are stored in, `None` for the project
 /// itself.
-pub fn collection(resource_type: &str) -> Option<&'static str> {
-    RESOURCES.iter().find(|(name, _)| *name == resource_type).and_then(|(_, collection)| *collection)
+pub fn collection(resource_type: &str, added: AlertRegistry) -> Option<&'static str> {
+    resources(added).find(|(name, _)| *name == resource_type).and_then(|(_, collection)| *collection)
 }
 
 pub fn invalid(message: impl Into<String>) -> Error {
@@ -88,7 +98,7 @@ pub struct Rules {
 impl Rules {
     /// Parses the rules of a request, each with the key it has in the request's list. The error
     /// names the rule that is not accepted and why.
-    pub fn parse(queries: &[(String, String)]) -> Result<Self> {
+    pub fn parse(queries: &[(String, String)], added: AlertRegistry) -> Result<Self> {
         let mut comparison: Option<(String, &'static str, Value)> = None;
         let mut resource_type: Option<String> = None;
         let mut resource_id: Option<String> = None;
@@ -127,8 +137,8 @@ impl Rules {
                     COMPARATORS.join(", ")
                 )));
             };
-            if !METRICS.iter().any(|(metric, _)| *metric == attribute) {
-                let metrics: Vec<&str> = METRICS.iter().map(|(metric, _)| *metric).collect();
+            if !metrics(added).any(|(metric, _)| *metric == attribute) {
+                let metrics: Vec<&str> = metrics(added).map(|(metric, _)| *metric).collect();
                 return Err(invalid(format!(
                     "Rule {index} compares '{attribute}', which is not a metric. Metrics: {}.",
                     metrics.join(", ")
@@ -152,8 +162,8 @@ impl Rules {
         let is_scoped = resource_type.is_some();
         let resource_type = resource_type.unwrap_or_else(|| "project".to_owned());
 
-        if !RESOURCES.iter().any(|(name, _)| *name == resource_type) {
-            let resources: Vec<&str> = RESOURCES.iter().map(|(name, _)| *name).collect();
+        if !resources(added).any(|(name, _)| *name == resource_type) {
+            let resources: Vec<&str> = resources(added).map(|(name, _)| *name).collect();
             return Err(invalid(format!(
                 "Resource type '{resource_type}' cannot be monitored. Resource types: {}.",
                 resources.join(", ")
@@ -162,7 +172,7 @@ impl Rules {
         if resource_id.is_some() && !is_scoped {
             return Err(invalid("A rule on 'resourceId' needs a rule on 'resourceType'."));
         }
-        let recorded = METRICS.iter().find(|(name, _)| *name == metric).map(|(_, resources)| *resources);
+        let recorded = metrics(added).find(|(name, _)| *name == metric).map(|(_, resources)| *resources);
         if !recorded.is_some_and(|resources| resources.contains(&resource_type.as_str())) {
             return Err(invalid(format!("Metric '{metric}' is not recorded for resource type '{resource_type}'.")));
         }
@@ -225,5 +235,20 @@ mod tests {
         let registry: Vec<(&str, Vec<&str>)> =
             METRICS.iter().map(|(name, resources)| (*name, resources.to_vec())).collect();
         assert_eq!(metrics, registry);
+
+        // What an edition adds is accepted, and listed after CE's.
+        let added = AlertRegistry {
+            resources: &[("sandbox", Some("sandboxes"))],
+            metrics: &[("sandboxes.running", &["sandbox"])],
+            ..AlertRegistry::default()
+        };
+        let rule = |index: &str, query: &str| (index.to_owned(), query.to_owned());
+        let queries = [
+            rule("0", r#"{"method":"greaterThan","attribute":"sandboxes.running","values":[1]}"#),
+            rule("1", r#"{"method":"equal","attribute":"resourceType","values":["sandbox"]}"#),
+        ];
+        assert_eq!(Rules::parse(&queries, added).unwrap().resource_type, "sandbox");
+        assert!(Rules::parse(&queries, AlertRegistry::default()).is_err());
+        assert_eq!(collection("sandbox", added), Some("sandboxes"));
     }
 }

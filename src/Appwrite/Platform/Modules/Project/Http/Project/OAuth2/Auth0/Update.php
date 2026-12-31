@@ -166,22 +166,26 @@ class Update extends Base
         // to match the shape Auth0's OAuth2 adapter expects (getAuth0Domain()).
         // Merge new values with existing storage so that submitting only one of
         // `clientSecret`/`endpoint` leaves the other untouched.
-        $encodedSecret = null;
-        if (!\is_null($clientSecret) || !\is_null($endpoint) || !\is_null($prompt)) {
-            $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
-            $existing = [];
-            if (!empty($storedRaw)) {
-                $existing = \json_decode($storedRaw, true) ?: [];
+        $encodeSecret = function (Document $project) use ($providerId, $clientSecret, $endpoint, $prompt): ?string {
+            $encodedSecret = null;
+            if (!\is_null($clientSecret) || !\is_null($endpoint) || !\is_null($prompt)) {
+                $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
+                $existing = [];
+                if (!empty($storedRaw)) {
+                    $existing = \json_decode($storedRaw, true) ?: [];
+                }
+                $this->requireSecretOnEndpointChange($clientSecret, $existing, ['auth0Domain' => $endpoint]);
+                $encodedSecret = \json_encode([
+                    'clientSecret' => $clientSecret ?? ($existing['clientSecret'] ?? ''),
+                    'auth0Domain' => $endpoint ?? ($existing['auth0Domain'] ?? ''),
+                    'prompt' => $prompt ?? ($existing['prompt'] ?? []),
+                ]);
             }
-            $this->requireSecretOnEndpointChange($clientSecret, $existing, ['auth0Domain' => $endpoint]);
-            $encodedSecret = \json_encode([
-                'clientSecret' => $clientSecret ?? ($existing['clientSecret'] ?? ''),
-                'auth0Domain' => $endpoint ?? ($existing['auth0Domain'] ?? ''),
-                'prompt' => $prompt ?? ($existing['prompt'] ?? []),
-            ]);
-        }
 
-        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $encodedSecret, $enabled);
+            return $encodedSecret;
+        };
+
+        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $encodeSecret, $enabled);
 
         // Reuse buildReadResponse to keep PATCH/GET shapes identical and
         // guarantee the clientSecret is write-only on every response path.
