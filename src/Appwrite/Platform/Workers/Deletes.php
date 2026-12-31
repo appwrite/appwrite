@@ -332,6 +332,10 @@ class Deletes extends Action
                         $this->deleteTeam($getProjectDB, $document, $project);
                         break;
                     case DELETE_TYPE_BUCKETS:
+                        if (!$project->getSequence() || $deleteMessage->project?->getId() !== $project->getId()
+                            || $deleteMessage->project->getSequence() !== $project->getSequence()) {
+                            throw new \RuntimeException('Bucket cleanup requires the original project');
+                        }
                         $this->deleteBucket($dbForPlatform, $getProjectDB, $deviceForFiles, $document, $project);
                         break;
                     case DELETE_TYPE_VIDEOS:
@@ -2565,14 +2569,85 @@ class Deletes extends Action
      */
     private function deleteBucket(Database $dbForPlatform, callable $getProjectDB, Device $deviceForFiles, Document $document, Document $project): void
     {
-        // Monitors scoped to the bucket go with it; their alert history stays.
-        (new Monitors($dbForPlatform))->deleteWatching($project, 'bucket', $document);
-
-        $dbForProject = $getProjectDB($project);
-
-        $dbForProject->deleteCollection('bucket_' . $document->getSequence());
-
-        $deviceForFiles->deletePath($document->getId());
+        $db = $getProjectDB($project);
+        $id = $document->getId();
+        $sequence = $document->getSequence();
+        if (!$sequence || $id === '' || strpbrk($id, '/\\') !== false || $id === '.' || $id === '..') {
+            throw new \RuntimeException('Invalid bucket cleanup target');
+        }
+        // A locking read goes to the primary and bypasses the document cache.
+        $current = function () use ($db, $id): ?string {
+            $bucket = $db->getDocument('buckets', $id, forUpdate: true);
+            return $bucket->isEmpty() ? null : ($bucket->getSequence() ?: throw new \RuntimeException('Missing bucket sequence'));
+        };
+        $cleanupMonitors = $db->getAuthorization()->skip(function () use ($db, $deviceForFiles, $id, $sequence, $current): bool {
+            $collection = 'bucket_' . $sequence;
+            $live = $db->withTransaction($current);
+            // Older workers dropped the collection before attempting storage cleanup.
+            if ($live === null) {
+                $deleted = $deviceForFiles->deletePath($id, function () use ($db, $current, &$live): bool {
+                    $live = $db->withTransaction($current);
+                    return $live === null;
+                });
+                if (!$deleted && $live === null && $deviceForFiles->exists($deviceForFiles->getPath($id))) {
+                    throw new \RuntimeException('Bucket directory cleanup failed');
+                }
+            }
+            if ($live === $sequence || !$db->collectionExists($collection)) {
+                // A retry after the collection drop may still owe this generation's monitors.
+                return $live !== $sequence;
+            }
+            if ($live !== null) {
+                $prefix = $deviceForFiles->getPath($id) . '/';
+                $size = min(100, max(1, $db->getMaxQueryValues()));
+                $cursor = null;
+                do {
+                    $queries = [Query::select(['$id', '$sequence', 'path']), Query::limit($size)];
+                    if ($cursor !== null) {
+                        $queries[] = Query::cursorAfter($cursor);
+                    }
+                    $page = $db->withTransaction(fn () => $db->find($collection, $queries));
+                    if (!$page) {
+                        break;
+                    }
+                    $paths = [];
+                    foreach ($page as $file) {
+                        $path = $file->getAttribute('path', '');
+                        if (!str_starts_with($path, $prefix) || str_contains($path, '/../')) {
+                            throw new \RuntimeException('File outside bucket directory');
+                        }
+                        $paths[$path] = true;
+                    }
+                    // S3 overwrites can store a path named after a different file ID.
+                    $owners = $db->withTransaction(function () use ($db, $current, $sequence, $paths, $size): array {
+                        $live = $current();
+                        if ($live === $sequence) {
+                            throw new \RuntimeException('Bucket restored during cleanup');
+                        }
+                        return $live === null ? [] : $db->find('bucket_' . $live, [
+                            Query::equal('path', array_keys($paths)), Query::select(['path']), Query::limit($size + 1),
+                        ]);
+                    });
+                    if (count($owners) > $size) {
+                        throw new \RuntimeException('Incomplete bucket path ownership check');
+                    }
+                    foreach ($owners as $owner) {
+                        unset($paths[$owner->getAttribute('path')]);
+                    }
+                    foreach ($paths as $path => $_) {
+                        if (!$deviceForFiles->delete($path) && $deviceForFiles->exists($path)) {
+                            throw new \RuntimeException('Bucket file cleanup failed');
+                        }
+                    }
+                    $cursor = end($page);
+                } while (count($page) === $size);
+            }
+            $db->deleteCollection($collection);
+            return true;
+        });
+        if ($cleanupMonitors) {
+            (new Monitors($dbForPlatform))->deleteWatching($project, 'bucket', $document);
+        }
     }
 
     /**

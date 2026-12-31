@@ -59,7 +59,8 @@ async fn route(context: &mut Context) -> S3Result<Response> {
         let actor = authorize(context, &["buckets.write"]).await?;
         let db = context.db()?;
         let bucket_doc = bucket(&db, &bucket_id).await?;
-        let collection = schema::bucket_collection(&sequence_text(&bucket_doc));
+        let sequence = sequence_text(&bucket_doc);
+        let collection = schema::bucket_collection(&sequence);
 
         let files = db.authorization().skip(db.find(&collection, vec![Query::limit(1)], PermissionType::Read)).await?;
         if !files.is_empty() {
@@ -71,8 +72,11 @@ async fn route(context: &mut Context) -> S3Result<Response> {
             ));
         }
 
+        let removed = db.delete_document_if_sequence(schema::BUCKETS, &bucket_id, &sequence);
+        if !db.authorization().skip(removed).await? {
+            return Err(S3Error::Appwrite(Error::new(ErrorType::StorageBucketNotFound)));
+        }
         db.authorization().skip(db.delete_collection(&collection)).await?;
-        db.authorization().skip(db.delete_document(schema::BUCKETS, &bucket_id)).await?;
         queue_bucket_event(context, &bucket_doc, "delete");
         enqueue_audit(context, &actor, "bucket.delete", &bucket_doc, "bucket");
         return Ok(Response::no_content_response());
