@@ -35,7 +35,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
 
     let mut changes = Document::default();
     if let Some(steps) = &steps {
-        let steps = parse_steps(&db, &team, steps).await?;
+        let steps = parse_steps(&db, &team, steps, ctx.alert_registry().roles).await?;
         changes.put("steps", utopia_database::Value::from_json(&steps::stored(&steps)));
     }
     if let Some(repeat) = repeat {

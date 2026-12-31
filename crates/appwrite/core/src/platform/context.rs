@@ -384,6 +384,10 @@ impl Context {
         self.geo.as_deref().unwrap_or(&self.state.geo)
     }
 
+    pub fn alert_registry(&self) -> super::AlertRegistry {
+        self.state.hooks.alert_registry()
+    }
+
     /// `dbForPlatform`.
     pub fn platform_db(&self) -> Result<Database> {
         if let Some(db) = self.platform_db.get() {

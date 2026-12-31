@@ -770,6 +770,8 @@ pub struct AlertRegistry {
     pub resources: &'static [(&'static str, Option<&'static str>)],
     /// Each metric and the resource types it is recorded for.
     pub metrics: &'static [(&'static str, &'static [&'static str])],
+    /// Organization roles monitors and escalation steps may notify.
+    pub roles: &'static [&'static str],
 }
 
 /// An additional project policy. The platform supplies the ID separately from its settings.
@@ -853,7 +855,7 @@ pub trait Hooks: Send + Sync + 'static {
     /// and billing fields, and names an environment by the project it belongs to.
     fn project_model(&self, _context: &Context, _row: &utopia_database::Document, _answer: &mut Map<String, Value>) {}
 
-    /// The resources and metrics usage monitor rules accept besides CE's. PHP: what an edition's
+    /// The resources, metrics and roles monitor and escalation writes accept besides CE's. PHP: what an edition's
     /// `app/config/alerts.php` adds.
     fn alert_registry(&self) -> AlertRegistry {
         AlertRegistry::default()
