@@ -1286,6 +1286,7 @@ export const heVideosDictionary: Record<string, string> = {
   'Licenses protected videos through your Axinom DRM tenant: Widevine, PlayReady and FairPlay, each when you give its license service.':
     'מנפיק רישיונות לסרטונים מוגנים דרך חשבון ה-Axinom DRM שלכם: Widevine, PlayReady ו-FairPlay, כל אחת כשמגדירים את שירות הרישיונות שלה.',
   'No license service yet': 'עדיין אין שירות רישיונות',
+  'Not set up': 'לא הוגדר',
   "This provider type can't be changed from this Console.":
     'אי אפשר לשנות ספק מהסוג הזה מהקונסול הזה.',
   'Connect a DRM provider to protect videos. Appwrite encrypts a protected video once, with a key it keeps, and asks the provider for a license for each device after it checks that the viewer may watch.':

@@ -335,7 +335,7 @@ function ProviderStatus({
   if (!provider) {
     return (
       <Badge variant="info" className="shrink-0 text-[11px]">
-        {t('Not connected')}
+        {t('Not set up')}
       </Badge>
     )
   }

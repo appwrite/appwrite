@@ -1317,6 +1317,7 @@ export const jaVideosDictionary: Record<string, string> = {
   'Licenses protected videos through your Axinom DRM tenant: Widevine, PlayReady and FairPlay, each when you give its license service.':
     'Axinom DRM テナントを通じて、保護された動画のライセンスを発行します。Widevine、PlayReady、FairPlay は、それぞれのライセンスサービスを指定すると有効になります。',
   'No license service yet': 'ライセンスサービスは未設定です',
+  'Not set up': '未設定',
   "This provider type can't be changed from this Console.":
     'この種類のプロバイダーは、このコンソールからは変更できません。',
   'Connect a DRM provider to protect videos. Appwrite encrypts a protected video once, with a key it keeps, and asks the provider for a license for each device after it checks that the viewer may watch.':

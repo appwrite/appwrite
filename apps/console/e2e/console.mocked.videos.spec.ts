@@ -2706,7 +2706,8 @@ test.describe('video DRM (mocked API)', () => {
     )
 
     const card = page.locator('[data-provider="axinom"]')
-    await expect(card).toContainText('Not connected')
+    // The badge reports the stored provider, not a check of the license service.
+    await expect(card).toContainText('Not set up')
     await card.click()
     await page.getByLabel('Communication key ID').fill(AXINOM_KEY_ID)
     await page.getByLabel('Communication key', { exact: true }).fill(AXINOM_KEY)
