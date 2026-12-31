@@ -28,8 +28,29 @@ impl Database {
     /// timestamp, ([`crate::Kind::Restricted`]) when a restricting
     /// relationship holds it.
     pub fn delete_document<'a>(&'a self, collection: &'a str, id: &'a str) -> BoxFuture<'a, Result<bool>> {
+        self.delete_document_guarded(collection, id, None)
+    }
+
+    /// Deletes the row only if both its ID and immutable sequence still match. Only the
+    /// caller whose statement removed the row receives true, even without transactions.
+    /// On standalone stores a relationship cascade can still precede a lost race.
+    pub fn delete_document_if_sequence<'a>(
+        &'a self,
+        collection: &'a str,
+        id: &'a str,
+        sequence: &'a str,
+    ) -> BoxFuture<'a, Result<bool>> {
+        self.delete_document_guarded(collection, id, Some(sequence))
+    }
+
+    pub(crate) fn delete_document_guarded<'a>(
+        &'a self,
+        collection: &'a str,
+        id: &'a str,
+        expected: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<bool>> {
         if let Some(parts) = self.mirror_parts() {
-            return Box::pin(async move { parts.delete_document(self, collection, id).await });
+            return Box::pin(async move { parts.delete_document(self, collection, id, expected).await });
         }
         Box::pin(async move {
             let collection = self.silent(self.get_collection(collection)).await?;
@@ -53,7 +74,12 @@ impl Database {
                             .await?
                             .0;
 
-                        if document.is_empty() {
+                        if document.is_empty()
+                            || expected.is_some_and(|sequence| {
+                                sequence.is_empty()
+                                    || document.sequence().is_none_or(|value| to_text(value) != sequence)
+                            })
+                        {
                             return Ok((None, Vec::new()));
                         }
 
@@ -77,8 +103,24 @@ impl Database {
                         // The stored id, which an engine that matches ids case-insensitively may spell
                         // differently from `id`
                         let stored = document.id().to_owned();
-                        let result =
-                            authorization.skip(self.inner.adapter.delete_document(collection, &stored)).await?;
+                        let result = if expected.is_some() {
+                            let Some(sequence) = document.sequence() else {
+                                return Ok((None, Vec::new()));
+                            };
+                            // The bulk API can also count a row removed by another writer.
+                            // Use the affected count of this single conditional statement.
+                            let by_id = Query::equal(document::ID, [stored.as_str()]);
+                            let filters = self.convert_queries(collection, vec![by_id], &[])?;
+                            let delete = self.inner.adapter.delete_documents_matching(
+                                collection,
+                                vec![sequence.clone()],
+                                vec![stored.clone()],
+                                filters,
+                            );
+                            authorization.skip(delete).await? == 1
+                        } else {
+                            authorization.skip(self.inner.adapter.delete_document(collection, &stored)).await?
+                        };
                         if result {
                             self.observe_written(collection.id(), &document);
                             self.join(Event::DocumentDelete, || Domain::DocumentDeleted {
