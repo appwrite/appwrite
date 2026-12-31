@@ -25,6 +25,8 @@ pub mod inputs;
 #[cfg(feature = "api")]
 pub mod listing;
 #[cfg(feature = "api")]
+mod locks;
+#[cfg(feature = "api")]
 pub mod model;
 #[cfg(feature = "api")]
 pub mod removal;

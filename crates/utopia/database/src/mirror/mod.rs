@@ -1144,8 +1144,17 @@ impl Parts {
     }
 
     /// `deleteDocument()`.
-    pub(crate) async fn delete_document(&self, mirror: &Database, collection: &str, id: &str) -> Result<bool> {
-        let result = self.source.delete_document(collection, id).await?;
+    pub(crate) async fn delete_document(
+        &self,
+        mirror: &Database,
+        collection: &str,
+        id: &str,
+        expected: Option<&str>,
+    ) -> Result<bool> {
+        let result = self.source.delete_document_guarded(collection, id, expected).await?;
+        if expected.is_some() && !result {
+            return Ok(false);
+        }
         let Some(destination) = self.replicating(mirror, collection).await else {
             return Ok(result);
         };
@@ -1153,7 +1162,7 @@ impl Parts {
             for filter in &self.filters {
                 filter.before_delete_document(&self.source, destination, collection, id).await?;
             }
-            destination.delete_document(collection, id).await?;
+            destination.delete_document_guarded(collection, id, expected).await?;
             for filter in &self.filters {
                 filter.after_delete_document(&self.source, destination, collection, id).await?;
             }

@@ -38,6 +38,7 @@ use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate as DuplicateException;
 use Utopia\Database\Id;
+use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Roles;
 use Utopia\Http\Request;
@@ -358,7 +359,7 @@ class Create extends Base
         if (!empty($providerRepositoryId)) {
             $teamId = $project->getAttribute('teamId', '');
 
-            $repository = $dbForPlatform->createDocument('repositories', new Document([
+            $repository = new Document([
                 '$id' => Id::unique(),
                 '$permissions' => $this->getPermissions($teamId, $project->getId()),
                 'installationId' => $installation->getId(),
@@ -370,12 +371,14 @@ class Create extends Base
                 'resourceInternalId' => $function->getSequence(),
                 'resourceType' => 'function',
                 'providerPullRequestIds' => []
-            ]));
+            ]);
 
             try {
-                $repositoryWebhooks->ensure($providerAdapter, $installation, $dbForPlatform, $providerRepositoryId, $owner, $repositoryName);
+                $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
             } catch (\Throwable $error) {
-                $dbForPlatform->deleteDocument('repositories', $repository->getId());
+                // Left behind, the function would look connected and refuse the same request when it is tried again
+                $authorization->skip(fn () => $dbForPlatform->deleteDocuments('schedules', [Query::equal('$sequence', [$schedule->getSequence()])]));
+                $dbForProject->deleteDocuments('functions', [Query::equal('$sequence', [$function->getSequence()])]);
                 throw $error;
             }
 

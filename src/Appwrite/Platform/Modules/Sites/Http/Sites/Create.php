@@ -21,6 +21,7 @@ use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate as DuplicateException;
 use Utopia\Database\Id;
+use Utopia\Database\Query;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
@@ -257,15 +258,12 @@ class Create extends Base
                 'resourceType' => 'site',
                 'providerPullRequestIds' => []
             ]);
-            $repository = $dbForPlatform->createDocument('repositories', $repository);
 
             try {
-                $repositoryWebhooks->ensure($providerAdapter, $installation, $dbForPlatform, $providerRepositoryId, $owner, $repositoryName);
+                $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
             } catch (\Throwable $error) {
-                // Don't leave an orphaned repositories document behind -- it
-                // would make the next retry's connection count look like a
-                // repeat, silently skipping webhook creation.
-                $dbForPlatform->deleteDocument('repositories', $repository->getId());
+                // Left behind, the site would look connected and refuse the same request when it is tried again
+                $dbForProject->deleteDocuments('sites', [Query::equal('$sequence', [$site->getSequence()])]);
                 throw $error;
             }
 

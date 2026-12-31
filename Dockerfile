@@ -14,7 +14,7 @@ RUN composer install --ignore-platform-reqs --optimize-autoloader \
 
 # The utopia extension, built against the base image's own PHP headers and
 # libheif so the ABI matches. The recipe is crates/extension/build.sh.
-FROM appwrite/base:2.7.4@sha256:b1986dc723d965d3c3321a490d6767a2094664f17d58589909386a571b2fc9c1 AS extension-toolchain
+FROM appwrite/base:2.7.5@sha256:e286f99d5a73379493388e42310bb3c194d39041b864bf80a24f2b1a82df5993 AS extension-toolchain
 
 WORKDIR /usr/local/src
 
@@ -90,7 +90,7 @@ FROM scratch AS extension
 
 COPY --from=extension-build /usr/local/src/libutopia.so /utopia.so
 
-FROM appwrite/base:2.7.4@sha256:b1986dc723d965d3c3321a490d6767a2094664f17d58589909386a571b2fc9c1 AS base
+FROM appwrite/base:2.7.5@sha256:e286f99d5a73379493388e42310bb3c194d39041b864bf80a24f2b1a82df5993 AS base
 
 LABEL maintainer="team@appwrite.io"
 
@@ -211,7 +211,7 @@ EXPOSE 80
 
 CMD [ "php", "app/http.php" ]
 
-FROM appwrite/base:2.7.4-xdebug@sha256:2f4c115500f7fd53e326f6e04bc93ff07c1d5ac746d61aed0895ef774835f1b8 AS xdebug
+FROM appwrite/base:2.7.5-xdebug@sha256:7d795c2d7a0df726e5cb2ef69132525b5b766c07fb5f7934c3a4168b8033e7b2 AS xdebug
 
 FROM base AS development
 
