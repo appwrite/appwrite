@@ -2583,10 +2583,7 @@ class Deletes extends Action
         $cleanupMonitors = $db->getAuthorization()->skip(function () use ($db, $deviceForFiles, $id, $sequence, $current): bool {
             $collection = 'bucket_' . $sequence;
             $live = $db->withTransaction($current);
-            if ($live === $sequence || !$db->collectionExists($collection)) {
-                // A retry after the collection drop may still owe this generation's monitors.
-                return $live !== $sequence;
-            }
+            // Older workers dropped the collection before attempting storage cleanup.
             if ($live === null) {
                 $deleted = $deviceForFiles->deletePath($id, function () use ($db, $current, &$live): bool {
                     $live = $db->withTransaction($current);
@@ -2596,8 +2593,9 @@ class Deletes extends Action
                     throw new \RuntimeException('Bucket directory cleanup failed');
                 }
             }
-            if ($live === $sequence) {
-                return false;
+            if ($live === $sequence || !$db->collectionExists($collection)) {
+                // A retry after the collection drop may still owe this generation's monitors.
+                return $live !== $sequence;
             }
             if ($live !== null) {
                 $prefix = $deviceForFiles->getPath($id) . '/';
