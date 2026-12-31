@@ -22,8 +22,9 @@ fn rule_list() -> ArrayList<Text> {
     ArrayList::new(Text::new(4096), LIMIT_ARRAY_PARAMS_SIZE)
 }
 
-fn roles() -> ArrayList<WhiteList> {
-    ArrayList::new(WhiteList::strict(&ROLES), LIMIT_ARRAY_PARAMS_SIZE)
+fn roles(context: &Context) -> ArrayList<WhiteList> {
+    let allowed: Vec<&str> = ROLES.iter().chain(context.alert_registry().roles).copied().collect();
+    ArrayList::new(WhiteList::strict(&allowed), LIMIT_ARRAY_PARAMS_SIZE)
 }
 
 /// No escalation, or the ID of one.
@@ -103,7 +104,11 @@ kind!(Cooldown, Cooldown, i64, |context, key| {
 kind!(Enabled, Enabled, bool, |context, key| {
     Ok(context.optional(key, json!(true), &Boolean::STRICT)?.as_bool().unwrap_or(true))
 });
-kind!(Notify, Notify, Vec<String>, |context, key| Ok(distinct(&context.optional(key, json!(["owner"]), &roles())?)));
+kind!(Notify, Notify, Vec<String>, |context, key| Ok(distinct(&context.optional(
+    key,
+    json!(["owner"]),
+    &roles(context)
+)?)));
 kind!(Level, Severity, String, |context, key| {
     let severity = context.optional_str(key, "warning", &WhiteList::strict(&SEVERITIES))?;
     Ok(severity.unwrap_or_else(|| "warning".to_owned()))
@@ -131,7 +136,7 @@ kind!(NewEnabled, UpdateEnabled, Option<bool>, |context, key| {
     Ok(context.optional(key, Value::Null, &Nullable(Boolean::STRICT))?.as_bool())
 });
 kind!(NewNotify, UpdateNotify, Option<Vec<String>>, |context, key| {
-    let notify = context.optional(key, Value::Null, &Nullable(roles()))?;
+    let notify = context.optional(key, Value::Null, &Nullable(roles(context)))?;
     Ok((!notify.is_null()).then(|| distinct(&notify)))
 });
 kind!(NewLevel, UpdateSeverity, Option<String>, |context, key| {

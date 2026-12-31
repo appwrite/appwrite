@@ -240,6 +240,7 @@ mod tests {
         let added = AlertRegistry {
             resources: &[("sandbox", Some("sandboxes"))],
             metrics: &[("sandboxes.running", &["sandbox"])],
+            ..AlertRegistry::default()
         };
         let rule = |index: &str, query: &str| (index.to_owned(), query.to_owned());
         let queries = [
