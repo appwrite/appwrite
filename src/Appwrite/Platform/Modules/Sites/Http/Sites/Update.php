@@ -79,7 +79,7 @@ class Update extends Base
             ->param('name', '', new Text(128), 'Site name. Max length: 128 chars.')
             ->param('framework', '', new WhiteList(\array_keys(Config::getParam('frameworks')), true), 'Sites framework.', enum: new Enum(name: 'Framework'))
             ->param('enabled', null, new Nullable(new Boolean()), 'Is site enabled? When set to \'disabled\', users cannot access the site but Server SDKs with and API key can still access the site. No data is lost when this is toggled.', true)
-            ->param('logging', null, new Nullable(new Boolean()), 'When disabled, request logs will exclude logs and errors, and site responses will be slightly faster.', true)
+            ->param('logging', null, new Nullable(new Boolean()), 'Deprecated: on Appwrite Cloud, read code output in runtime logs instead. When disabled, request logs will exclude logs and errors, and site responses will be slightly faster.', true)
             ->param('timeout', null, new Nullable(new Range(1, (int) System::getEnv('_APP_SITES_TIMEOUT', 30))), 'Maximum request time in seconds.', true)
             ->param('installCommand', null, new Nullable(new Text(8192, 0)), 'Install Command.', true)
             ->param('buildCommand', null, new Nullable(new Text(8192, 0)), 'Build Command.', true)

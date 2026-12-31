@@ -4,8 +4,7 @@
 //! and above it to an equivalent one (zlib and Rust's deflate choose different bytes) that
 //! decodes the same.
 
-use bytes::Bytes;
-use php_std::igbinary;
+use php_std::serialize;
 use php_std::types::{ArrayKey, Value};
 use utopia_cache::{Codec, Envelope, MessagePack};
 
@@ -28,7 +27,8 @@ fn cases() -> Vec<(String, Value, Vec<u8>)> {
     cases
         .values()
         .map(|case| {
-            let value = igbinary::unserialize(&Bytes::from(hex(&field(case, "igbinary")))).unwrap();
+            let text = hex(&field(case, "serialize"));
+            let value = serialize::unserialize(&text, &Default::default()).unwrap().value;
             (field(case, "name"), value, hex(&field(case, "entry")))
         })
         .collect()
@@ -36,7 +36,7 @@ fn cases() -> Vec<(String, Value, Vec<u8>)> {
 
 /// The same value, types, key kinds and order included.
 fn same(a: &Value, b: &Value) -> bool {
-    igbinary::serialize(a) == igbinary::serialize(b)
+    serialize::serialize(a) == serialize::serialize(b)
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn reads_and_writes_php_s_entries() {
 fn refuses_other_bytes() {
     let value: Value = Value::from("hello");
     for (bytes, why) in [
-        (igbinary::serialize(&value), "igbinary"),
+        (serialize::serialize(&value), "serialize()"),
         (br#""hello""#.to_vec(), "json"),
         (b"\xf5M\x02\x00\xa5hello".to_vec(), "version 2"),
         (b"\xf5M\x01\x02\xa5hello".to_vec(), "unknown flag"),

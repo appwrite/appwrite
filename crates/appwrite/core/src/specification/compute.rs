@@ -150,7 +150,7 @@ fn site() -> Model {
     model.required(
         "logging",
         "boolean",
-        "When disabled, request logs will exclude logs and errors, and site responses will be slightly faster.",
+        "Deprecated: on Appwrite Cloud, read code output in runtime logs instead. When disabled, request logs will exclude logs and errors, and site responses will be slightly faster.",
         true,
         false,
     );
@@ -346,7 +346,7 @@ fn function() -> Model {
     model.required(
         "logging",
         "boolean",
-        "When disabled, executions will exclude logs and errors, and will be slightly faster.",
+        "Deprecated: on Appwrite Cloud, read code output in runtime logs instead. When disabled, executions will exclude logs and errors, and will be slightly faster.",
         true,
         false,
     );
@@ -826,9 +826,9 @@ fn execution() -> Model {
     );
     model.required("responseHeaders", "headers", "HTTP response headers as a key-value object. This will return only whitelisted headers. All headers are returned if execution is created as synchronous.", json!([]), json!([{"Content-Type": "application/json"}]));
     model.rules["responseHeaders"]["array"] = json!(true);
-    model.required("logs", "string", "Resource logs. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.", "", "");
+    model.required("logs", "string", "Deprecated: Appwrite Cloud no longer stores code output here, read it in runtime logs instead. Resource logs. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.", "", "");
     model.rules["logs"]["sensitive"] = json!(true);
-    model.required("errors", "string", "Resource errors. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.", "", "");
+    model.required("errors", "string", "Deprecated: Appwrite Cloud only stores platform errors here, read code output in runtime logs instead. Resource errors. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.", "", "");
     model.rules["errors"]["sensitive"] = json!(true);
     model.required(
         "duration",

@@ -2,7 +2,7 @@
 
 [![Discord](https://img.shields.io/discord/564160730845151244?label=discord)](https://discord.gg/GSeTUeA)
 
-PHP engine semantics (the value model, juggling and comparison, string, number, JSON, serialize, igbinary, sorting, filter and URL functions) for crates that must behave exactly like PHP.
+PHP engine semantics (the value model, juggling and comparison, string, number, JSON, serialize, MessagePack, sorting, filter and URL functions) for crates that must behave exactly like PHP.
 
 This library is maintained by the [Appwrite team](https://appwrite.io).
 
@@ -206,7 +206,7 @@ The crate's own code is MIT, see [LICENSE](LICENSE). It also ports and bundles c
 | Ports of PHP's `ext/` and `main/` | [PHP License 3.01](LICENSE-PHP) |
 | Ports of the Zend Engine (sorting, arithmetic operators, `dirname`) | [Zend Engine License 2.00](LICENSE-ZEND) |
 | PCRE2 and its JIT compiler sljit (`pcre2/`) | [BSD-3-Clause with the PCRE2 exception](LICENSE-PCRE2), [BSD-2-Clause](LICENSE-SLJIT) |
-| uriparser, igbinary and msgpack | BSD-3-Clause: [uriparser](LICENSE-URIPARSER), [igbinary](LICENSE-IGBINARY), [msgpack](LICENSE-MSGPACK) |
+| uriparser and msgpack | BSD-3-Clause: [uriparser](LICENSE-URIPARSER), [msgpack](LICENSE-MSGPACK) |
 | timelib and musl | MIT: [timelib](LICENSE-TIMELIB), [musl](LICENSE-MUSL) |
 | Unicode data | [Unicode License v3](LICENSE-UNICODE) |
 | `strnatcmp` (Zlib), FreeSec `crypt`, the Mersenne Twister (BSD-3-Clause), ucdata and PECL yaml (MIT) | [notices](LICENSE-NOTICES) |

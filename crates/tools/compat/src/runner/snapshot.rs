@@ -62,19 +62,10 @@ pub fn snapshot(cfg: &Config, kind: &str, ns: &str) -> Result<Value, String> {
     }
 }
 
-/// Hides the timestamps of cache envelopes (`{"time":N,...}` in JSON, the
-/// `time` integer of an igbinary array): they record when a case ran, which
-/// differs between the runtimes by up to a second.
+/// Hides the timestamps of JSON envelopes (`{"time":N,...}`): they record
+/// when a case ran, which differs between the runtimes by up to a second.
 fn mask_envelope_times(value: &mut Value) {
     match value {
-        Value::Object(map) if map.len() == 1 && map.contains_key("$bytes") => {
-            let Some(mut raw) = map.get("$bytes").and_then(Value::as_str).and_then(|b| BASE64.decode(b).ok()) else {
-                return;
-            };
-            if mask_igbinary_time(&mut raw) {
-                map.insert("$bytes".into(), Value::String(BASE64.encode(raw)));
-            }
-        }
         Value::Object(map) => map.values_mut().for_each(mask_envelope_times),
         Value::String(s) if s.starts_with("{\"time\":") => {
             let digits = s[8..].bytes().take_while(|b| b.is_ascii_digit() || *b == b'-').count();
@@ -82,38 +73,8 @@ fn mask_envelope_times(value: &mut Value) {
                 s.replace_range(8..8 + digits, "\"*\"");
             }
         }
-        Value::String(s) => {
-            // An igbinary payload that happens to be valid UTF-8.
-            let mut raw = s.as_bytes().to_vec();
-            if mask_igbinary_time(&mut raw)
-                && let Ok(masked) = String::from_utf8(raw)
-            {
-                *s = masked;
-            }
-        }
         _ => {}
     }
-}
-
-/// Zeroes the integer after `time` in an igbinary array; whether it did.
-fn mask_igbinary_time(raw: &mut [u8]) -> bool {
-    let marker = b"\x11\x04time";
-    if !raw.starts_with(&[0, 0, 0, 2]) {
-        return false;
-    }
-    let Some(at) = raw.windows(marker.len()).position(|w| w == marker) else { return false };
-    let kind = at + marker.len();
-    let width = match raw.get(kind) {
-        Some(0x06 | 0x07) => 1,
-        Some(0x08 | 0x09) => 2,
-        Some(0x0a | 0x0b) => 4,
-        Some(0x20 | 0x21) => 8,
-        _ => return false,
-    };
-    for b in raw.iter_mut().skip(kind + 1).take(width) {
-        *b = 0;
-    }
-    true
 }
 
 /// The URLs of a `redis@<service>[/<db>[,<db>...]]` kind.

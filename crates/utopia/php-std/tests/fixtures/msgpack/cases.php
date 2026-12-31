@@ -2,15 +2,15 @@
 
 /**
  * Writes cases.json: values and the bytes PECL msgpack 3.0.1 packs them to (`msgpack_pack()`,
- * default ini, so `msgpack.php_only=1`), with each value also as igbinary, which carries every
- * PHP type exactly. tests/msgpack.rs reads each value from its igbinary, packs it and must get
+ * default ini, so `msgpack.php_only=1`), with each value also as `serialize()` text, which carries every
+ * PHP type exactly. tests/msgpack.rs reads each value from that text, packs it and must get
  * the msgpack bytes byte for byte, and unpacks the msgpack bytes back to the same value.
  *
  * PECL msgpack is not in the Appwrite image yet, so this runs in stock PHP 8.5:
  *
  *   docker run --rm -v "$PWD:/src" -w /src php:8.5-cli-alpine sh -c \
- *     'apk add --no-cache $PHPIZE_DEPS && pecl install igbinary msgpack-3.0.1 \
- *      && docker-php-ext-enable igbinary msgpack \
+ *     'apk add --no-cache $PHPIZE_DEPS && pecl install msgpack-3.0.1 \
+ *      && docker-php-ext-enable msgpack \
  *      && php crates/utopia/php-std/tests/fixtures/msgpack/cases.php' \
  *     > crates/utopia/php-std/tests/fixtures/msgpack/cases.json
  */
@@ -20,7 +20,7 @@ $nested = 'deep';
 for ($i = 0; $i < 40; $i++) {
     $nested = [$nested];
 }
-$fixtures = __DIR__ . '/../igbinary';
+$fixtures = __DIR__ . '/../documents';
 
 $cases = [
     'null' => null,
@@ -50,16 +50,16 @@ $cases = [
     'nested 40' => $nested,
 ];
 foreach (['user', 'definition-20', 'definition-80'] as $name) {
-    $cases["fixture $name"] = igbinary_unserialize(file_get_contents("$fixtures/$name.igb"));
+    $cases["fixture $name"] = unserialize(file_get_contents("$fixtures/$name.ser"));
 }
 
-$out = ['generator' => sprintf('PHP %s, msgpack %s, igbinary %s', PHP_VERSION, phpversion('msgpack'), phpversion('igbinary')), 'cases' => []];
+$out = ['generator' => sprintf('PHP %s, msgpack %s', PHP_VERSION, phpversion('msgpack')), 'cases' => []];
 foreach ($cases as $name => $value) {
     $packed = msgpack_pack($value);
     if (var_export(msgpack_unpack($packed), true) !== var_export($value, true)) {
         fwrite(STDERR, "PHP does not round-trip: $name\n");
         exit(1);
     }
-    $out['cases'][] = ['name' => $name, 'igbinary' => bin2hex(igbinary_serialize($value)), 'msgpack' => bin2hex($packed)];
+    $out['cases'][] = ['name' => $name, 'serialize' => bin2hex(serialize($value)), 'msgpack' => bin2hex($packed)];
 }
 echo json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
