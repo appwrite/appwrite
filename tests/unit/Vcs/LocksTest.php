@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Vcs;
 
+use Appwrite\Extend\Exception;
 use Appwrite\Vcs\Locks;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
@@ -59,6 +60,11 @@ final class LocksTest extends TestCase
         // The holder that was taken over cannot release the lock of the one after it.
         $this->locks->release('5', $abandoned);
         $this->assertTrue($this->locks->isHeld('5', $holder));
+
+        $this->locks->assertHeld('5', $holder);
+        $this->locks->release('5', $holder);
+        $this->expectException(Exception::class);
+        $this->locks->assertHeld('5', $abandoned);
     }
 
     public function testLockInUseIsNotTakenOver(): void

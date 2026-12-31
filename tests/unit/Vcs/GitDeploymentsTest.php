@@ -208,10 +208,14 @@ final class GitDeploymentsTest extends TestCase
         $dbForPlatform = $this->createStub(Database::class);
         $dbForPlatform->method('getAuthorization')->willReturn($authorization);
         $dbForPlatform->method('getDocument')->willReturn($project);
-        $dbForPlatform->method('findOne')->willReturn(new Document());
+        $dbForPlatform->method('withTransaction')->willReturnCallback(static fn (callable $read): mixed => $read());
+        $dbForPlatform->method('findOne')->willReturnCallback(static fn (string $collection): Document => $collection === 'vcsCommentLocks'
+            ? new Document(['$id' => 'comment', '$sequence' => '1'])
+            : new Document());
         $dbForPlatform->method('createDocument')->willReturnCallback(static function (string $collection, Document $document) use ($authorization, &$lockChecks): Document {
             if ($collection === 'vcsCommentLocks') {
                 $lockChecks[] = $authorization->getStatus();
+                $document->setAttribute('$sequence', '1');
             }
             return $document;
         });
@@ -422,7 +426,11 @@ final class GitDeploymentsTest extends TestCase
         $dbForPlatform->method('getAuthorization')->willReturn(new Authorization());
         $dbForPlatform->method('getDocument')->willReturn($project);
         $dbForPlatform->method('find')->willReturn([new Document(['providerCommentId' => 'comment'])]);
-        $dbForPlatform->method('findOne')->willReturn(new Document());
+        $dbForPlatform->method('createDocument')->willReturn(new Document(['$id' => 'comment', '$sequence' => '1']));
+        $dbForPlatform->method('withTransaction')->willReturnCallback(static fn (callable $read): mixed => $read());
+        $dbForPlatform->method('findOne')->willReturnCallback(static fn (string $collection): Document => $collection === 'vcsCommentLocks'
+            ? new Document(['$id' => 'comment', '$sequence' => '1'])
+            : new Document());
 
         $commitStates = [];
         $comment = '';

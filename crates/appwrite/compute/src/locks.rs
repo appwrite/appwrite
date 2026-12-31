@@ -36,6 +36,13 @@ impl Lock {
         }
     }
 
+    /// Recheck ownership after fetching and rendering the comment.
+    pub async fn is_held(&self, platform: &Database, id: &str) -> Result<bool> {
+        let read = platform.with_transaction(|| platform.get_document(COLLECTION, id, Vec::new(), true));
+        let current = platform.authorization().skip(read).await?;
+        Ok(!current.is_empty() && sequence_text(&current) == self.sequence)
+    }
+
     /// Gives back a lock that is still this holder's own. A failure leaves it to be taken over.
     pub async fn release(self, platform: &Database) {
         if let Err(error) = platform.authorization().skip(remove(platform, &self.sequence)).await {

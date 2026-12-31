@@ -321,7 +321,9 @@ trait Deployment
                                 $comment->parseComment($vcs->getComment($owner, $repositoryName, $latestCommentId));
                                 $comment->addBuild($project, $resource, $resourceType, $commentStatus, $deploymentId, $action, $commentPreviewUrl, $providerCommitHash);
 
-                                $latestCommentId = \strval($vcs->updateComment($owner, $repositoryName, $latestCommentId, $comment->generateComment()));
+                                $body = $comment->generateComment();
+                                $locks->assertHeld($commentLock, $holder);
+                                $latestCommentId = \strval($vcs->updateComment($owner, $repositoryName, $latestCommentId, $body));
                             } catch (\Throwable $e) {
                                 Console::warning("Failed to update PR comment '{$latestCommentId}': " . $e->getMessage());
                             } finally {
@@ -376,7 +378,9 @@ trait Deployment
                                 $comment->parseComment($vcs->getComment($owner, $repositoryName, $latestCommentId));
                                 $comment->addBuild($project, $resource, $resourceType, $commentStatus, $deploymentId, $action, '', $providerCommitHash);
 
-                                $latestCommentId = \strval($vcs->updateComment($owner, $repositoryName, $latestCommentId, $comment->generateComment()));
+                                $body = $comment->generateComment();
+                                $locks->assertHeld($commentLock, $holder);
+                                $latestCommentId = \strval($vcs->updateComment($owner, $repositoryName, $latestCommentId, $body));
                             } catch (\Throwable $e) {
                                 Console::warning("Failed to update PR comment '{$latestCommentId}': " . $e->getMessage());
                             } finally {
@@ -648,7 +652,9 @@ trait Deployment
                                 $comment = new Comment($platform, $vcs->supportsCommentImages());
                                 $comment->parseComment($vcs->getComment($owner, $repositoryName, $latestCommentId));
                                 $comment->addBuild($project, $resource, $resourceType, $commentStatus, $deploymentId, $action, $previewUrl, $providerCommitHash);
-                                $vcs->updateComment($owner, $repositoryName, $latestCommentId, $comment->generateComment());
+                                $body = $comment->generateComment();
+                                $locks->assertHeld($commentLock, $holder);
+                                $vcs->updateComment($owner, $repositoryName, $latestCommentId, $body);
                             }
                         } catch (\Throwable $e) {
                             Console::warning("Failed to update PR comment '{$latestCommentId}': " . $e->getMessage());

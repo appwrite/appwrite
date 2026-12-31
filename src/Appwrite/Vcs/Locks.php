@@ -2,6 +2,7 @@
 
 namespace Appwrite\Vcs;
 
+use Appwrite\Extend\Exception;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -63,6 +64,13 @@ readonly class Locks
             Query::equal('$id', [$id]),
             Query::equal('$sequence', [$holder]),
         ]))->isEmpty();
+    }
+
+    public function assertHeld(string $id, string $holder): void
+    {
+        if (!$this->dbForPlatform->withTransaction(fn () => $this->isHeld($id, $holder))) {
+            throw new Exception(Exception::GENERAL_RESOURCE_LOCKED);
+        }
     }
 
     /**

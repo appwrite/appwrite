@@ -123,7 +123,9 @@ final class GitAction
             $comment = new Comment($platform, $vcs->supportsCommentImages());
             $comment->parseComment($vcs->getComment($owner, $repositoryName, $commentId));
             $comment->addBuild($project, $resource, $isSite ? 'site' : 'function', $status, $deployment->getId(), ['type' => 'logs'], $previewUrl, $commitHash);
-            $vcs->updateComment($owner, $repositoryName, $commentId, $comment->generateComment());
+            $body = $comment->generateComment();
+            $locks->assertHeld($commentId, $holder);
+            $vcs->updateComment($owner, $repositoryName, $commentId, $body);
         } finally {
             $locks->release($commentId, $holder);
         }

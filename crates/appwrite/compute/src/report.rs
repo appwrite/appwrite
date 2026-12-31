@@ -208,12 +208,19 @@ impl Report<'_> {
             return Ok(());
         }
         let lock = Lock::acquire(platform, &id).await.map_err(|error| error.to_string())?;
-        let updated = self.update_comment(adapter, &id, preview).await;
+        let updated = self.update_comment(adapter, platform, &lock, &id, preview).await;
         lock.release(platform).await;
         updated
     }
 
-    async fn update_comment(&self, adapter: &dyn Git, id: &str, preview: String) -> Result<(), String> {
+    async fn update_comment(
+        &self,
+        adapter: &dyn Git,
+        platform: &Database,
+        lock: &Lock,
+        id: &str,
+        preview: String,
+    ) -> Result<(), String> {
         let (owner, name) = (self.text("providerRepositoryOwner"), self.text("providerRepositoryName"));
         let project = self.context.project();
         let body = adapter.comment(&owner, &name, id).await.map_err(|error| error.to_string())?;
@@ -232,6 +239,9 @@ impl Report<'_> {
             commit_hash: self.text("providerCommitHash"),
         });
         let body = comment.render(self.context.config(), adapter.supports_comment_images())?;
+        if !lock.is_held(platform, id).await.map_err(|error| error.to_string())? {
+            return Err("The pull request comment lock was taken over".to_owned());
+        }
         adapter.update_comment(&owner, &name, id, &body).await.map(drop).map_err(|error| error.to_string())
     }
 }
