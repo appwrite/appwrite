@@ -121,37 +121,6 @@
       "compat": "PHP's serialize() format, read only where PHP wrote the value (PHP-shared cache entries, Memcached's serialized values); no Rust hot path decodes it, as Rust's own caches use the native codec"
     },
     {
-      "name": "igbinary_unserialize",
-      "description": "igbinary_unserialize() a 40-attribute user document",
-      "php": {
-        "ns": 1627.6860587002097,
-        "min": 1591.453354297694,
-        "max": 1668.9122990915444,
-        "samples": 15,
-        "calls": 11448,
-        "cpu": 1630.008152806895,
-        "peak": 57752.0,
-        "retained": 0.002189610994642441,
-        "rss": 107876352.0
-      },
-      "rust": {
-        "ns": 3672.7313153961136,
-        "min": 3600.172832585949,
-        "max": 3865.5175635276532,
-        "samples": 15,
-        "calls": 5352,
-        "cpu": 3690.8819008470355,
-        "rss": 22700032.0,
-        "allocations": 31.0001370204285,
-        "bytes": 17408.034990034877,
-        "peak": 14928.0,
-        "retained": 0.020602889885401095
-      },
-      "speedup": 0.44318135984435864,
-      "bound": null,
-      "compat": "PHP's igbinary format, kept for entries shared with PHP; Rust's own caches use the native codec"
-    },
-    {
       "name": "preg_match",
       "description": "preg_match() an email address against a case-insensitive pattern with two groups",
       "php": {

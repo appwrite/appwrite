@@ -739,7 +739,7 @@ mod tests {
         let plain = php_std::Value::Array(user.plain_copy());
         let copied = crate::value::to_plain(&Value::Array(user.array_copy()));
         assert_eq!(plain, copied);
-        assert_eq!(php_std::igbinary::serialize(&plain), php_std::igbinary::serialize(&copied));
+        assert_eq!(php_std::serialize::serialize(&plain), php_std::serialize::serialize(&copied));
     }
 
     #[test]

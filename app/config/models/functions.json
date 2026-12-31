@@ -59,7 +59,7 @@
                     "examples": [false]
                 },
                 "logging": {
-                    "description": "When disabled, executions will exclude logs and errors, and will be slightly faster.",
+                    "description": "Deprecated: on Appwrite Cloud, read code output in runtime logs instead. When disabled, executions will exclude logs and errors, and will be slightly faster.",
                     "type": "boolean",
                     "default": true,
                     "examples": [false]
@@ -1038,7 +1038,7 @@
                     ]
                 },
                 "logs": {
-                    "description": "Resource logs. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.",
+                    "description": "Deprecated: Appwrite Cloud no longer stores code output here, read it in runtime logs instead. Resource logs. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.",
                     "type": "string",
                     "default": "",
                     "x-appwrite": {
@@ -1046,7 +1046,7 @@
                     }
                 },
                 "errors": {
-                    "description": "Resource errors. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.",
+                    "description": "Deprecated: Appwrite Cloud only stores platform errors here, read code output in runtime logs instead. Resource errors. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.",
                     "type": "string",
                     "default": "",
                     "x-appwrite": {
