@@ -1,0 +1,25 @@
+---
+layout: changelog
+title: "Every Functions and Sites runtime now has a published end-of-life schedule"
+date: 2026-12-31
+cover: /images/blog/automating-runtime-lifecycle/cover.avif
+tags: functions, sites
+---
+
+Appwrite Cloud now supports each [Functions](/docs/products/functions) and [Sites](/docs/products/sites) runtime version for as long as its language does. When a version reaches its upstream end of life, it moves through stages with dates published in advance on the [runtime lifecycle](/docs/products/functions/runtimes/lifecycle) page:
+
+- **Deprecated** at end of life. You can't pick it for a new function or site, and everything already on it keeps building and running.
+- **Frozen** two months later. New builds fail, and active deployments keep serving traffic.
+- **Migrated** four months after end of life. Anything still on the version moves to a supported version and is rebuilt from its active deployment.
+
+The first versions to retire are Node.js 14, 16, 18, 19, 20, 21, 23 and 25, Python 3.8 to 3.10, PHP 8.0 to 8.2, Ruby 3.0 to 3.2, .NET 6 to 8, and Java 18 and 22. Builds on them stop on February 28, 2027, and anything still on them migrates on April 30, 2027.
+
+Every affected function and site shows a banner in the Console, and we'll email you before builds stop and again before the migration.
+
+{% arrow_link href="/blog/post/automating-runtime-lifecycle" %}
+Read how the runtime lifecycle works
+{% /arrow_link %}
+
+{% arrow_link href="/docs/products/functions/runtimes/lifecycle" %}
+See every runtime's dates
+{% /arrow_link %}
