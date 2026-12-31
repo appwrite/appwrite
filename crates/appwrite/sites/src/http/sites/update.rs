@@ -26,7 +26,7 @@ params! { Params {
     name: param!("name", RequiredText(128), "Site name. Max length: 128 chars."),
     framework: param!("framework", Framework, "Sites framework."),
     enabled: param!("enabled", KeptFlag, "Is site enabled? When set to 'disabled', users cannot access the site but Server SDKs with and API key can still access the site. No data is lost when this is toggled."),
-    logging: param!("logging", KeptFlag, "When disabled, request logs will exclude logs and errors, and site responses will be slightly faster."),
+    logging: param!("logging", KeptFlag, "Deprecated: on Appwrite Cloud, read code output in runtime logs instead. When disabled, request logs will exclude logs and errors, and site responses will be slightly faster."),
     timeout: param!("timeout", KeptSiteTimeout, "Maximum request time in seconds."),
     install_command: param!("installCommand", KeptText(8192), "Install Command."),
     build_command: param!("buildCommand", KeptText(8192), "Build Command."),
