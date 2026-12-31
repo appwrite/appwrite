@@ -26,7 +26,7 @@ final class RecordingCache extends Memory
     }
 
     #[\Override]
-    public function save(string $key, array|string $data, string $hash = '', int $ttl = 0): bool|string|array
+    public function save(string $key, array|string $data, string $hash = '', int $ttl = 0): string|array
     {
         return $this->fields[$key][$hash] = $data;
     }
