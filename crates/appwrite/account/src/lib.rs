@@ -161,7 +161,9 @@ mod tests {
     fn every_write_is_labelled_for_dry_runs_and_no_read_is() {
         for route in Account.rust_routes() {
             let write = route.method().as_str() != "GET";
-            assert_eq!(route.labels().dry_run, write, "{} {}", route.method().as_str(), route.path());
+            // Receipts are written to the Console's database, which refuses dry runs.
+            let console_only = route.name() == "updateReceipts";
+            assert_eq!(route.labels().dry_run, write && !console_only, "{} {}", route.method().as_str(), route.path());
         }
     }
 
