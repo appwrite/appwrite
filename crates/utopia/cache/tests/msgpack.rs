@@ -59,7 +59,7 @@ fn reads_and_writes_php_s_entries() {
 /// MessagePack: a decode failure, which adapters treat as a miss.
 #[test]
 fn refuses_other_bytes() {
-    let value = Value::from("hello");
+    let value: Value = Value::from("hello");
     for (bytes, why) in [
         (igbinary::serialize(&value), "igbinary"),
         (br#""hello""#.to_vec(), "json"),
