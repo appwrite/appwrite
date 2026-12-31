@@ -17,8 +17,8 @@ class RepositoryWebhooks
     }
 
     /**
-     * Store the link under the same lock as its webhook. A second link must wait for the
-     * first provider call to succeed or for the failed link to be removed.
+     * Wait for the first link to finish. If it outlasts the wait, request a webhook for this
+     * link too, since the first provider call may still fail.
      */
     public function link(
         Git $adapter,
@@ -36,19 +36,20 @@ class RepositoryWebhooks
         $repositoryId = $repository->getAttribute('providerRepositoryId');
         $key = 'hook-' . \substr(\hash('sha256', $installation->getSequence() . ':' . $repositoryId), 0, 30);
         $locks = new Locks($dbForPlatform);
-        $holder = $locks->acquire($key);
-        if ($holder === null) {
-            throw new Exception(Exception::GENERAL_RESOURCE_LOCKED);
-        }
-
+        $holder = $locks->acquire($key, throwOnError: true);
         try {
-            $existing = $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->withTransaction(fn () => $dbForPlatform->findOne('repositories', [
-                Query::equal('installationInternalId', [$installation->getSequence()]),
-                Query::equal('providerRepositoryId', [$repositoryId]),
-            ])));
-            $locks->assertHeld($key, $holder);
+            $needsWebhook = true;
+            if ($holder !== null) {
+                $existing = $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->withTransaction(fn () => $dbForPlatform->findOne('repositories', [
+                    Query::equal('installationInternalId', [$installation->getSequence()]),
+                    Query::equal('providerRepositoryId', [$repositoryId]),
+                ])));
+                $locks->assertHeld($key, $holder);
+                $needsWebhook = $existing->isEmpty();
+            }
+
             $link = $dbForPlatform->createDocument('repositories', $repository);
-            if ($existing->isEmpty()) {
+            if ($needsWebhook) {
                 try {
                     $this->createWebhook($adapter, $installation, $owner, $repositoryName);
                 } catch (\Throwable $error) {
@@ -59,7 +60,9 @@ class RepositoryWebhooks
 
             return $link;
         } finally {
-            $locks->release($key, $holder);
+            if ($holder !== null) {
+                $locks->release($key, $holder);
+            }
         }
     }
 
