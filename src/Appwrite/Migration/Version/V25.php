@@ -158,13 +158,15 @@ class V25 extends Migration
                             Console::warning("Failed to create attribute \"prefs\" in collection {$id}: {$th->getMessage()}");
                         }
 
-                        // The project key version new values encrypt with. A missing collection is created whole
-                        // at startup and an existing attribute is skipped; any other failure propagates, since
-                        // without it no project can record its key.
+                        // The project key version new values encrypt with, and the one a rotation is replacing. A
+                        // missing collection is created whole at startup and an existing attribute is skipped; any
+                        // other failure propagates, since without them no project can record or rotate its key.
                         if ($this->dbForProject->findCollection($id) !== null) {
-                            try {
-                                $this->createAttributeFromCollection($this->dbForProject, $id, 'encryptionKeyVersion');
-                            } catch (Duplicate) {
+                            foreach (['encryptionKeyVersion', 'encryptionCapture'] as $attribute) {
+                                try {
+                                    $this->createAttributeFromCollection($this->dbForProject, $id, $attribute);
+                                } catch (Duplicate) {
+                                }
                             }
                         }
 
@@ -825,7 +827,10 @@ class V25 extends Migration
                     break;
 
                 case 'projectKeys':
-                    // Each project's wrapped data keys. A platform collection, so only the console project visits it.
+                case 'rotations':
+                case 'changelog':
+                    // Each project's wrapped data keys, the rotations that replace them, and the platform rows
+                    // written meanwhile. Platform collections, so only the console project visits them.
                     $this->createCollection($id);
                     break;
 

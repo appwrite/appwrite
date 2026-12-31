@@ -244,6 +244,54 @@ final class OrganizationConsoleServerTest extends Scope
         $this->assertEquals(400, $response['headers']['status-code']);
     }
 
+    public function testProjectResponsesOmitTheirKeyVersions(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getOrganizationHeaders());
+        $project = $this->client->call(Client::METHOD_POST, '/organization/projects', $headers, [
+            'projectId' => Id::unique(),
+            'name' => 'Captured Project',
+            'region' => System::getEnv('_APP_REGION', 'default'),
+        ]);
+        $this->assertSame(201, $project['headers']['status-code']);
+        $projectId = $project['body']['$id'];
+
+        // A new project captures nothing; a rotation sets the version it replaces
+        [$initial, $stored] = $this->withFactory(function ($factory) use ($projectId): array {
+            $platform = $factory->platform();
+            $initial = $platform->getDocument('projects', $projectId)->getAttribute('encryptionCapture');
+            $platform->updateDocument('projects', $projectId, new Document(['encryptionCapture' => 1]));
+
+            return [$initial, $platform->getDocument('projects', $projectId)->getAttribute('encryptionCapture')];
+        });
+        $this->assertNull($initial);
+        $this->assertSame(1, $stored);
+
+        // Test for SUCCESS: no response has it, even when a query selects it
+        $get = $this->projectReader()->call(Client::METHOD_GET, '/organization/projects/' . $projectId, $headers);
+        $this->assertSame(200, $get['headers']['status-code']);
+        $update = $this->client->call(Client::METHOD_PATCH, '/organization/projects/' . $projectId, $headers, ['name' => 'Captured Project']);
+        $this->assertSame(200, $update['headers']['status-code']);
+        $responses = [$project['body'], $get['body'], $update['body']];
+
+        foreach ([[], [Query::select(['name', 'encryptionCapture', 'encryptionKeyVersion'])->toString()]] as $select) {
+            $list = $this->projectReader()->call(Client::METHOD_GET, '/organization/projects', $headers, [
+                'queries' => [Query::equal('$id', [$projectId])->toString(), ...$select],
+            ]);
+            $this->assertSame(200, $list['headers']['status-code']);
+            $this->assertCount(1, $list['body']['projects']);
+            $responses[] = $list['body']['projects'][0];
+        }
+
+        foreach ($responses as $response) {
+            $this->assertSame($projectId, $response['$id']);
+            $this->assertArrayNotHasKey('encryptionCapture', $response);
+            $this->assertArrayNotHasKey('encryptionKeyVersion', $response);
+        }
+    }
+
     public function testCreateDuplicateProject(): void
     {
         $organization = $this->setupOrganization();

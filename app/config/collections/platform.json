@@ -225,6 +225,11 @@
                 "type": "integer",
                 "default": 0,
                 "signed": false
+            },
+            {
+                "key": "encryptionCapture",
+                "type": "integer",
+                "signed": false
             }
         ],
         "indexes": [
@@ -380,6 +385,151 @@
                 "attributes": [
                     "projectInternalId",
                     "version"
+                ]
+            }
+        ]
+    },
+    "rotations": {
+        "$collection": "_metadata",
+        "$id": "rotations",
+        "name": "Rotations",
+        "attributes": [
+            {
+                "key": "projectInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "fromVersion",
+                "type": "integer",
+                "required": true,
+                "signed": false
+            },
+            {
+                "key": "toVersion",
+                "type": "integer",
+                "required": true,
+                "signed": false
+            },
+            {
+                "key": "phase",
+                "type": "string",
+                "size": 32,
+                "required": true
+            },
+            {
+                "key": "switchedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "soakUntil",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "sweepCursor",
+                "type": "string",
+                "size": 1024
+            },
+            {
+                "key": "leaseOwner",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "leaseUntil",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "rows",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "bytes",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "error",
+                "type": "string",
+                "size": 16384
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_projectInternalId",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId"
+                ]
+            }
+        ]
+    },
+    "changelog": {
+        "$collection": "_metadata",
+        "$id": "changelog",
+        "name": "Changelog",
+        "attributes": [
+            {
+                "key": "collectionId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "documentId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "operation",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "documentUpdatedAt",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 16,
+                "default": "migration"
+            },
+            {
+                "key": "projectInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_projectInternalId_type",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "type"
                 ]
             }
         ]

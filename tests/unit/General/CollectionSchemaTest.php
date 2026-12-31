@@ -19,6 +19,8 @@ final class CollectionSchemaTest extends TestCase
         'buckets.files.sizeActual',
         'buckets.files.sizeOriginal',
         'console.buckets.maximumFileSize',
+        'console.rotations.bytes',
+        'console.rotations.rows',
         'console.users.photoSize',
         'projects.buckets.maximumFileSize',
         'projects.deployments.buildSize',

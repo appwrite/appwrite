@@ -1526,6 +1526,18 @@ class Deletes extends Action
             Console::error('Failed to delete reports: ' . $th->getMessage());
         }
 
+        // Delete key rotations, and the platform rows logged for them. After the steps that update platform rows
+        foreach (['rotations', 'changelog'] as $collection) {
+            try {
+                $this->deleteByGroup($collection, [
+                    Query::equal('projectInternalId', [$projectInternalId]),
+                    Query::orderAsc()
+                ], $dbForPlatform);
+            } catch (Throwable $th) {
+                Console::error("Failed to delete {$collection}: " . $th->getMessage());
+            }
+        }
+
         /**
          * @var Database $dbForProject
          */
