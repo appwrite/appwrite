@@ -202,9 +202,22 @@ describe('Axinom provider form', () => {
       widevineEndpoint: WIDEVINE.replace('tenant', 'other'),
     }
     expect(isVideoDrmProviderEndpointChanged(moved, stored)).toBe(true)
+    // The message says why a key that is already stored is asked for.
+    expect(getVideoDrmProviderFieldErrors('axinom', moved, stored)).toEqual({
+      communicationKey:
+        'Enter it again: a license service URL changed, and the key only signs for the service it was given for.',
+    })
+    // A key that is typed wrong is told what a key looks like.
     expect(
-      Object.keys(getVideoDrmProviderFieldErrors('axinom', moved, stored)),
-    ).toEqual(['communicationKey'])
+      getVideoDrmProviderFieldErrors(
+        'axinom',
+        { ...moved, communicationKey: 'not a key' },
+        stored,
+      ),
+    ).toEqual({
+      communicationKey:
+        'Enter the communication key: 32 bytes in base64, 44 characters.',
+    })
 
     const typed = { ...moved, communicationKey: OTHER_KEY }
     expect(getVideoDrmProviderFieldErrors('axinom', typed, stored)).toEqual({})

@@ -204,9 +204,14 @@ export function getVideoDrmProviderFieldErrors(
   // A blank key keeps the stored one, unless a license service moves.
   const communicationKey = form.communicationKey.trim()
   if (
-    (communicationKey ||
-      creating ||
-      isVideoDrmProviderEndpointChanged(form, provider)) &&
+    !creating &&
+    !communicationKey &&
+    isVideoDrmProviderEndpointChanged(form, provider)
+  ) {
+    errors.communicationKey =
+      'Enter it again: a license service URL changed, and the key only signs for the service it was given for.'
+  } else if (
+    (communicationKey || creating) &&
     !isCommunicationKey(communicationKey)
   ) {
     errors.communicationKey =

@@ -2839,7 +2839,7 @@ test.describe('video DRM (mocked API)', () => {
 
     await expect(
       page.getByText(
-        'Enter the communication key: 32 bytes in base64, 44 characters.',
+        'Enter it again: a license service URL changed, and the key only signs for the service it was given for.',
       ),
     ).toBeVisible()
     expect(providers.updates).toEqual([])
