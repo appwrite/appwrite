@@ -524,7 +524,7 @@ class Local extends Device
     /**
      * Delete files in given path, path must be a directory. Return true on success and false on failure.
      */
-    public function deletePath(string $path): bool
+    public function deletePath(string $path, ?callable $beforeDelete = null): bool
     {
         $path = realpath($this->getRoot() . DIRECTORY_SEPARATOR . $path);
 
@@ -536,13 +536,20 @@ class Local extends Device
 
         foreach ($files as $file) {
             if (is_dir($file) && ! is_link($file)) {
-                $this->deletePath(substr_replace($file, '', 0, \strlen($this->getRoot() . DIRECTORY_SEPARATOR)));
+                $child = substr_replace($file, '', 0, \strlen($this->getRoot() . DIRECTORY_SEPARATOR));
+                $deleted = $this->deletePath($child, $beforeDelete);
             } else {
-                $this->delete($file, true);
+                if ($beforeDelete !== null && ! $beforeDelete()) {
+                    return false;
+                }
+                $deleted = $this->delete($file, $beforeDelete === null);
+            }
+            if (! $deleted && $beforeDelete !== null) {
+                return false;
             }
         }
 
-        return rmdir($path);
+        return ($beforeDelete === null || $beforeDelete()) && rmdir($path);
     }
 
     /**

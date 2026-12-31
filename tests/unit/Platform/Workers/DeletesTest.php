@@ -40,6 +40,7 @@ use Utopia\Database\Validator\Authorization;
 use Utopia\DI\Container;
 use Utopia\Lock\Distributed;
 use Utopia\Pools\Group;
+use Utopia\Psr7\Stream;
 use Utopia\Queue\Message;
 use Utopia\Registry\Registry;
 use Utopia\Schedule\Clock\Test as TestClock;
@@ -173,6 +174,42 @@ final class DeletesTest extends TestCase
                 unlink($oldPath);
             }
             unlink($currentPath);
+            rmdir($directory);
+        }
+    }
+
+    public function testDeletingABucketKeepsTheFilesOfOneCreatedAgainUnderItsId(): void
+    {
+        $directory = sys_get_temp_dir() . '/bucket-delete-' . bin2hex(random_bytes(8));
+        $device = new Local($directory);
+        $old = $device->getPath('uploads/old.txt');
+        $shared = $device->getPath('uploads/shared.txt');
+        $new = $device->getPath('uploads/new.txt');
+        $collection = $this->createIdleUploads(['old' => [], 'alias' => [], 'new' => []]);
+        $monitors = Config::getParam('collections', [])['console']['monitors'];
+        $this->database->createCollection(Collection::create(id: 'monitors', attributes: $monitors['attributes'], indexes: $monitors['indexes']));
+        $bucket = $this->database->getDocument('buckets', 'uploads');
+        $this->database->deleteDocument('buckets', 'uploads');
+        $replacement = $this->createUploadRows(['other' => [], 'new' => []]);
+        foreach ([[$collection, 'old', $old], [$collection, 'alias', $shared], [$collection, 'new', $new],
+            [$replacement, 'other', $shared], [$replacement, 'new', $new]] as [$table, $id, $path]) {
+            $this->database->updateDocument($table, $id, new Document(['path' => $path]));
+        }
+
+        $project = new Document(['$id' => 'project', '$sequence' => '1']);
+        $message = new DeleteMessage(project: $project, type: DELETE_TYPE_DOCUMENT, document: $bucket);
+        try {
+            foreach ([$old, $shared, $new] as $path) {
+                $device->write($path, new Stream('contents'));
+            }
+            $this->work($message, $this->database, $this->database, project: $project, deviceForFiles: $device);
+            $this->assertFileDoesNotExist($old);
+            $this->assertFileExists($shared);
+            $this->assertFileExists($new);
+            $this->assertFalse($this->database->collectionExists($collection));
+            $this->assertTrue($this->database->collectionExists($replacement));
+        } finally {
+            $device->deletePath('uploads');
             rmdir($directory);
         }
     }
@@ -698,6 +735,13 @@ final class DeletesTest extends TestCase
         }
         $buckets = $collections['projects']['buckets'];
         $this->database->createCollection(Collection::create(id: 'buckets', attributes: $buckets['attributes'], indexes: $buckets['indexes']));
+        return $this->createUploadRows($uploads);
+    }
+
+    /** @param array<string, array<string, mixed>> $uploads */
+    private function createUploadRows(array $uploads): string
+    {
+        $collections = Config::getParam('collections', []);
         $bucket = $this->database->createDocument('buckets', new Document([
             '$id' => 'uploads',
             'name' => 'Uploads',
@@ -989,16 +1033,16 @@ final class DeletesTest extends TestCase
         return $dbForProject;
     }
 
-    private function work(DeleteMessage $message, Database $dbForPlatform, Database $dbForProject, ?ExecutionStore $executionStore = null, Deletes $worker = new Deletes()): void
+    private function work(DeleteMessage $message, Database $dbForPlatform, Database $dbForProject, ?ExecutionStore $executionStore = null, ?Document $project = null, ?Device $deviceForFiles = null, Deletes $worker = new Deletes()): void
     {
         $device = $this->createStub(Device::class);
         $worker->action(
             message: (new Message())->setPayload($message->toArray()),
-            project: new Document(),
+            project: $project ?? new Document(),
             dbForPlatform: $dbForPlatform,
             getProjectDB: fn () => $dbForProject,
             getDatabasesDB: fn () => $dbForProject,
-            deviceForFiles: $device,
+            deviceForFiles: $deviceForFiles ?? $device,
             deviceForFunctions: $device,
             deviceForSites: $device,
             deviceForBuilds: $device,

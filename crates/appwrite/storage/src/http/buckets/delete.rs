@@ -52,12 +52,12 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 
     context.commit();
 
-    if !db.delete_document(schema::BUCKETS, &bucket_id).await? {
-        return Err(Error::with_message(ErrorType::GeneralServerError, "Failed to remove bucket from DB"));
+    let sequence = sequence_text(&bucket);
+    if !db.delete_document_if_sequence(schema::BUCKETS, &bucket_id, &sequence).await? {
+        return Err(Error::new(ErrorType::StorageBucketNotFound));
     }
 
     // The deletes worker reads `$sequence` as a string (matching PHP `DeleteMessage::toArray()`).
-    let sequence = sequence_text(&bucket);
     bucket.put("$sequence", Value::from(sequence.as_str()));
     let document = php_std::Value::Array(bucket.plain_copy()).to_json();
     context.events.deletes.push(delete_message(&context.project.message_payload(), "document", document));
