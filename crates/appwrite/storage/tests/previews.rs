@@ -501,7 +501,7 @@ async fn a_project_keyed_file_without_its_key_is_a_server_error() {
 /// PHP's own answers: invalid params, a damaged image and a missing file.
 #[utopia_async::test]
 async fn php_errors() {
-    let (platform, _) = serving("previews-errors").await;
+    let (platform, db) = serving("previews-errors").await;
     let wide = preview(&platform, "png", "width=4001", &[ADA]).await;
     assert_eq!((wide.status, wide.kind().as_str()), (400, "general_argument_invalid"));
     let gravity = preview(&platform, "png", "gravity=middle", &[ADA]).await;
@@ -510,6 +510,11 @@ async fn php_errors() {
     assert_eq!((broken.status, broken.kind().as_str()), (400, "storage_file_type_unsupported"));
     let missing = preview(&platform, "nothing", "width=10", &[ADA]).await;
     assert_eq!((missing.status, missing.kind().as_str()), (404, "storage_file_not_found"));
+
+    let sizes = Document::from_pairs([("sizeOriginal", Value::Int(1)), ("sizeActual", Value::Int(1))]).unwrap();
+    db.update_document("bucket_1", "png", sizes).await.unwrap();
+    let exceeds_metadata = preview(&platform, "png", "width=10", &[ADA]).await;
+    assert_eq!((exceeds_metadata.status, exceeds_metadata.kind().as_str()), (400, "storage_invalid_file_size"));
 
     cleanup("previews-errors");
 }
