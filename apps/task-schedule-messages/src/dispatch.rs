@@ -6,10 +6,10 @@
 use std::ops::ControlFlow;
 
 use time::OffsetDateTime;
+use utopia_database::datetime::Timestamp;
 use utopia_schedule::Occurrence;
 use utopia_span::Failure;
 
-use crate::datetime::format_rfc3339_seconds;
 use crate::db::MessageScheduleStore;
 use crate::queue::MessageQueue;
 use crate::source::{MessagePolicy, ScheduledMessage};
@@ -39,7 +39,7 @@ pub async fn dispatch<Q: MessageQueue, P: MessagePolicy, S: MessageScheduleStore
         span.set("project.id", schedule.project.id.as_str());
         span.set("schedule.id", schedule.schedule_id.as_str());
         span.set("message.id", schedule.resource_id.as_str());
-        span.set("occurrence.due", format_rfc3339_seconds(occurrence.due));
+        span.set("occurrence.due", Timestamp::from(occurrence.due).format_tz());
         span.set("occurrence.late", late);
         span.set("occurrence.batch", batch);
         span.set("occurrence.index", index as i64);

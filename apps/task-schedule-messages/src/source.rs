@@ -13,11 +13,11 @@ use time::OffsetDateTime;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use utopia_database::Database;
+use utopia_database::datetime::Timestamp;
 use utopia_schedule::{At, BoxError, Entry, Made, Row, Source};
 use utopia_span::Failure;
 
 use crate::access::ProjectAccess;
-use crate::datetime::parse_datetime;
 use crate::db::{MessageRecord, MessageScheduleStore, ProjectRecord, ScheduleRow};
 
 /// Matches `SCHEDULE_RESOURCE_TYPE_MESSAGE` in `app/init/constants.php`.
@@ -129,7 +129,7 @@ impl<S, P> MessagesSource<S, P> {
         raw.into_iter()
             .map(|schedule| {
                 let active = schedule.active;
-                let active_from = parse_datetime(&schedule.resource_updated_at);
+                let active_from = Timestamp::parse(&schedule.resource_updated_at).map(Into::into);
                 Row {
                     id: schedule.sequence.clone(),
                     version: schedule.resource_updated_at.clone(),
@@ -307,7 +307,7 @@ where
             Some(Err(error)) => return Err(error.as_str().into()),
             None => return Err(format!("Schedule was not loaded: {}", schedule.id).into()),
         };
-        let due = parse_datetime(&schedule.schedule)
+        let due = Timestamp::parse(&schedule.schedule)
             .ok_or_else(|| BoxError::from(format!("Invalid schedule: {}", schedule.schedule)))?;
         let payload = ScheduledMessage {
             schedule_sequence: schedule.sequence.clone(),
@@ -319,7 +319,7 @@ where
             project: project.clone(),
             message: message.clone(),
         };
-        Ok(Entry::new(At::new(due), payload).into())
+        Ok(Entry::new(At::new(due.into()), payload).into())
     }
 
     /// Deletes the schedules, whose project or message is gone. One failed delete does not stop
