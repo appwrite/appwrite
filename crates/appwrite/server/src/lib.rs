@@ -53,7 +53,7 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
     (&appwrite_proxy::Proxy, Routing::Shadow(11)),
     (&appwrite_s3::S3, Routing::Live(16)),
     (&appwrite_teams::Teams, Routing::Live(2)),
-    (&appwrite_tokens::Tokens, Routing::Shadow(27)),
+    (&appwrite_tokens::Tokens, Routing::Live(27)),
     (&appwrite_users::Users, Routing::Live(0)),
     (&PhpService("usage", http::usage::ROUTES), Routing::Php),
     (&appwrite_storage::Storage, Routing::Live(4)),
@@ -71,7 +71,7 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
 
 /// Modules whose PHP actions are deleted: only Rust serves them, and nothing is left for its
 /// fallback to send their declined requests to. Retiring a module is one entry here.
-pub const RETIRED: &[&str] = &["users", "storage", "teams", "locale", "s3", "avatars", "messaging", "videos"];
+pub const RETIRED: &[&str] = &["users", "storage", "teams", "locale", "s3", "avatars", "messaging", "videos", "tokens"];
 
 /// Applies `_APP_RUST_MODULES` to `config`. `retired` serves the [`RETIRED`] modules only: every
 /// other module is declined (`_APP_RUST_ROUTES_DISABLED`) for the fallback to send to PHP, as the
