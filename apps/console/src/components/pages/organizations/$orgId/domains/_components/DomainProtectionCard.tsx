@@ -17,7 +17,6 @@ import {
   confirmAddonPayment,
   refreshAddonQueries,
 } from '@/lib/billing/enable-addon'
-import type { DnssecDomain } from '@/lib/domains/dnssec'
 import {
   createDomainProtection,
   deleteDomainAddon,
@@ -38,7 +37,7 @@ import { DomainProtectionDialog } from './DomainProtectionDialog'
 const OFFICIAL_ORGANIZATION = 'appwriteOfficials'
 
 type DomainProtectionCardProps = {
-  domain: DnssecDomain
+  domain: Models.Domain
   organizationId: string
 }
 

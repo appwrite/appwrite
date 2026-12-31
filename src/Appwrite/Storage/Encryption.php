@@ -76,8 +76,8 @@ final readonly class Encryption
     private static function wrap(#[\SensitiveParameter] string $key, Keys $projectKeys, Document $project): array
     {
         try {
-            // The project's key for new data, as for every other encrypted value
-            $version = $projectKeys->current($project->getSequence());
+            // The project's key for new data, at the version the project was read with, as for every other encrypted value
+            $version = $projectKeys->current($project->getSequence(), null, 'projects', $project);
             $projectKey = $projectKeys->get($project, $version);
         } catch (\RuntimeException $error) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Unable to load the project key: ' . $error->getMessage());

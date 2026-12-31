@@ -34,7 +34,6 @@ export function PaymentDetails({
   onSourceChange,
   selectedMethodId,
   onSelectMethod,
-  organizationId,
   formRef,
   onAddressCountryChange,
   onCardError,
@@ -48,7 +47,6 @@ export function PaymentDetails({
   onSourceChange: (source: PaymentSource) => void
   selectedMethodId: string | undefined
   onSelectMethod: (id: string) => void
-  organizationId?: string
   formRef: Ref<PaymentMethodFormHandle>
   onAddressCountryChange: (country: string) => void
   onCardError: (error: unknown) => void
@@ -60,7 +58,6 @@ export function PaymentDetails({
   const newCard = (
     <PaymentMethodForm
       open
-      organizationId={organizationId}
       variant="embedded"
       handleRef={formRef}
       onAddressCountryChange={onAddressCountryChange}

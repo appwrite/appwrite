@@ -1,4 +1,5 @@
 import type { ProductPageContent } from '@/lib/products/types'
+import { priced } from '@/lib/pricing/priced-text'
 
 /**
  * Analytics product page copy.
@@ -100,13 +101,16 @@ export const analyticsProductContent: ProductPageContent = {
     {
       question: 'How long is data kept, and how do I delete it?',
       answer:
-        'Reports cover the last 30 days on Free, 90 days on Pro, and 180 days on Scale. Data older than 180 days is removed automatically. Deleting a property permanently purges all of its events.',
+        'Reports cover the last 30 days on Free and 2 years on Pro. Raw events are deleted after 180 days, and daily totals are kept for 5 years. Deleting a property permanently purges all of its data.',
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
     {
       question: 'How is Appwrite Analytics priced?',
       answer:
-        'Analytics is included in every Appwrite plan. Free covers one property and 50,000 events a month. Pro includes five properties and 100,000 events a month, and additional events cost $3 per 100,000.',
+        priced(
+          'Analytics is included in every Appwrite plan. Free covers one property and 50,000 events a month. Pro includes five properties and 100,000 events a month, and additional events cost {price} per 100,000.',
+          { USD: 3, GBP: 2.35, EUR: 2.81 },
+        ),
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
   ],

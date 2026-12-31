@@ -90,9 +90,35 @@ pub struct EventState {
     /// The audit's resource as the action names it (`$auditContext->resource = ...`), for a
     /// route whose `audits.resource` label has none to render.
     pub audit_resource: Option<String>,
+    /// Details of the route's audit (`$auditContext->setData()`).
+    pub audit_data: AuditData,
+    /// Other events the request audits next to its own (`$auditContext->addEvent()`).
+    pub audit_events: Vec<AuditEvent>,
     /// The user whose session the action created, when its response has no body that names them:
     /// the project's session limit applies to them.
     pub session_user: Option<String>,
+}
+
+/// What an audit event may carry (`Appwrite\Event\Context\Audit::DATA_KEYS`): nothing else can
+/// be queued, so no token or secret of the document a value is read from goes with it.
+#[derive(Debug, Default, Clone, serde::Serialize)]
+pub struct AuditData {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub method: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub provider: String,
+    #[serde(rename = "providerEmail", skip_serializing_if = "String::is_empty")]
+    pub provider_email: String,
+    #[serde(rename = "linkedAt", skip_serializing_if = "String::is_empty")]
+    pub linked_at: String,
+}
+
+/// An audit event of the request besides the route's own, with the same actor.
+#[derive(Debug, Clone)]
+pub struct AuditEvent {
+    pub event: &'static str,
+    pub resource: String,
+    pub data: AuditData,
 }
 
 /// One event of a [`EventState::batch`]: what `setEvent()`, `setParam()`, `setPayload()` and the
@@ -144,6 +170,8 @@ pub struct Context {
     /// metrics actions add, in the order they happened.
     pub listened: Arc<Mutex<Listened>>,
     pub response_headers: Vec<(&'static str, String)>,
+    /// Cookies every answer carries, the one of a failed request too.
+    pub response_cookies: Vec<utopia_http::Cookie>,
     /// Whether the security headers (`Server`, `X-Content-Type-Options`,
     /// HSTS) apply. PHP's `general.php` adds them after it resolved the
     /// project, the mode and the API key; an error before that is sent
@@ -260,6 +288,7 @@ impl Context {
             events: EventState::default(),
             listened: Arc::default(),
             response_headers: Vec::new(),
+            response_cookies: Vec::new(),
             db: None,
             platform_db: OnceLock::new(),
             auth_device: None,
@@ -355,6 +384,10 @@ impl Context {
         self.geo.as_deref().unwrap_or(&self.state.geo)
     }
 
+    pub fn alert_registry(&self) -> super::AlertRegistry {
+        self.state.hooks.alert_registry()
+    }
+
     /// `dbForPlatform`.
     pub fn platform_db(&self) -> Result<Database> {
         if let Some(db) = self.platform_db.get() {
@@ -401,6 +434,33 @@ impl Context {
     /// `User::isPrivileged`: CE's privileged roles and those the edition adds.
     pub fn is_privileged(&self) -> bool {
         roles::is_privileged(&self.roles) || self.roles.iter().any(|role| self.state.hooks.privileged_role(role))
+    }
+
+    /// The credential the request resolved to, for the access log: its key (an account key
+    /// included, which also names a user), else the credential that resolved its user, else
+    /// none. A user an edition's credential resolved is `bearer` when the edition says a bearer
+    /// credential authenticates the request, `other` otherwise. The user it acts as is the
+    /// impersonated one while impersonating, with its impersonator, as audits record them.
+    pub fn authenticated(&self) -> crate::telemetry::Authenticated {
+        use crate::telemetry::{Authenticated, UserCredential};
+        let user = self.roles_user().map(|user| user.id.clone()).unwrap_or_default();
+        let impersonator = self.target_user.as_ref().and(self.user.as_ref()).map(|user| user.id.clone());
+        if let Some(key) = &self.key {
+            return Authenticated {
+                scheme: "key",
+                key_type: Some(key.kind.name()),
+                key_id: key.stored.as_ref().map(|stored| stored.id.clone()),
+                user,
+                impersonator,
+            };
+        }
+        let scheme = match (&self.user, self.extensions.get::<UserCredential>()) {
+            (None, _) => "none",
+            (Some(_), Some(credential)) => credential.0,
+            (Some(_), None) if self.state.hooks.bearer(self) => "bearer",
+            (Some(_), None) => "other",
+        };
+        Authenticated { scheme, key_type: None, key_id: None, user, impersonator }
     }
 
     /// The user whose roles apply (impersonated target or the session user).
@@ -573,6 +633,22 @@ impl Context {
         }
     }
 
+    /// The same for the device that shows a QR token: what was decided, never by whom.
+    pub async fn realtime_qr_token(&self, token_id: &str, status: &str) {
+        let pattern = "qrTokens.[tokenId].update";
+        let params = [("tokenId".to_owned(), token_id.to_owned())];
+        let Ok(events) = crate::event::generate_events(pattern, &params) else { return };
+        let Some(target) = crate::event::realtime_target(pattern, &params, None) else { return };
+        let payload = serde_json::json!({"tokenId": token_id, "status": status});
+        let Ok(payload) = serde_json::value::to_raw_value(&payload) else { return };
+        let Some(message) = crate::event::realtime_message(&self.project.id, &target, None, &events, &payload) else {
+            return;
+        };
+        if let Err(e) = self.state.publish("realtime", &message).await {
+            tracing::warn!(error = %e, "realtime publish failed");
+        }
+    }
+
     /// Publishes a console user's own event to their realtime connections, now.
     pub async fn console_event<T: Serialize>(
         &self,
@@ -730,6 +806,9 @@ impl Context {
     pub fn send(&mut self, mut response: Response) {
         for (k, v) in &self.response_headers {
             response.add(k, v);
+        }
+        for cookie in &self.response_cookies {
+            response.add_cookie(cookie.clone());
         }
         self.sent_secured = self.secured;
         self.sent = Some(response);

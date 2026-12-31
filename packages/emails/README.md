@@ -279,7 +279,6 @@ composer run import:stats
 - Disposable Email Domains
 - Wes Bos Burner Email Providers
 - 7c FakeFilter Domains
-- Adam Loving Temporary Email Domains
 
 **Free Email Sources:**
 - Manual Free Email Domains (configurable)

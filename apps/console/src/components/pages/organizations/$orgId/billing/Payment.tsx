@@ -14,7 +14,7 @@ interface PaymentModalProps {
   onOpenChange: (open: boolean) => void
   organizationId?: string
   isBackup?: boolean
-  onSuccess?: () => void
+  onSuccess?: (paymentMethodId: string) => void
   /** A card could not be added or the form could not load (for analytics). */
   onError?: (error: unknown) => void
   /** When true, dialog and overlay use z-[9999] so they appear above fullscreen wizards */
@@ -55,9 +55,9 @@ export function PaymentModal({
             open={open}
             organizationId={organizationId}
             isBackup={isBackup}
-            onSuccess={() => {
+            onSuccess={(paymentMethodId) => {
               onOpenChange(false)
-              onSuccess?.()
+              onSuccess?.(paymentMethodId)
             }}
             onCancel={() => onOpenChange(false)}
             onError={onError}

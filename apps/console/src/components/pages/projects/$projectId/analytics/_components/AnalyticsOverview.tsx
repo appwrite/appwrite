@@ -19,7 +19,12 @@ import {
   Tooltip,
 } from 'recharts'
 import { AnalyticsPropertyType, type Models } from '@appwrite.io/console'
-import { BellRing, MessageSquarePlus, MessageSquareText } from 'lucide-react'
+import {
+  BellRing,
+  Info,
+  MessageSquarePlus,
+  MessageSquareText,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
@@ -599,6 +604,25 @@ export function AnalyticsOverview({
     filters,
   )
   const previousSeriesData = isComparing ? comparisonSeriesData : undefined
+  const historySummarizedExcluded =
+    seriesFromHook?.summarizedExcluded === true ||
+    previousSeriesData?.summarizedExcluded === true
+  const historyImportedExcluded =
+    seriesFromHook?.importedExcluded === true ||
+    previousSeriesData?.importedExcluded === true
+  const historySummarized =
+    seriesFromHook?.summarized === true ||
+    previousSeriesData?.summarized === true
+  // Imported days all come before live ones, so the 180-day notice covers them too.
+  const historyNotice = historySummarizedExcluded
+    ? t('This view covers the last 180 days only')
+    : historyImportedExcluded
+      ? interval === '1h'
+        ? t('Imported data is only available by day')
+        : t("Imported data isn't included with these filters")
+      : historySummarized
+        ? t('Days older than 180 days show daily totals')
+        : null
 
   // `users` counts identified traffic only, so it stays hidden on properties
   // that never record a user ID rather than showing a permanent 0.
@@ -1041,6 +1065,24 @@ export function AnalyticsOverview({
                 </span>
                 <span className="text-[12px] text-muted-foreground">
                   {t('Notes')}
+                </span>
+              </div>
+            ) : null}
+            {historyNotice ? (
+              <div
+                className="flex items-center gap-1.5"
+                data-testid="analytics-history-notice"
+                title={
+                  historySummarizedExcluded
+                    ? t(
+                        'Hourly charts and some filters need event detail, which is kept for 180 days.',
+                      )
+                    : undefined
+                }
+              >
+                <Info className="size-3.5 text-muted-foreground" aria-hidden />
+                <span className="text-[12px] text-muted-foreground">
+                  {historyNotice}
                 </span>
               </div>
             ) : null}

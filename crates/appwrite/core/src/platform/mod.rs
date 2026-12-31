@@ -42,7 +42,7 @@ use tower::{Service, ServiceBuilder};
 use utopia_database::{Authorization, Database};
 use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Router};
 
-pub use context::{Context, Emission, EventState, Mode, Store};
+pub use context::{AuditData, AuditEvent, Context, Emission, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
 pub const RESOURCE_TOKEN_MAX_AGE: i64 = hooks::resources::resource_token::RESOURCE_TOKEN_MAX_AGE;
 pub use params::ActionContext;
@@ -247,6 +247,8 @@ pub enum Authentication {
     EmailOtp,
     Passkey,
     Qr,
+    /// A directory of the project's, in an edition that reads one.
+    Ldap,
 }
 
 /// `impersonation`: what an impersonator may do through the route.
@@ -301,6 +303,9 @@ pub struct Labels {
     /// Rust only: the refusals a live process answers on the route are logged
     /// ([`crate::telemetry::log_refused`]).
     pub log_refusals: bool,
+    /// `audits.data`: the `method` every audit of the route carries, empty for none. An action
+    /// that sets one of its own wins.
+    pub audit_method: &'static str,
     /// `resourceType`: the kind of project resource the route acts on (`databases`), whose
     /// `:<kind>Id` path param names it; `None` for the project itself. An edition's resource
     /// blocks read it.
@@ -339,6 +344,7 @@ impl Labels {
         cache_negotiate: &[],
         dry_run: false,
         log_refusals: false,
+        audit_method: "",
         resource_type: None,
         services: &[],
         usage_resource: "",
@@ -551,6 +557,14 @@ impl Route {
         self
     }
 
+    /// Let an edition serve a route whose Rust action is already ready.
+    pub fn into_rust(mut self) -> Self {
+        if let Serve::Ready(action) = self.action {
+            self.action = Serve::Rust(action);
+        }
+        self
+    }
+
     pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }
@@ -756,6 +770,18 @@ impl ProjectNames {
 /// Extends a rendered response using its stored row. Prepared once per request.
 pub type ModelExtension = Box<dyn Fn(&utopia_database::Document, &mut Map<String, Value>) + Send + Sync>;
 
+/// What an edition's monitors can watch besides `app/config/alerts.json`, listed after it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AlertRegistry {
+    /// Each resource type and the project collection its resources are stored in, `None` when it
+    /// has none.
+    pub resources: &'static [(&'static str, Option<&'static str>)],
+    /// Each metric and the resource types it is recorded for.
+    pub metrics: &'static [(&'static str, &'static [&'static str])],
+    /// Organization roles monitors and escalation steps may notify.
+    pub roles: &'static [&'static str],
+}
+
 /// An additional project policy. The platform supplies the ID separately from its settings.
 pub struct ProjectPolicy {
     pub id: &'static str,
@@ -836,6 +862,12 @@ pub trait Hooks: Send + Sync + 'static {
     /// Changes the `project` model's answer for `row` to the edition's. Cloud adds its LDAP, OAuth2 server
     /// and billing fields, and names an environment by the project it belongs to.
     fn project_model(&self, _context: &Context, _row: &utopia_database::Document, _answer: &mut Map<String, Value>) {}
+
+    /// The resources, metrics and roles monitor and escalation writes accept besides CE's. PHP: what an edition's
+    /// `app/config/alerts.php` adds.
+    fn alert_registry(&self) -> AlertRegistry {
+        AlertRegistry::default()
+    }
 
     /// Prepared for monitor list, get and usage create/update before any write. The returned
     /// function runs after response format conversion, on answers only, not event payloads.
@@ -980,6 +1012,13 @@ pub trait Hooks: Send + Sync + 'static {
     /// function document holds it or as its default. Cloud's `Func` model adds `emailEnabled`
     /// (default `false`). None by default.
     fn function_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
+        &[]
+    }
+
+    /// The attributes an edition's `key` model adds after CE's to a project key, each rendered as
+    /// the key document holds it or as its default. Cloud's `Key` model adds `guardrailIds`. None by
+    /// default.
+    fn key_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
         &[]
     }
 
@@ -1197,6 +1236,12 @@ pub trait Hooks: Send + Sync + 'static {
     /// (`XList::afterQuery()`, where Cloud logs slow queries). It must not fail the request.
     fn after_query(&self, _context: &Context, _query: &ListedQuery<'_>) {}
 
+    /// Runs when the database stopped the read of a list of a database's documents at its time
+    /// limit, before the 408 is sent (`DatabaseQueryTimeout`, where Cloud logs query timeouts). It is
+    /// not called for a list refused before it ran, or that failed before its queries were read. It
+    /// must not fail the request. Nothing by default.
+    fn query_timeout(&self, _context: &Context, _query: &TimedOutQuery<'_>) {}
+
     /// The broker jobs are published to, made once at boot. `None` is CE's: the Redis queues
     /// of `_APP_CONNECTIONS_QUEUE` (or `_APP_REDIS_*`), and no jobs when that is another
     /// broker. Shadow mode refuses every job before it reaches the broker returned here.
@@ -1269,7 +1314,7 @@ pub trait Hooks: Send + Sync + 'static {
     }
 
     /// Drops the public copies of a video's segments an edition keeps at a CDN, by the
-    /// `Surrogate-Key` they are served with (`Modules/Videos/SegmentCache.php`). CE keeps none.
+    /// `Surrogate-Key` they are served with. CE keeps none.
     fn purge_video_segments<'a>(&'a self, _project_id: &'a str, _video_id: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
@@ -1300,6 +1345,24 @@ pub struct ListedQuery<'a> {
     /// The collection or table (`database_<sequence>` document).
     pub collection: &'a utopia_database::Document,
     /// The parsed queries, the cursor resolved to its document.
+    pub queries: &'a [utopia_database::Query],
+}
+
+/// A list of a database's documents the database stopped at its time limit, as
+/// [`Hooks::query_timeout`] sees it.
+pub struct TimedOutQuery<'a> {
+    /// How long the list had run, in milliseconds; for `cursor`, how long its lookup had.
+    pub duration_ms: f64,
+    /// The limit the database stopped it at, in milliseconds (`x-appwrite-timeout` in development).
+    pub timeout_ms: i64,
+    /// What was being read when it stopped: `cursor` for the document a cursor names, `page` or
+    /// `count`, or `transaction` for a list over a transaction's staged rows, whose reads are one.
+    pub stage: &'static str,
+    /// The database (`databases` document).
+    pub database: &'a utopia_database::Document,
+    /// The collection or table (`database_<sequence>` document).
+    pub collection: &'a utopia_database::Document,
+    /// The parsed queries, the cursor resolved to its document except in stage `cursor`.
     pub queries: &'a [utopia_database::Query],
 }
 
@@ -1341,6 +1404,28 @@ pub type Measure = Arc<dyn Fn(u16, std::time::Duration) + Send + Sync>;
 /// [`Context::extensions`] for [`Hooks::measure`].
 #[derive(Clone, Copy)]
 pub struct ExecutionStatus(pub &'static str);
+
+/// Why a synchronous execution failed, for the warning and the request counter.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ExecutionFailure {
+    Function5xx,
+    RunnerHttp,
+    Transport,
+    Parse,
+    Timeout,
+}
+
+impl ExecutionFailure {
+    pub fn kind(self) -> &'static str {
+        match self {
+            Self::Function5xx => "function_5xx",
+            Self::RunnerHttp => "runner_http",
+            Self::Transport => "transport",
+            Self::Parse => "parse",
+            Self::Timeout => "timeout",
+        }
+    }
+}
 
 /// A slow answer, as [`Hooks::slow_answer`] sees it.
 pub struct SlowAnswer {

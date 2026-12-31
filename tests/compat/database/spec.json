@@ -22,6 +22,7 @@
     "ops": {},
     "generators": {},
     "waivers": {
+        "Utopia\\Database\\Cache\\Encrypted::*": "Internal: where a read left encrypted values as they are stored, so its document is cached before they are decoded. Rust has it in database/documents/encrypted.rs",
         "Utopia\\Database\\Cache\\Repeater::add": "Internal cache retry queue. Rust queues pending purges in database/documents/repeats.rs",
         "Utopia\\Database\\Cache\\Repeater::count": "PHP worker shutdown checks the process-local queue before draining it",
         "Utopia\\Database\\Cache\\Repeater::finish": "PHP worker and CLI shutdown drain the Swoole retry queue",

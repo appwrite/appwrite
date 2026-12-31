@@ -55,6 +55,7 @@ class Get extends Action
             ->inject('authorization')
             ->inject('apiKey')
             ->inject('request')
+            ->inject('bearer')
             ->callback($this->action(...));
     }
 
@@ -67,6 +68,7 @@ class Get extends Action
         Authorization $authorization,
         ?Key $apiKey,
         Request $request,
+        ?object $bearer,
     ) {
         $project = $this->getProject($projectId, $team, $dbForPlatform, $apiKey, self::SCOPE_READ);
 
@@ -82,6 +84,7 @@ class Get extends Action
             \array_intersect([self::SCOPE_WRITE, 'keys.write'], $request->getScopes()) === []
             || $request->getHeaderLine('x-appwrite-jwt', '') !== ''
             || ($apiKey !== null && !$apiKey->mayCreate(API_KEY_STANDARD, $key->getAttribute('scopes', []), $key->getAttribute('expire')))
+            || ($bearer !== null && !$bearer->mayCreate($apiKey?->getScopes() ?? [], $key->getAttribute('scopes', []), $key->getAttribute('expire')))
         ) {
             $key->setAttribute('secret', '');
         }

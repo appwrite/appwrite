@@ -1,10 +1,11 @@
 [package]
 name = "utopia-compression"
 description = "Compression algorithms (Brotli, Deflate, GZIP, LZ4, Snappy, XZ, Zstd) behind one trait, and Accept-Encoding negotiation."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# The code is MIT; src/snappy.rs is a port of Google's snappy.
+license = "MIT AND BSD-3-Clause"
 repository.workspace = true
 publish.workspace = true
 

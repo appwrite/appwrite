@@ -25,6 +25,7 @@ import {
   resolveAnalyticsChartInterval,
   toAnalyticsRange,
   useAnalyticsEvents,
+  useAnalyticsImportedSince,
   useAnalyticsProperty,
   useAnalyticsLinkedSite,
   useAnalyticsReleases,
@@ -337,14 +338,19 @@ export function View({
   // Both start from the user's saved analytics prefs (one setting for every
   // property, separate from the usage range) and are saved back on change.
   //
-  // "All time" starts on the day the property was created. The loader resolves
-  // a saved "All time" with the same date, so first-paint query keys match.
+  // "All time" starts on the day the property was created, or earlier once
+  // imported history is found. The loader resolves a saved "All time" with the
+  // creation date, so first-paint query keys match.
   const propertyCreatedAt = property?.$createdAt
+  const importedSince = useAnalyticsImportedSince(
+    projectId,
+    propertyId,
+    propertyCreatedAt,
+  )
+  const allTimeStart = importedSince ?? propertyCreatedAt
   const presetContext = useMemo(
-    () => ({
-      since: propertyCreatedAt ? new Date(propertyCreatedAt) : undefined,
-    }),
-    [propertyCreatedAt],
+    () => ({ since: allTimeStart ? new Date(allTimeStart) : undefined }),
+    [allTimeStart],
   )
   const chartPrefs = useAnalyticsChartPrefs(presetContext)
   const [dateSelection, setDateSelection] = useState<DateSelection>(() => ({
@@ -357,7 +363,7 @@ export function View({
   const { dateRange, presetId } = dateSelection
 
   // A saved "All time" read before the property loaded falls back to today;
-  // re-anchor it once the creation date is known.
+  // re-anchor it once the creation date, or earlier imported history, is known.
   useEffect(() => {
     if (presetId !== 'all' || !presetContext.since) return
     const preset = getUsageDateRangePresetByValue('all')

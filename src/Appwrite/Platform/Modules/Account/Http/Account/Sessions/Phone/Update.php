@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Account\Http\Account\Sessions\Phone;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Auth\Attempt;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Realtime;
@@ -50,6 +51,7 @@ class Update extends Base
             ->label('scope', 'sessions.write')
             ->label('audits.event', 'session.create')
             ->label('audits.resource', 'user/{response.userId}')
+            ->label('audits.data', ['method' => 'phone'])
             ->label('audits.userId', '{response.userId}')
             ->label('sdk', new Method(
                 namespace: 'account',
@@ -95,6 +97,7 @@ class Update extends Base
             ->inject('queueForRealtime')
             ->inject('authDevice')
             ->inject('publisherForDeletes')
+            ->inject('authAttempt')
             ->callback($this->action(...));
     }
 
@@ -121,7 +124,8 @@ class Update extends Base
         Realtime $queueForRealtime,
         ?Document $authDevice,
         DeletePublisher $publisherForDeletes,
+        Attempt $authAttempt,
     ): void {
-        $this->createSession($userId, $secret, $request, $response, $user, $dbForProject, $project, $platform, $locale, $geo, $queueForEvents, $bus, $store, $proofForToken, $proofForCode, $domainVerification, $cookieDomain, $authorization, $mqtt, $queueForRealtime, $authDevice, $publisherForDeletes);
+        $this->createSession($userId, $secret, $request, $response, $user, $dbForProject, $project, $platform, $locale, $geo, $queueForEvents, $bus, $store, $proofForToken, $proofForCode, $domainVerification, $cookieDomain, $authorization, $mqtt, $queueForRealtime, $authDevice, $publisherForDeletes, $authAttempt);
     }
 }

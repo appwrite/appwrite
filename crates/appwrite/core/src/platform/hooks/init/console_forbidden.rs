@@ -22,7 +22,7 @@ pub(in crate::platform) fn console_forbidden(context: &Context) -> Result<()> {
     refuse_console(context.route.groups(), &context.project.id, context.request.header_or_empty("x-appwrite-project"))
 }
 
-/// The `videos` group's init hook (`Modules/Videos/Http/Init.php`): a request that names no
+/// The `videos` group's init hook: a request that names no
 /// project resolves to the console, whose database has no videos collections. The codecs are
 /// the instance's configuration, not a project's.
 pub(in crate::platform) fn videos_forbidden(context: &Context) -> Result<()> {

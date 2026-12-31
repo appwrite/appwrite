@@ -68,6 +68,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Installations) -> Result<Re
         queries.search(&params.search);
     }
     queries.resolve_cursor::<Model>(&platform, "installations", "Installation", |_| true).await?;
-    let (installations, total) = ctx.search_page::<Model>(&platform, "installations", queries, params.total).await?;
+    let (installations, total) =
+        ctx.search_platform_page::<Model>(&platform, "installations", queries, params.total).await?;
     Ok(ctx.ok(&InstallationList { total, installations }))
 }

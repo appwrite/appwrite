@@ -979,6 +979,23 @@ pub async fn stack_configured(test: &str, auths: &str, configure: impl FnOnce(&m
     Stack { platform, console, db, cache, sent, pools, metrics, dispatched }
 }
 
+/// [`stack_configured`] over a Redis whose rate limit scripts answer that nothing was counted
+/// yet, so every limit admits the request (a failed attempt's audit window among them).
+pub async fn stack_counted(test: &str, auths: &str, configure: impl FnOnce(&mut Config)) -> Stack {
+    let pools = pools(test).await;
+    let (console, db) = seed(&pools, auths).await;
+    let cache = Arc::new(CountingCache::default());
+    let sent = Arguments::default();
+    let redis = serving_redis(Commands::default(), sent.clone(), b":0\r\n");
+    let dispatched = Dispatched::default();
+    let hooks: Arc<dyn Hooks> = Arc::new(dispatched.clone());
+    let metrics = Arc::new(MemoryTelemetry::new());
+    let platform = platform_measured(&pools, cache.clone(), redis, None, "cloud", hooks, metrics.clone(), configure)
+        .await
+        .module(&appwrite_account::Account);
+    Stack { platform, console, db, cache, sent, pools, metrics, dispatched }
+}
+
 /// [`stack`] with the mock OAuth2 provider's routes too.
 pub async fn stack_with_mock(test: &str, auths: &str) -> Stack {
     stack_over(pools(test).await, auths, |_| {}).await

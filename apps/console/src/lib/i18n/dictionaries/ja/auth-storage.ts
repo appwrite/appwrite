@@ -1917,4 +1917,49 @@ export const jaAuthStorageDictionary: Record<string, string> = {
     'ステップを選択',
   'Users can sign in through this identity provider.':
     'ユーザーはこの ID プロバイダーでサインインできます。',
+
+  // Force one user to reset their password
+  'Require this user to set a new password before they can sign in with email and password again. Users without a password are not affected.':
+    'メールとパスワードで再度サインインする前に、このユーザーに新しいパスワードの設定を求めます。パスワードを持たないユーザーには影響しません。',
+  'The current password will stop working for sign-in until the user sets a new one through password recovery. No email is sent. This action cannot be undone.':
+    'ユーザーがパスワードリカバリーで新しいパスワードを設定するまで、現在のパスワードではサインインできなくなります。メールは送信されません。この操作は元に戻せません。',
+  'Sign out of all sessions': 'すべてのセッションからサインアウト',
+  'Recommended if the account may be compromised. Otherwise, existing sessions stay active.':
+    'アカウントが侵害された可能性がある場合に推奨します。オフの場合、既存のセッションは有効なままです。',
+  'The user was signed out and must now reset their password.':
+    'ユーザーはサインアウトされ、パスワードのリセットが必要になりました。',
+  'The user must now reset their password.': 'ユーザーはパスワードのリセットが必要になりました。',
+  'The user must now reset their password, but could not be signed out. Try again.':
+    'ユーザーはパスワードのリセットが必要になりましたが、サインアウトできませんでした。もう一度お試しください。',
+  'Failed to force a password reset': 'パスワードの強制リセットに失敗しました',
+
+  // Notices beside roles with wide permissions
+  'Anyone can update and delete':
+    '誰でも更新・削除可能',
+  'Anyone can update':
+    '誰でも更新可能',
+  'Anyone can delete':
+    '誰でも削除可能',
+  'Anyone can create':
+    '誰でも作成可能',
+  'Anyone can read':
+    '誰でも読み取り可能',
+  'Anyone can execute':
+    '誰でも実行可能',
+  'Users can update and delete':
+    'ユーザーが更新・削除可能',
+  'Users can update':
+    'ユーザーが更新可能',
+  'Users can delete':
+    'ユーザーが削除可能',
+  'No account is needed. This works for open, shared data, such as a public demo. To limit it, give access to specific users or teams instead.':
+    'アカウントは不要です。公開デモのような、オープンな共有データに適しています。制限するには、特定のユーザーまたはチームにだけアクセス権を付与してください。',
+  'No account is needed. This works for public forms and uploads. Expect some spam, and keep an eye on your usage.':
+    'アカウントは不要です。公開フォームやアップロードに適しています。スパムが届くことも想定し、使用量に注意してください。',
+  'No account is needed. This works for public content, such as posts and images. Avoid it for personal or private data.':
+    'アカウントは不要です。投稿や画像などの公開コンテンツに適しています。個人データや非公開データには使わないでください。',
+  "No account is needed. Requests to the function's domain rely on this. To limit who can run it, check each request inside the function.":
+    'アカウントは不要です。関数のドメインへのリクエストにはこの権限が必要です。実行できるユーザーを制限するには、関数内で各リクエストを確認してください。',
+  'This includes people who sign up later, and covers data that other users created. To limit it, give access to specific users or teams instead.':
+    '今後登録するユーザーも含まれ、他のユーザーが作成したデータも対象になります。制限するには、特定のユーザーまたはチームにだけアクセス権を付与してください。',
 }

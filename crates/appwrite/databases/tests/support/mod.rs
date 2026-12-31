@@ -747,6 +747,10 @@ pub async fn collection_of(
         if let Some(options) = &column.options {
             attribute.put("options", options.clone());
         }
+        let filters: Vec<&str> = column.attribute.filters.iter().map(String::as_str).collect();
+        if !filters.is_empty() {
+            attribute.put("filters", strings(&filters));
+        }
         db.create_document("attributes", attribute).await.unwrap();
         if column.kind != "relationship" {
             attributes.push(column.attribute.clone());

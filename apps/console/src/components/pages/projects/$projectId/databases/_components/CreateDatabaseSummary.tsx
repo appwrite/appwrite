@@ -13,6 +13,10 @@ import {
   type DedicatedDatabaseMonthlyCost,
 } from '@/lib/database-create-pricing'
 import {
+  DEFAULT_BILLING_CURRENCY,
+  getBillingPlanCurrency,
+} from '@/lib/billing/currency'
+import {
   formatDatabaseOperationOverageRate,
   getPlanDatabaseOperationLimits,
   getPlanDatabaseOperationOverage,
@@ -156,20 +160,22 @@ function ServerlessPlanOps({
 
 function CostLine({
   label,
-  amountUsd,
+  amount,
+  currency,
   emphasize,
   zeroLabel,
 }: {
   label: string
-  amountUsd: number
+  amount: number
+  currency: string
   emphasize?: boolean
-  /** Shown instead of a dollar amount when the line cost is zero (e.g. None, Off). */
+  /** Shown instead of an amount when the line cost is zero (e.g. None, Off). */
   zeroLabel?: string
 }) {
-  const isUnset = amountUsd <= 0 && zeroLabel !== undefined
+  const isUnset = amount <= 0 && zeroLabel !== undefined
   const display = isUnset
     ? zeroLabel
-    : `${formatCurrency(amountUsd)}/mo`
+    : `${formatCurrency(amount, currency)}/mo`
 
   return (
     <div
@@ -215,6 +221,7 @@ export function CreateDatabaseSummary({
   const t = useT()
   const trimmedName = name.trim()
   const hasType = Boolean(selectedDbType && dbType)
+  const currency = selectedSpec?.currency ?? DEFAULT_BILLING_CURRENCY
   const showPricing = Boolean(
     showDedicatedOptions && selectedSpec && monthlyCost,
   )
@@ -295,24 +302,31 @@ export function CreateDatabaseSummary({
             {showPricing && monthlyCost && (
               <>
                 <div className="border-t border-border/80 pt-3 space-y-2">
-                  <CostLine label={t('Compute')} amountUsd={monthlyCost.baseUsd} />
+                  <CostLine
+                    label={t('Compute')}
+                    amount={monthlyCost.base}
+                    currency={currency}
+                  />
                   <CostLine
                     label={
                       replicaCount === 0
                         ? t('Replicas')
                         : `${t('Replicas')} (${replicaCount})`
                     }
-                    amountUsd={monthlyCost.haReplicasUsd}
+                    amount={monthlyCost.haReplicas}
+                    currency={currency}
                     zeroLabel={t('None')}
                   />
                   <CostLine
                     label={pitrEnabled ? 'PITR' : `PITR (${t('off')})`}
-                    amountUsd={monthlyCost.pitrUsd}
+                    amount={monthlyCost.pitr}
+                    currency={currency}
                     zeroLabel={t('Off')}
                   />
                   <CostLine
                     label={t('Total')}
-                    amountUsd={monthlyCost.totalUsd}
+                    amount={monthlyCost.total}
+                    currency={currency}
                     emphasize
                   />
                 </div>
@@ -320,7 +334,10 @@ export function CreateDatabaseSummary({
                   {computeCreditsUsd != null && computeCreditsUsd > 0 ? (
                     <InlineRow label={t('Compute credits')}>
                       <span className="font-medium tabular-nums">
-                        {formatDedicatedMonthlyPrice(computeCreditsUsd)}{' '}
+                        {formatDedicatedMonthlyPrice(
+                          computeCreditsUsd,
+                          getBillingPlanCurrency(organizationPlan),
+                        )}{' '}
                         {t('included')}
                       </span>
                     </InlineRow>

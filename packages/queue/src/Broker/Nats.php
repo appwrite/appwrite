@@ -371,8 +371,6 @@ class Nats implements Synchronous, Consumer\Streaming, Bounded
         private readonly ?int $maxWaiting = null,
         private readonly ?float $inactiveThreshold = null,
         private readonly Provisioning $provisioning = Provisioning::Ensure,
-        // How an envelope is written and read; see Codec\Compat before changing
-        // it on a stream that already holds messages.
         private readonly Codec $codec = new Json(),
         private readonly float $releaseDelay = 5.0,
         private readonly float $strandedAfter = 60.0,
@@ -1066,10 +1064,8 @@ class Nats implements Synchronous, Consumer\Streaming, Bounded
      *
      * A header rather than something in the envelope, so a consumer can read it
      * without first decoding the bytes it describes -- including one in another
-     * language, and one reading the stream through a tool rather than this
-     * library. {@see Codec\Compat} still sniffs on the way in: messages
-     * published before this release carry no header at all, and the dead stream
-     * keeps them indefinitely.
+     * language, and one reading the stream directly. JSON messages written
+     * before this header was introduced are still decoded from their bytes.
      *
      * A fresh instance per message: JetStream::publish() writes Nats-Msg-Id into
      * whatever Headers it is handed, so a shared one would carry another

@@ -31,7 +31,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
 
     let (team_id, team) = named_organization(ctx).await?;
     let db = ctx.platform_db()?;
-    let steps = parse_steps(&db, &team, &steps).await?;
+    let steps = parse_steps(&db, &team, &steps, ctx.alert_registry().roles).await?;
     let id = if id == "unique()" { unique_id() } else { id };
 
     let mut row = Document::default();

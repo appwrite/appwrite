@@ -9,7 +9,7 @@ use Utopia\Cache\Adapter;
 use Utopia\Cache\Adapter\Redis\NoScript;
 use Utopia\Cache\Adapter\Redis\Versioned;
 use Utopia\Cache\Codec;
-use Utopia\Cache\Codec\Json;
+use Utopia\Cache\Codec\MessagePack;
 use Utopia\Cache\Feature\Batchable;
 use Utopia\Cache\Feature\Retryable;
 
@@ -47,9 +47,9 @@ class Redis extends Versioned implements Adapter, Batchable, Retryable
     private int $dbIndex = 0;
 
     /**
-     * @param  Codec  $codec how values are stored; Json is the wire format every release so far has written
+     * @param  Codec  $codec how values are stored
      */
-    public function __construct(Client $redis, Codec $codec = new Json())
+    public function __construct(Client $redis, Codec $codec = new MessagePack())
     {
         parent::__construct($codec);
 

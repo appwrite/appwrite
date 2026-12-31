@@ -108,6 +108,5 @@ async fn a_large_user_reads_the_same_from_the_cache_bytes() {
     let client = utopia_cache::redis::Client::open(format!("{}/15", url.trim_end_matches('/'))).unwrap();
     let mut connection = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
     let _: () = utopia_cache::redis::cmd("FLUSHDB").query_async(&mut connection).await.unwrap();
-    reads_match("large-user-redis", Arc::new(utopia_cache::Redis::with_codec(connection, utopia_cache::Igbinary)))
-        .await;
+    reads_match("large-user-redis", Arc::new(utopia_cache::Redis::new(connection))).await;
 }

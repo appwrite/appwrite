@@ -148,4 +148,4 @@ This times every benchmark on PHP and on a release build of Rust, both in contai
 
 ## License
 
-BSD-3-Clause. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

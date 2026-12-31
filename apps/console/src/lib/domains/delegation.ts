@@ -1,40 +1,15 @@
 import type { Models } from '@appwrite.io/console'
-import { DomainTransferStatusEnum } from '@appwrite.io/console'
+import { DomainDelegation, DomainTransferStatusEnum } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import { isPendingDomainTransferStatus } from '@/lib/domains/transfer-status'
 
-/** Who serves the DNS of a domain that was transferred in. */
-export type DomainDelegation =
-  | 'external'
-  | 'pending'
-  | 'review'
-  | 'switched'
-  | 'failed'
-
 export type DnsProviderChoice = 'appwrite' | 'external'
 
-// The pinned Console SDK predates these; drop this file's types and request for
-// the generated ones once a release carries `domains.updateDelegation`.
-export type TransferredDomain = Models.Domain & {
-  delegation?: DomainDelegation | null
-}
-export type ReviewedDnsRecord = Models.DnsRecord & {
-  review?: 'provider' | 'missing' | null
-}
-
-export async function updateDomainDelegation(
+export function updateDomainDelegation(
   domainId: string,
   provider: DnsProviderChoice,
-): Promise<TransferredDomain> {
-  const client = sdk.forConsole.client
-  return await client.call(
-    'patch',
-    new URL(
-      `${client.config.endpoint}/domains/${encodeURIComponent(domainId)}/delegation`,
-    ),
-    { 'content-type': 'application/json' },
-    { provider },
-  )
+): Promise<Models.Domain> {
+  return sdk.forConsole.domains.updateDelegation({ domainId, provider })
 }
 
 export type DelegationState =
@@ -58,7 +33,7 @@ export type DelegationState =
  * tell. `records` is null while the records are loading.
  */
 export function getDelegationState(
-  domain: TransferredDomain | null | undefined,
+  domain: Models.Domain | null | undefined,
   records: { total: number; flagged: number } | null,
 ): DelegationState | null {
   if (!domain) return null
@@ -76,24 +51,24 @@ export function getDelegationState(
     // An API that doesn't know delegations yet
     if (delegation === undefined) return 'transferring'
     if (delegation === null) return 'copying'
-    if (delegation === 'external') return 'external'
-    if (delegation !== 'review') return 'scheduled'
+    if (delegation === DomainDelegation.External) return 'external'
+    if (delegation !== DomainDelegation.Review) return 'scheduled'
     if (!records) return null
     if (records.total === 0) return 'empty'
     return records.flagged > 0 ? 'review' : 'unconfirmed'
   }
 
   switch (delegation) {
-    case 'external':
+    case DomainDelegation.External:
       return 'kept'
-    case 'pending':
+    case DomainDelegation.Pending:
       return 'switching'
-    case 'failed':
+    case DomainDelegation.Failed:
       return 'switchFailed'
-    case 'review':
+    case DomainDelegation.Review:
       if (!records) return null
       return records.total === 0 ? 'heldEmpty' : 'held'
-    case 'switched':
+    case DomainDelegation.Switched:
       return records && records.flagged > 0 ? 'switchedReview' : null
     default:
       return null
@@ -102,12 +77,12 @@ export function getDelegationState(
 
 /** The worker is about to change the domain, so the page should look again soon. */
 export function isDelegationSettling(
-  domain: TransferredDomain | null | undefined,
+  domain: Models.Domain | null | undefined,
 ): boolean {
   if (!domain) return false
   return isPendingDomainTransferStatus(domain.transferStatus)
     ? domain.delegation === null
-    : domain.delegation === 'pending'
+    : domain.delegation === DomainDelegation.Pending
 }
 
 // Hosts that forward URLs or email, and only for domains using that provider's DNS.

@@ -214,7 +214,8 @@ class Update extends Base
         $interval ??= empty($schedule) ? $function->getAttribute('interval', 0) : 0;
         $schedule ??= $interval === 0 ? $function->getAttribute('schedule', '') : '';
 
-        if (empty($runtime)) {
+        // Clients written before a migration resend the version it moved the function from.
+        if (empty($runtime) || RuntimeStages::current()->migrated($runtime, $function->getAttribute('runtime'), new \DateTimeImmutable())) {
             $runtime = $function->getAttribute('runtime');
         }
 

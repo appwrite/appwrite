@@ -1876,4 +1876,50 @@ export const heAuthStorageDictionary: Record<string, string> = {
     'בחירת שלב',
   'Users can sign in through this identity provider.':
     'משתמשים יכולים להתחבר דרך ספק הזהויות הזה.',
+
+  // Force one user to reset their password
+  'Require this user to set a new password before they can sign in with email and password again. Users without a password are not affected.':
+    'דרשו מהמשתמש להגדיר סיסמה חדשה לפני שיוכל להתחבר שוב עם אימייל וסיסמה. משתמשים ללא סיסמה אינם מושפעים.',
+  'The current password will stop working for sign-in until the user sets a new one through password recovery. No email is sent. This action cannot be undone.':
+    'הסיסמה הנוכחית תפסיק לעבוד להתחברות עד שהמשתמש יגדיר סיסמה חדשה דרך שחזור סיסמה. לא נשלח אימייל. פעולה זו אינה ניתנת לביטול.',
+  'Sign out of all sessions': 'ניתוק מכל הסשנים',
+  'Recommended if the account may be compromised. Otherwise, existing sessions stay active.':
+    'מומלץ אם ייתכן שהחשבון נפרץ. אחרת, סשנים קיימים נשארים פעילים.',
+  'The user was signed out and must now reset their password.':
+    'המשתמש נותק ונדרש כעת לאפס את הסיסמה שלו.',
+  'The user must now reset their password.':
+    'המשתמש נדרש כעת לאפס את הסיסמה שלו.',
+  'The user must now reset their password, but could not be signed out. Try again.':
+    'המשתמש נדרש כעת לאפס את הסיסמה שלו, אך לא ניתן היה לנתק אותו. נסו שוב.',
+  'Failed to force a password reset': 'אילוץ איפוס הסיסמה נכשל',
+
+  // Notices beside roles with wide permissions
+  'Anyone can update and delete':
+    'כל אחד יכול לעדכן ולמחוק',
+  'Anyone can update':
+    'כל אחד יכול לעדכן',
+  'Anyone can delete':
+    'כל אחד יכול למחוק',
+  'Anyone can create':
+    'כל אחד יכול ליצור',
+  'Anyone can read':
+    'כל אחד יכול לקרוא',
+  'Anyone can execute':
+    'כל אחד יכול להריץ',
+  'Users can update and delete':
+    'משתמשים יכולים לעדכן ולמחוק',
+  'Users can update':
+    'משתמשים יכולים לעדכן',
+  'Users can delete':
+    'משתמשים יכולים למחוק',
+  'No account is needed. This works for open, shared data, such as a public demo. To limit it, give access to specific users or teams instead.':
+    'לא נדרש חשבון. מתאים לנתונים פתוחים ומשותפים, כמו הדגמה ציבורית. כדי להגביל את הגישה, העניקו אותה רק למשתמשים או לצוותים מסוימים.',
+  'No account is needed. This works for public forms and uploads. Expect some spam, and keep an eye on your usage.':
+    'לא נדרש חשבון. מתאים לטפסים ציבוריים ולהעלאת קבצים. קחו בחשבון שיגיע גם ספאם, ועקבו אחרי השימוש שלכם.',
+  'No account is needed. This works for public content, such as posts and images. Avoid it for personal or private data.':
+    'לא נדרש חשבון. מתאים לתוכן ציבורי, כמו פוסטים ותמונות. לא מתאים לנתונים אישיים או פרטיים.',
+  "No account is needed. Requests to the function's domain rely on this. To limit who can run it, check each request inside the function.":
+    'לא נדרש חשבון. בקשות לדומיין של הפונקציה דורשות את ההרשאה הזו. כדי להגביל מי יכול להריץ אותה, בדקו כל בקשה בתוך הפונקציה.',
+  'This includes people who sign up later, and covers data that other users created. To limit it, give access to specific users or teams instead.':
+    'כולל גם אנשים שיירשמו בהמשך, וחל גם על נתונים שמשתמשים אחרים יצרו. כדי להגביל את הגישה, העניקו אותה רק למשתמשים או לצוותים מסוימים.',
 }

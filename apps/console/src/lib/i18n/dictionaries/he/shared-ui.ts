@@ -1248,8 +1248,6 @@ export const heSharedUiDictionary: Record<string, string> = {
     'ארבע רפליקות קריאה לתעבורת קריאה בקנה מידה גדול וליכולת failover מוגברת.',
   'Maximum self-serve replica count for high-traffic production environments.':
     'מספר הרפליקות המרבי בשירות עצמי לסביבות ייצור עתירות תעבורה.',
-  '$10 of compute credits for database usage included every month.':
-    'כל חודש כלולים $10 של קרדיט מחשוב לשימוש במסד הנתונים.',
 
   // Command center: SQL editor action entries
   'Execute the current SQL in the editor': 'הרצת ה-SQL הנוכחי בעורך',

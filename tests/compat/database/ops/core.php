@@ -15,8 +15,7 @@ use Utopia\Cache\Adapter\Memory;
 use Utopia\Cache\Adapter\None as NoneCache;
 use Utopia\Cache\Adapter\Redis as RedisCache;
 use Utopia\Cache\Cache;
-use Utopia\Cache\Codec\Igbinary;
-use Utopia\Cache\Codec\Json;
+use Utopia\Cache\Codec\MessagePack;
 use Utopia\Database\Adapter;
 use Utopia\Database\Adapter\MariaDB;
 use Utopia\Database\Adapter\Memory as MemoryAdapter;
@@ -476,9 +475,11 @@ final class Core
 
     /**
      * The Redis caches by kind: the compat service each runtime's entries live
-     * on (`redis`, `redis-mirror`: private to each runtime; `redis-shared`:
-     * one both read and write), with Json entries, or igbinary ones with the
-     * `-igbinary` suffix (Appwrite's configuration).
+     * on. `redis` and `redis-mirror` are private to each runtime;
+     * `redis-shared` is one that both runtimes read and write.
+     *
+     * Entries are MessagePack, the one format of the cache the runtimes
+     * share, so what one writes the other reads.
      */
     public const REDIS_CACHES = [
         'redis' => 'database-redis',
@@ -487,7 +488,8 @@ final class Core
     ];
 
     /**
-     * A cache by kind: `memory`, `none` or a Redis cache (REDIS_CACHES).
+     * A cache by kind: `memory`, `none`, `unreachable` or a Redis cache
+     * (REDIS_CACHES).
      * `$fresh` empties a private Redis cache's database first.
      */
     public static function cache(mixed $kind, ?Session $s = null, bool $fresh = false): Cache
@@ -505,17 +507,15 @@ final class Core
             return new Cache((new RedisCache(new Fixture\UnreachableRedis()))->setMaxRetries(0));
         }
         $kind = (string) $kind;
-        $igbinary = str_ends_with($kind, '-igbinary');
-        $store = $igbinary ? substr($kind, 0, -\strlen('-igbinary')) : $kind;
-        $service = self::REDIS_CACHES[$store] ?? throw new Fault('cache must be "memory", "none" or one of "' . implode('", "', array_keys(self::REDIS_CACHES)) . '" (with "-igbinary" for igbinary entries)');
+        $service = self::REDIS_CACHES[$kind] ?? throw new Fault('cache must be "memory", "none" or one of "' . implode('", "', array_keys(self::REDIS_CACHES)) . '"');
         if ($s === null) {
             throw new Fault("a {$kind} cache needs the session");
         }
         $redis = self::redis($s, $service);
-        if ($fresh && $store !== 'redis-shared') {
+        if ($fresh && $kind !== 'redis-shared') {
             $redis->flushDB();
         }
-        $cache = new Cache(new RedisCache($redis, $igbinary ? new Igbinary() : new Json()));
+        $cache = new Cache(new RedisCache($redis, new MessagePack()));
         self::$kinds ??= new \WeakMap();
         self::$kinds[$cache] = $kind;
 

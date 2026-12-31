@@ -22,9 +22,10 @@ use Utopia\Query\Schema\ColumnType;
 
 class Action extends AppwriteAction
 {
-    public const string LIST_CACHE_FIELD_DOCUMENTS = 'documents';
+    // `:2` holds encrypted values as they are stored; a server from before it reads and writes the fields without it
+    public const string LIST_CACHE_FIELD_DOCUMENTS = 'documents:2';
     public const string LIST_CACHE_FIELD_TOTAL = 'total';
-    public const string LIST_CACHE_FIELD_OPERATIONS = 'operations';
+    public const string LIST_CACHE_FIELD_OPERATIONS = 'operations:2';
 
     private const string GRANT_REFUSED = 'Permissions must be one of';
 
@@ -243,7 +244,8 @@ class Action extends AppwriteAction
      * @param Document $collection Collection document (for schema and permissions hash)
      * @param array<mixed> $roles Caller authorization roles
      * @param array<Query|string> $queries Queries for this list call
-     * @param string $type LIST_CACHE_FIELD_DOCUMENTS, LIST_CACHE_FIELD_TOTAL or LIST_CACHE_FIELD_OPERATIONS
+     * @param string $type LIST_CACHE_FIELD_DOCUMENTS, LIST_CACHE_FIELD_TOTAL or LIST_CACHE_FIELD_OPERATIONS, the first
+     *                     and last followed by the schema of the encrypted rows, if any
      */
     protected function getListCacheField(Document $collection, array $roles, array $queries, string $type): string
     {

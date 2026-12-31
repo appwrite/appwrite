@@ -93,6 +93,12 @@ impl HyperAdapter {
         Self { replay: Some(idempotent), ..Self::new() }
     }
 
+    /// Deprecated name of [`HyperAdapter::retry_reused`].
+    #[deprecated(note = "renamed to `retry_reused`")]
+    pub fn retry_reused_reset(idempotent: fn(&Request<Bytes>) -> bool) -> Self {
+        Self::retry_reused(idempotent)
+    }
+
     /// Create a dedicated HTTP/2 pool for services that require it, such as APNS.
     #[cfg(feature = "http2")]
     pub fn http2() -> Self {

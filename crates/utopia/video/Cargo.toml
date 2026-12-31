@@ -1,10 +1,10 @@
 [package]
 name = "utopia-video"
 description = "Probes, encodes and packages video with ffmpeg: media details, HLS, DASH and CMAF ladders, stills, sprite sheets and WebVTT subtitles."
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository.workspace = true
 publish.workspace = true
 

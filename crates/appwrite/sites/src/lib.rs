@@ -7,9 +7,8 @@
 //! executions store ([`appwrite_compute::executions`]) as PHP reads them. The models are the ones
 //! Functions renders ([`appwrite_compute::model`]).
 //!
-//! PHP still answers the writes and the catalogs outside development
-//! ([`appwrite_core::platform::Serve::Ready`]). Everywhere, it creates, builds, downloads and deletes
-//! the deployments, and does what [`unported::Unported`] names.
+//! Rust serves site creation and updates. Outside development PHP handles the remaining writes,
+//! deployment downloads and the catalogs marked [`appwrite_core::platform::Serve::Ready`].
 #![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
@@ -160,7 +159,7 @@ mod tests {
                 continue;
             }
             if matches!(route.name(), "createSite" | "updateSite") {
-                assert!(route.is_ready());
+                assert!(route.is_rust());
                 let spec = route.spec().expect("configuration SDK contract");
                 let create = route.method() == Method::POST;
                 assert_eq!(spec["responses"][0]["code"], if create { 201 } else { 200 });

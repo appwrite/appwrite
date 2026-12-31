@@ -21,11 +21,15 @@ pub const ROUTE: Route = route!(
     description: "Get a list of all API keys from the current project.",
     group: "keys", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("keyList")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
-    let Params { mut queries, total } = params;
+    #[rustfmt::skip]
+    let Params {
+        mut queries,
+        total,
+    } = params;
 
     let project = ctx.project().sequence.as_str();
     let db = ctx.platform_db()?;

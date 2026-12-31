@@ -3,7 +3,7 @@ use crate::database::documents::Attributes;
 use php_std::datetime::{DateTime, TzInfo};
 
 use super::ActionContext;
-use crate::platform::ListedQuery;
+use crate::platform::{ListedQuery, TimedOutQuery};
 use crate::telemetry::ListTimeoutStage;
 use crate::unported::{self, Reason};
 use crate::{Error, ErrorType, Result};
@@ -107,6 +107,10 @@ impl ActionContext<'_> {
 
     pub fn after_query(&self, listed: &ListedQuery<'_>) {
         self.0.state.hooks.after_query(self.0, listed);
+    }
+
+    pub fn query_timeout(&self, timed_out: &TimedOutQuery<'_>) {
+        self.0.state.hooks.query_timeout(self.0, timed_out);
     }
 }
 

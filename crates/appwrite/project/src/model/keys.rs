@@ -1,8 +1,9 @@
 //! The Key models. Their secret is shown only to callers that could have created the key.
 use appwrite_core::auth::ApiKey;
 use appwrite_core::database::documents::Attributes;
-use appwrite_core::response::{Render, dt};
+use appwrite_core::response::{ModelAttribute, Render, dt};
 use serde::Serialize;
+use serde_json::{Map, Value};
 use utopia_database::Document;
 use utopia_database::datetime::Timestamp;
 
@@ -49,14 +50,17 @@ pub(crate) struct Key {
     secret: String,
     accessed_at: String,
     sdks: Vec<String>,
+    /// What the edition's model adds after CE's.
+    #[serde(flatten)]
+    attributes: Map<String, Value>,
 }
 
 impl Key {
-    pub fn new(row: &Document) -> Self {
-        Self { secret: row.string_or_empty("secret"), ..Self::without_secret(row) }
+    pub fn new(row: &Document, attributes: &[ModelAttribute]) -> Self {
+        Self { secret: row.string_or_empty("secret"), ..Self::without_secret(row, attributes) }
     }
 
-    pub fn without_secret(row: &Document) -> Self {
+    pub fn without_secret(row: &Document, attributes: &[ModelAttribute]) -> Self {
         Self {
             id: row.id().to_owned(),
             created_at: dt(&row.datetime("$createdAt")),
@@ -68,6 +72,10 @@ impl Key {
             secret: String::new(),
             accessed_at: dt(&row.datetime("accessedAt")),
             sdks: row.strings("sdks"),
+            attributes: attributes
+                .iter()
+                .map(|a| (a.key.to_owned(), row.json(a.key).unwrap_or_else(|| a.default.clone())))
+                .collect(),
         }
     }
 }
@@ -75,7 +83,7 @@ impl Key {
 #[derive(Serialize)]
 #[serde(untagged)]
 pub(crate) enum EphemeralKey {
-    Current(Key),
+    Current(Box<Key>),
     /// `V24::parseEphemeralKey()`.
     #[serde(rename_all = "camelCase")]
     Legacy {
@@ -94,13 +102,14 @@ impl EphemeralKey {
         expire: Timestamp,
         secret: String,
         render: Render,
+        attributes: &[ModelAttribute],
     ) -> Self {
         if render.before(1, 9, 3) {
             return Self::Legacy { description: "", scopes, project_id: project.to_owned(), jwt: secret };
         }
 
         let now = Some(Timestamp::now());
-        Self::Current(Key {
+        Self::Current(Box::new(Key {
             id,
             created_at: dt(&now),
             updated_at: dt(&now),
@@ -112,6 +121,7 @@ impl EphemeralKey {
             secret,
             accessed_at: String::new(),
             sdks: Vec::new(),
-        })
+            attributes: attributes.iter().map(|a| (a.key.to_owned(), a.default.clone())).collect(),
+        }))
     }
 }

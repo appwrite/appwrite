@@ -91,7 +91,8 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params) -> Result<Resp
         ));
     }
 
-    let claims = id_token::verify(context, &profile, &id_token, &audiences, &nonce).await?;
+    let cache = context.db()?.cache();
+    let claims = id_token::verify(&cache, &profile, &id_token, &audiences, &nonce).await?;
     let claim = |name: &str| claims.get(name).and_then(Json::as_str).unwrap_or_default();
     let uid = claim("sub");
     let email = claim("email");
@@ -273,11 +274,11 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params) -> Result<Resp
                 .await?;
             Err(ErrorType::GeneralBadRequest)
         }
-        Ok((session, ..)) => Ok(session),
+        Ok((session, linked, _)) => Ok((session, linked)),
         Err(conflict) => Err(conflict),
     };
-    let session = match stored {
-        Ok(session) => session,
+    let (session, linked) = match stored {
+        Ok(stored) => stored,
         Err(conflict) => {
             // A request whose link did not hold leaves no user it created behind.
             identities::drop_new_user(context, document.as_ref(), new_target.as_ref()).await?;
@@ -285,6 +286,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params) -> Result<Resp
         }
     };
 
+    identities::audit_sign_in(context, "id-token", provider.as_ref(), linked.as_ref());
     if !was_verified && user.email_verification == Some(true) {
         context.dispatch(&EmailVerified { user: user.clone() }).await;
     }

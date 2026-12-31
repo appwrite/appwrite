@@ -7,6 +7,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   getPlanNameFromTier,
+  isMovingToFreePlan,
   isSelfServiceProPlan,
   resolveOrganizationPlanDisplayLabel,
 } from '@/lib/utils/plan-filter'
@@ -20,6 +21,7 @@ describe('getPlanNameFromTier', () => {
     ['tier-0', 'free'],
     ['tier-1-1', 'start'],
     ['tier-1', 'pro'],
+    ['tier-1-annual', 'pro'],
     ['tier-2', 'core'],
     ['auto-1', 'education'],
     ['official-tier-1', 'core'],
@@ -36,6 +38,39 @@ describe('resolveOrganizationPlanDisplayLabel', () => {
       resolveOrganizationPlanDisplayLabel({ billingPlan: 'official-tier-1' }),
     ).toBe('Core')
   })
+
+  test('names annual Pro as Pro, before and after its plan record loads', () => {
+    expect(
+      resolveOrganizationPlanDisplayLabel({ billingPlan: 'tier-1-annual' }),
+    ).toBe('Pro')
+    expect(
+      resolveOrganizationPlanDisplayLabel({
+        billingPlan: 'tier-1-annual',
+        planId: 'tier-1-annual',
+        planName: 'Pro (annual)',
+      }),
+    ).toBe('Pro')
+  })
+})
+
+/**
+ * An organization moving to Free takes the account's free slot, and the
+ * downgrade wizard offers to delete whichever organization holds it.
+ */
+describe('isMovingToFreePlan', () => {
+  test.each([
+    ['tier-0', true],
+    ['tier-1', false],
+    ['tier-1-1', false],
+    ['', false],
+    [null, false],
+    [undefined, false],
+  ])(
+    'a scheduled change to %p returns %p',
+    (billingPlanDowngrade, expected) => {
+      expect(isMovingToFreePlan({ billingPlanDowngrade })).toBe(expected)
+    },
+  )
 })
 
 describe('isSelfServiceProPlan', () => {

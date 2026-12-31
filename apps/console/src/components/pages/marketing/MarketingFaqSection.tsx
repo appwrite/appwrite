@@ -2,7 +2,14 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } 
 import { ArrowUpRight, ChevronDown } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { MarketingSectionHeading, marketingSplitLayoutClassName } from './MarketingSections'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
 import { useT } from '@/lib/i18n/translate'
+import {
+  formatPricedText,
+  getPriceFadeClassName,
+  isPricedText,
+  type PricedText,
+} from '@/lib/pricing/priced-text'
 import { cn } from '@/lib/utils'
 
 export type MarketingFaqLink = {
@@ -12,7 +19,7 @@ export type MarketingFaqLink = {
 
 export type MarketingFaqItem = {
   question: string
-  answer: string
+  answer: string | PricedText
   links?: MarketingFaqLink[]
 }
 
@@ -34,6 +41,9 @@ export function MarketingFaqSection({
   description,
 }: MarketingFaqSectionProps) {
   const t = useT()
+  const { ready, currency } = useVisitorPricing({
+    enabled: items.some((item) => isPricedText(item.answer)),
+  })
   const baseId = useId()
   const [open, setOpen] = useState('item-0')
   const held = useRef<{ element: HTMLElement; top: number } | null>(null)
@@ -134,7 +144,15 @@ export function MarketingFaqSection({
                   >
                     <div className="overflow-hidden">
                       <div className="pt-0 pb-4 text-[13px] leading-6 text-muted-foreground">
-                        <p>{t(item.answer)}</p>
+                        <p
+                          className={
+                            isPricedText(item.answer)
+                              ? getPriceFadeClassName(ready)
+                              : undefined
+                          }
+                        >
+                          {formatPricedText(item.answer, currency, t)}
+                        </p>
                         {item.links?.length ? (
                           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
                             {item.links.map((link) => {

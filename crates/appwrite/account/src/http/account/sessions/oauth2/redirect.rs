@@ -20,7 +20,7 @@ use crate::base::{self, owner_permissions, user_role};
 use crate::http::account::sessions::oauth2::get::LIMITS;
 use crate::identities::{self, Person, Resolved, php_empty};
 use crate::links::Redirect;
-use crate::oauth2::{self, Failure, config};
+use crate::oauth2::{self, Failure, Provider, config};
 use crate::unported::Unported;
 use crate::url::{Parts, parse_query, unparse_query};
 use crate::{GROUPS_SESSION, PUBLIC, audit};
@@ -90,13 +90,7 @@ impl Failing {
             if let Some(state) = &self.state {
                 query.insert("state".into(), Json::String(state.clone()));
             }
-            let mut details = Map::new();
-            details.insert("message".into(), Json::String(error.message.to_string()));
-            details.insert("type".into(), Json::String(error.kind.name().to_owned()));
-            details.insert("code".into(), Json::from(error.code));
-            let details =
-                php_std::json::to_string(&Json::Object(details), php_std::json::Flags::NONE).unwrap_or_default();
-            query.insert("error".into(), Json::String(details));
+            query.insert("error".into(), Json::String(super::error_details(&error)));
             if failure.host.is_some()
                 && failure.host == self.console_host
                 && failure.path.as_deref() == Some(DEFAULT_FAILURE)
@@ -185,11 +179,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
     if let Some(definition) = config::definition(&provider) {
         context.count_sign_in(definition.key);
     }
-    let protocol = protocol(context);
     let callback = super::callback_url(context, &provider);
-    let mut default_state = Map::new();
-    default_state.insert("success".into(), Json::String(context.project().url.clone()));
-    default_state.insert("failure".into(), Json::String(String::new()));
     let (app_id, app_secret) = super::browser_credentials(context, &provider)?;
     let provider_enabled = super::enabled(context, &provider);
 
@@ -199,13 +189,82 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
     if !oauth2::PORTED.contains(&provider.as_str()) {
         return Err(context.refuse(Unported::OAuth2Provider));
     }
-    let provider_name = definition.name;
     let secret = super::decrypt_secret(&app_secret).map(|secret| super::secret_text(&secret)).transpose()?;
-    let Some(mut adapter) =
+    let Some(adapter) =
         oauth2::adapter(&provider, &app_id, secret.as_deref().unwrap_or_default(), &callback, Map::new(), &[])
     else {
         return Err(context.refuse(Unported::OAuth2Provider));
     };
+    let flow = Flow {
+        provider: definition.key,
+        name: definition.name,
+        adapter,
+        enabled: provider_enabled,
+        readable: secret.is_some(),
+        guest: false,
+        code,
+        state: state_param,
+        error: provider_error,
+        error_description,
+        device_id,
+        profile,
+    };
+    finish(context, flow, None, case).await
+}
+
+/// A sign-in the provider sent the person back from.
+pub struct Flow {
+    pub provider: &'static str,
+    /// The provider's name in the error messages.
+    pub name: &'static str,
+    pub adapter: Box<dyn Provider>,
+    pub enabled: bool,
+    /// Whether the stored secret could be read.
+    pub readable: bool,
+    /// Signs in the person the provider names, whoever the browser is signed in as.
+    pub guest: bool,
+    pub code: String,
+    pub state: String,
+    pub error: String,
+    pub error_description: String,
+    pub device_id: String,
+    /// The profile the provider posted with the callback.
+    pub profile: Option<Json>,
+}
+
+/// What an edition's own provider does with the person signed in (`afterSignIn()`): once the
+/// sign-in is stored, before the person is sent on. A failure stops the flow where it is.
+#[async_trait::async_trait]
+pub trait AfterSignIn: Send + Sync {
+    async fn signed_in(&self, context: &mut ActionContext<'_>, user: &User) -> Result<()>;
+}
+
+/// Signs the person in and sends them on. Every refusal the app can be told about goes to its
+/// failure URL ([`ActionContext::send`]) before it is returned.
+pub async fn finish(
+    context: &mut ActionContext<'_>,
+    flow: Flow,
+    after: Option<&dyn AfterSignIn>,
+    case: &mut Option<&'static str>,
+) -> Result<Response> {
+    let Flow {
+        provider,
+        name: provider_name,
+        mut adapter,
+        enabled: provider_enabled,
+        readable,
+        guest,
+        code,
+        state: state_param,
+        error: provider_error,
+        error_description,
+        device_id,
+        profile,
+    } = flow;
+    let protocol = protocol(context);
+    let mut default_state = Map::new();
+    default_state.insert("success".into(), Json::String(context.project().url.clone()));
+    default_state.insert("failure".into(), Json::String(String::new()));
 
     let state = if !php_empty(&state_param) {
         let Some(parsed) = adapter.parse_state(&state_param, &context.config().signing_keys) else {
@@ -278,7 +337,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
     // The state comes back through the provider unchanged; the nonce cookie set alongside it
     // says which browser started the flow, and the binding which user. A token flow started by
     // the app's server goes on unbound, as a guest.
-    let mut user: Option<User> = context.user().cloned();
+    let mut user: Option<User> = context.user().filter(|_| !guest).cloned();
     let nonce_cookie = super::nonce_cookie(context);
     let held = context.cookie(&nonce_cookie).unwrap_or("").to_owned();
     let nonces: Vec<&str> = held.split(',').filter(|held| !php_empty(held)).collect();
@@ -315,7 +374,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
             ),
         ));
     }
-    if secret.is_none() {
+    if !readable {
         return Err(failing.fail(context, super::unreadable_secret()));
     }
 
@@ -331,7 +390,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
     let (access_token, refresh_token, access_token_expiry, oauth2_id) = match exchanged {
         Ok(exchanged) => exchanged,
         Err(Failure::Provider(exception)) => {
-            tracing::warn!(provider = definition.key, status = exception.code, "OAuth2 provider refused the sign-in");
+            tracing::warn!(provider, status = exception.code, "OAuth2 provider refused the sign-in");
             *case = Some(exception.known());
             let detail = if php_empty(&exception.error) { exception.message.clone() } else { exception.error.clone() };
             return Err(failing
@@ -371,8 +430,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
     // An identity connected to a different user may not be linked.
     let mut session_upgrade = false;
     if let Some(signed_in) = &user {
-        if let Some(taken) =
-            identities::linked_elsewhere(&db, signed_in, &provider, &oauth2_id, &provider_email).await?
+        if let Some(taken) = identities::linked_elsewhere(&db, signed_in, provider, &oauth2_id, &provider_email).await?
         {
             *case = Some(taken);
             return Err(failing.with(context, ErrorType::UserAlreadyExists));
@@ -393,7 +451,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
         let session = db
             .find_one(
                 "sessions",
-                vec![Query::equal("provider", [provider.as_str()]), Query::equal("providerUid", [oauth2_id.as_str()])],
+                vec![Query::equal("provider", [provider]), Query::equal("providerUid", [oauth2_id.as_str()])],
             )
             .await?;
         if !session.is_empty() {
@@ -407,7 +465,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
     let mut new_target: Option<Document> = None;
     if user.is_none() {
         let verified = adapter.is_email_verified(&access_token).await.map_err(Error::from)?;
-        let person = Person { provider: &provider, uid: &oauth2_id, email: &provider_email, verified, name: &name };
+        let person = Person { provider, uid: &oauth2_id, email: &provider_email, verified, name: &name };
         let search = |id: &str, email: &str| [id, email, name.as_str()].join(" ");
         let resolving: BoxFuture<'_, Result<std::result::Result<Resolved, ErrorType>>> =
             Box::pin(identities::resolve(context, &person, search));
@@ -497,8 +555,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
     } else {
         secret = proofs::session_secret();
         let mut session =
-            base::new_session(context, &user, device.as_ref(), &provider, &["email", "oauth2"], &secret, expire)
-                .await?;
+            base::new_session(context, &user, device.as_ref(), provider, &["email", "oauth2"], &secret, expire).await?;
         session.put("$permissions", owner_permissions(&user.id));
         session.put("providerUid", Value::from(oauth2_id.as_str()));
         session.put("providerAccessToken", Value::from(access_token.as_str()));
@@ -524,7 +581,6 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
         let snapshot = snapshot.clone();
         let grounds = grounds.clone();
         let user = user.clone();
-        let provider = provider.clone();
         let oauth2_id = oauth2_id.clone();
         let provider_email = provider_email.clone();
         let credentials = credentials.clone();
@@ -539,7 +595,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
             let linked = match identities::write_identity(
                 &db,
                 &user,
-                &provider,
+                provider,
                 &oauth2_id,
                 &provider_email,
                 &credentials,
@@ -635,12 +691,16 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
         return Err(Error::internal("The OAuth2 sign-in stored nothing."));
     };
 
+    identities::audit_sign_in(context, "oauth2", provider, linked.as_ref());
     if replaced.is_some() {
         db.purge_cached_document("users", &user.id).await?;
         context.mqtt_revoke(&user.id).await;
     }
     if !was_verified && user.email_verification == Some(true) {
         context.dispatch(&EmailVerified { user: user.clone() }).await;
+    }
+    if let Some(after) = after {
+        after.signed_in(context, &user).await?;
     }
 
     let mut response;
@@ -661,14 +721,14 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
                 "identities",
                 vec![
                     Query::equal("userInternalId", [user.sequence.to_string().as_str()]),
-                    Query::equal("provider", [provider.as_str()]),
+                    Query::equal("provider", [provider]),
                     Query::equal("providerUid", [oauth2_id.as_str()]),
                 ],
             )
             .await?;
         let mut claims = Map::new();
         claims.insert("secret".into(), Json::String(secret.clone()));
-        claims.insert("provider".into(), Json::String(provider.clone()));
+        claims.insert("provider".into(), Json::String(provider.to_owned()));
         claims.insert("identity".into(), Json::String(identity.id().to_owned()));
         query.insert("secret".into(), Json::String(jwt::encode(super::current_key(context), claims, 60)));
         query.insert("userId".into(), Json::String(user.id.clone()));

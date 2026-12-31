@@ -75,6 +75,7 @@ pub struct ExecutionRequest {
 #[derive(Clone)]
 pub struct ExecutionResponse {
     pub status_code: i64,
+    pub missing_status: bool,
     pub headers: Map<String, Value>,
     pub logs: String,
     pub errors: String,
@@ -107,6 +108,7 @@ pub struct Executor {
     endpoint: String,
     secret: String,
     client: Client,
+    context: Option<(String, String)>,
 }
 
 impl Executor {
@@ -114,7 +116,35 @@ impl Executor {
         // Connect timeout generous/unbounded, matching PHP's `withConnectTimeout(0)`.
         // No Accept-Encoding so the executor never spends CPU compressing responses.
         let client = Client::new().with_follow_redirects(true).with_connect_timeout(Duration::from_secs(3600));
-        Self { endpoint: endpoint.into().trim_end_matches('/').to_owned(), secret: secret.into(), client }
+        Self {
+            endpoint: endpoint.into().trim_end_matches('/').to_owned(),
+            secret: secret.into(),
+            client,
+            context: None,
+        }
+    }
+
+    /// Scope the outer HTTP headers to this call. Leave the cached client and the
+    /// headers and variables sent to the runtime untouched.
+    pub fn for_request(&self, context: (String, String)) -> Self {
+        Self { context: Some(context), ..self.clone() }
+    }
+
+    fn correlate<'a>(
+        &self,
+        request: utopia_client::RequestBuilder<'a>,
+    ) -> Result<utopia_client::RequestBuilder<'a>, ExecutorError> {
+        if let Some((id, traceparent)) = &self.context {
+            return Ok(request.header("x-request-id", id.as_str()).header("traceparent", traceparent.as_str()));
+        }
+        // Outside a request, give each call its own UUID v4 and omit the trace.
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).map_err(|error| ExecutorError::Transport(error.to_string()))?;
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        let hex = hex::encode(bytes);
+        let id = format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]);
+        Ok(request.header("x-request-id", id))
     }
 
     /// Runs a function execution on the OpenRuntimes Executor (`Executor::createExecution`).
@@ -154,7 +184,7 @@ impl Executor {
         multipart.set_str("runtimeEntrypoint", &req.runtime_entrypoint);
         multipart.set_bool("logging", req.logging);
         multipart.set_str("restartPolicy", "always");
-        if let Some(body) = req.body.filter(|body| !body.is_empty()) {
+        if let Some(body) = req.body.filter(|body| !body.is_empty() && body != "0") {
             multipart.parts.push(("body".to_owned(), MultipartValue::Text(body)));
         }
 
@@ -164,8 +194,8 @@ impl Executor {
             Duration::from_secs(req.request_timeout.unwrap_or_else(|| req.timeout.saturating_add(15)));
 
         let client = self.client.clone().with_timeout(request_timeout);
-        let request = client
-            .post(&url)
+        let request = self
+            .correlate(client.post(&url))?
             .header("authorization", format!("Bearer {}", self.secret))
             .header("x-opr-addressing-method", "anycast-efficient")
             .header("x-edge-bypass-gateway", "1")
@@ -197,6 +227,10 @@ impl Executor {
                 let boundary = extract_boundary(&resp_ct).unwrap_or_default();
                 let mut parts = parse_multipart(&boundary, &resp_bytes);
                 body = parts.remove("body");
+                // Invalid UTF-8 makes PHP discard the header JSON, not repair its values.
+                if parts.get("headers").is_some_and(|raw| std::str::from_utf8(raw).is_err()) {
+                    parts.remove("headers");
+                }
                 parts.into_iter().map(|(k, v)| (k, Value::String(String::from_utf8_lossy(&v).into_owned()))).collect()
             }
             "application/json" => match serde_json::from_slice(&resp_bytes) {
@@ -228,17 +262,21 @@ impl Executor {
             Some(Value::String(raw)) => serde_json::from_str::<Map<String, Value>>(raw).unwrap_or_default(),
             _ => Map::new(),
         };
-        let status_code = parsed
-            .get("statusCode")
-            .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok())))
-            .unwrap_or(500);
+        // Executor.php applies intval after defaulting a missing or null status to 500.
+        let status = parsed.get("statusCode").filter(|value| !value.is_null());
+        let status_code = match status {
+            None => 500,
+            // Executor.php decodes objects as associative arrays, including the empty object.
+            Some(Value::Object(fields)) => i64::from(!fields.is_empty()),
+            Some(value) => php_std::format::Arg::from(value).to_int(),
+        };
         let logs = parsed.get("logs").and_then(Value::as_str).unwrap_or("").to_owned();
         let errors = parsed.get("errors").and_then(Value::as_str).unwrap_or("").to_owned();
 
         let body =
             body.unwrap_or_else(|| parsed.get("body").and_then(Value::as_str).unwrap_or_default().as_bytes().to_vec());
 
-        Ok(ExecutionResponse { status_code, headers, logs, errors, body })
+        Ok(ExecutionResponse { status_code, missing_status: status.is_none(), headers, logs, errors, body })
     }
 
     /// Stops the runtime of a deployment, wherever it runs (`Executor::deleteRuntime`). One that is
@@ -247,8 +285,8 @@ impl Executor {
         const TIMEOUT: u64 = 30;
         let rt_id = runtime_id(project_id, deployment_id);
         let client = self.client.clone().with_timeout(Duration::from_secs(TIMEOUT));
-        let request = client
-            .delete(format!("{}/runtimes/{rt_id}", self.endpoint))
+        let request = self
+            .correlate(client.delete(format!("{}/runtimes/{rt_id}", self.endpoint)))?
             .header("authorization", format!("Bearer {}", self.secret))
             .header("x-opr-addressing-method", "broadcast")
             .header("content-type", "application/json")
@@ -530,28 +568,28 @@ mod tests {
         let mut vars = Map::new();
         vars.insert("FOO".into(), json!("bar"));
 
-        let res = executor
-            .create_execution(ExecutionRequest {
-                project_id: "proj-1".into(),
-                deployment_id: "dep1".into(),
-                body: Some(r#"{"a":1}"#.into()),
-                variables: vars,
-                timeout: 15,
-                image: "openruntimes/node:v5-22".into(),
-                source: "/builds/p1/d1.tar.gz".into(),
-                entrypoint: "src/main.js".into(),
-                version: "v4".into(),
-                path: "/run".into(),
-                method: "POST".into(),
-                headers,
-                cpus: 1.0,
-                memory: 512,
-                logging: true,
-                runtime_entrypoint: "nohup helpers/start.sh \"bash helpers/server.sh\"".into(),
-                request_timeout: None,
-            })
-            .await
-            .unwrap();
+        let mut request = ExecutionRequest {
+            project_id: "proj-1".into(),
+            deployment_id: "dep1".into(),
+            body: Some(r#"{"a":1}"#.into()),
+            variables: vars,
+            timeout: 15,
+            image: "openruntimes/node:v5-22".into(),
+            source: "/builds/p1/d1.tar.gz".into(),
+            entrypoint: "src/main.js".into(),
+            version: "v4".into(),
+            path: "/run".into(),
+            method: "POST".into(),
+            headers,
+            cpus: 1.0,
+            memory: 512,
+            logging: true,
+            runtime_entrypoint: "nohup helpers/start.sh \"bash helpers/server.sh\"".into(),
+            request_timeout: None,
+        };
+        let parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        let scoped = executor.for_request(("req-12345678".into(), parent.into()));
+        let res = scoped.create_execution(request.clone()).await.unwrap();
 
         assert_eq!(res.status_code, 201);
         assert_eq!(res.logs, "hello log");
@@ -567,6 +605,8 @@ mod tests {
         // Fixed input from worker-functions' create_execution_sends_multipart_and_decodes_multipart_response.
         // Compare every byte of the worker format except its random boundary.
         let (head, body) = raw_req.split_once("\r\n\r\n").unwrap();
+        assert!(head.lines().any(|line| line == "x-request-id: req-12345678"));
+        assert!(head.lines().any(|line| line == format!("traceparent: {parent}")));
         let boundary = head.lines().find_map(extract_boundary).unwrap();
         let mut expected = String::new();
         for (name, value) in [
@@ -595,6 +635,32 @@ mod tests {
         }
         expected.push_str(&format!("--{boundary}--\r\n"));
         assert!(body == expected, "multipart request differs from the worker format");
+
+        request.body = Some("0".into());
+        for (answer, code, missing) in [
+            (r#"{"statusCode":" 201 "}"#, 201, false),
+            (r#"{"statusCode":"201 Created"}"#, 201, false),
+            (r#"{"statusCode":""}"#, 0, false),
+            (r#"{"statusCode":"invalid"}"#, 0, false),
+            (r#"{"statusCode":null}"#, 500, true),
+            ("{}", 500, true),
+            (r#"{"statusCode":{}}"#, 0, false),
+            (r#"{"statusCode":{"value":201}}"#, 1, false),
+            (r#"{"statusCode":500}"#, 500, false),
+        ] {
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+            let (endpoint, captured) = mock_executor(Box::leak(response.into_boxed_str())).await;
+            let result = Executor::new(endpoint, "exec-secret").create_execution(request.clone()).await.unwrap();
+            assert_eq!((result.status_code, result.missing_status), (code, missing), "{answer}");
+            let sent = captured.lock().unwrap();
+            assert!(sent.contains("x-request-id: "));
+            assert!(!sent.contains("traceparent:"));
+            assert!(sent.contains("name=\"runtimeId\""));
+            assert!(!sent.contains("name=\"body\""));
+        }
     }
 
     #[tokio::test]

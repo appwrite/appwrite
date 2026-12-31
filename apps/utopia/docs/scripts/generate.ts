@@ -43,8 +43,11 @@ const app = join(import.meta.dir, '..')
 const root = join(app, '../../..')
 const out = join(app, 'data')
 const cache = join(app, 'node_modules/.cache/rustdoc')
-/** The rustdoc JSON schema this script reads. docs.rs builds on nightly, so a new build can move it. */
-const FORMAT = 61
+/**
+ * The rustdoc JSON schemas this script reads. docs.rs builds on nightly, so a new build can move it, and a crate keeps the
+ * schema it was built with until its next release. 62 adds only `extern_abi` on statics and extern types.
+ */
+const FORMATS = [61, 62]
 
 const read = (path: string) => readFileSync(join(root, path), 'utf8')
 const json = <T>(path: string) => JSON.parse(read(path)) as T
@@ -237,18 +240,22 @@ interface Rustdoc {
 /** The rustdoc JSON of a published crate, from docs.rs (its build of that version, else of the latest); null when unpublished. */
 async function rustdoc(name: string, version: string): Promise<Rustdoc | null> {
   mkdirSync(cache, { recursive: true })
-  const cached = join(cache, `${name}-${version}.json`)
+  let cached = join(cache, `${name}-${version}.json`)
   if (!existsSync(cached)) {
     let response = await fetch(`https://docs.rs/crate/${name}/${version}/json`)
-    if (response.status === 404) response = await fetch(`https://docs.rs/crate/${name}/latest/json`)
+    if (response.status === 404) {
+      // Another version's documentation is never kept under this one, or it would outlast docs.rs's build of it.
+      cached = join(cache, `${name}-latest.json`)
+      response = await fetch(`https://docs.rs/crate/${name}/latest/json`)
+    }
     if (response.status === 404) return null
     if (!response.ok) throw new Error(`docs.rs has no rustdoc JSON for ${name} ${version}: ${response.status}`)
     writeFileSync(cached, Bun.zstdDecompressSync(new Uint8Array(await response.arrayBuffer())))
   }
   const doc = JSON.parse(readFileSync(cached, 'utf8')) as Rustdoc
-  if (doc.format_version !== FORMAT) {
+  if (!FORMATS.includes(doc.format_version)) {
     rmSync(cached)
-    throw new Error(`${name}: rustdoc JSON format ${doc.format_version}, this script reads ${FORMAT}. Update the printers in scripts/generate.ts.`)
+    throw new Error(`${name}: rustdoc JSON format ${doc.format_version}, this script reads ${FORMATS.join(' and ')}. Update the printers in scripts/generate.ts.`)
   }
   return doc
 }
@@ -621,7 +628,7 @@ const unlisted = new Set(taxonomy.unlisted)
 // list leaves them out otherwise, and the site-wide figures never count them.
 const debugOnly = new Set(taxonomy.debug ?? [])
 
-// Published crates only. One whose documentation docs.rs failed to build is listed without its reference.
+// Published crates only, at their newest version: docs.rs can take a while to build a release. One whose documentation docs.rs failed to build is listed without its reference.
 const docs = new Map<string, Rustdoc>()
 const versions = new Map<string, string>()
 const crates = []
@@ -633,13 +640,14 @@ for (const dir of readdirSync(join(root, 'crates/utopia')).map((d) => `crates/ut
   every.push(c)
   if (unlisted.has(c.slug)) continue
   const doc = await rustdoc(c.name, c.version)
-  const version = doc?.crate_version ?? (await published(c.name))
+  const version = doc?.crate_version === c.version ? c.version : ((await published(c.name)) ?? doc?.crate_version)
   if (!version) {
     console.warn(`${c.name}: not on crates.io yet, left off the site`)
     continue
   }
   if (doc) docs.set(c.name, doc)
   else console.warn(`${c.name}: docs.rs has no documentation for ${version}, listed without its reference`)
+  if (doc && doc.crate_version !== version) console.warn(`${c.name}: docs.rs has not built ${version} yet, its reference is ${doc.crate_version}'s`)
   versions.set(c.name, version)
   crates.push(c)
 }

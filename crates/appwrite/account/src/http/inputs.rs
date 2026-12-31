@@ -114,6 +114,21 @@ impl Parameter for EmptyText {
     }
 }
 
+/// An optional switch that takes booleans only, off by default.
+pub(crate) struct Switch;
+impl Input for Switch {
+    type Output = bool;
+    fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
+        Ok(context.optional(name, json!(false), &Boolean::STRICT)?.as_bool().unwrap_or_default())
+    }
+}
+
+impl Parameter for Switch {
+    fn metadata(&self) -> Value {
+        json!({"default": false, "validator": "Boolean", "optional": true})
+    }
+}
+
 pub(crate) struct OldPassword;
 impl Input for OldPassword {
     type Output = String;
@@ -164,6 +179,13 @@ string_input!(
     json!({"validator":"WhiteList","strict":false,"values":FACTORS,"default":"","enum":{"name":"AuthenticationFactor"}})
 );
 
+const QR_DECISIONS: &[&str] = &["approved", "rejected"];
+string_input!(
+    QrTokenStatus,
+    WhiteList::strict(QR_DECISIONS),
+    json!({"validator":"WhiteList","default":"","values":QR_DECISIONS,"enum":{"name":"QRTokenStatus"}})
+);
+
 pub(crate) struct UniqueUserId;
 impl Input for UniqueUserId {
     type Output = String;
@@ -178,7 +200,7 @@ impl Parameter for UniqueUserId {
     }
 }
 
-pub(crate) struct RedirectUrl(pub bool);
+pub struct RedirectUrl(pub bool);
 impl Input for RedirectUrl {
     type Output = String;
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
@@ -279,5 +301,19 @@ impl Input for Credential {
 impl Parameter for Credential {
     fn metadata(&self) -> Value {
         json!({"validator":"Assoc","default":[]})
+    }
+}
+
+pub(crate) struct PasskeyId;
+impl Input for PasskeyId {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "unique()", &CustomId)?.unwrap_or_default())
+    }
+}
+
+impl Parameter for PasskeyId {
+    fn metadata(&self) -> Value {
+        json!({"validator":"CustomId","default":"unique()","optional":true})
     }
 }

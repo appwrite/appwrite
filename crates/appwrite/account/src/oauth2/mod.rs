@@ -9,7 +9,14 @@
 //! Only some providers are ported ([`adapter`]); the routes refuse the others as not
 //! implemented, so PHP serves them.
 
-pub use crate::http::account::sessions::oauth2::callback::EnvironmentCallback;
+pub use crate::http::account::sessions::oauth2::callback::{CallbackText, EnvironmentCallback};
+pub use crate::http::account::sessions::oauth2::redirect::{AfterSignIn, Flow, finish};
+pub use crate::http::account::sessions::oauth2::{
+    Nonces, OAuthState, begin, console_base, failure_url, host_base, leave, no_cache, redirect,
+};
+pub use crate::http::inputs::RedirectUrl;
+pub use crate::links::allows_redirect;
+pub use oidc::fetch;
 
 pub(crate) mod config;
 
@@ -58,7 +65,7 @@ use appwrite_core::{Error, ErrorType};
 /// The message is the provider's `error: error_description` when its answer is JSON, else the
 /// answer itself.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Exception {
+pub struct Exception {
     pub message: String,
     pub code: u16,
     /// `getError()`.
@@ -69,7 +76,7 @@ pub(crate) struct Exception {
 
 impl Exception {
     /// `new Exception($response, $code)`.
-    pub(crate) fn new(response: &str, code: u16) -> Self {
+    pub fn new(response: &str, code: u16) -> Self {
         let mut exception =
             Self { message: response.to_owned(), code, error: String::new(), description: String::new() };
         let decoded: Option<Json> = serde_json::from_str(response).ok();
@@ -148,7 +155,7 @@ impl From<Exception> for Error {
 /// Why a provider call failed: the provider's [`Exception`], which a sign-in turns into its
 /// failure redirect, or any other error, which fails the request as PHP's uncaught throwables do.
 #[derive(Debug, Clone)]
-pub(crate) enum Failure {
+pub enum Failure {
     Provider(Exception),
     Server(Error),
 }
@@ -168,7 +175,7 @@ impl From<Exception> for Failure {
     }
 }
 
-pub(crate) type Outcome<T> = std::result::Result<T, Failure>;
+pub type Outcome<T> = std::result::Result<T, Failure>;
 
 /// The `clientForOAuth2` resource: public addresses only, plus the private or reserved ranges
 /// `_APP_ALLOWED_INTERNAL_ADDRESSES` lists. Shared by the process. A malformed range fails each
@@ -199,7 +206,7 @@ pub fn install_client(client: Client) {
 
 /// What every provider holds (`Appwrite\Auth\OAuth2`'s properties).
 #[derive(Debug, Clone, Default)]
-pub(crate) struct OAuth2 {
+pub struct OAuth2 {
     pub app_id: String,
     pub app_secret: String,
     pub callback: String,
@@ -212,7 +219,7 @@ pub(crate) struct OAuth2 {
 impl OAuth2 {
     /// `new $className($client, $appId, $appSecret, $callback, $state, $scopes)`: the provider's
     /// own scopes, then each of `scopes` it does not have yet (`addScope()`).
-    pub(crate) fn new(
+    pub fn new(
         defaults: &[&str],
         app_id: &str,
         app_secret: &str,
@@ -242,12 +249,12 @@ impl OAuth2 {
     }
 
     /// `\implode(' ', $this->getScopes())`.
-    pub(crate) fn scope(&self) -> String {
+    pub fn scope(&self) -> String {
         self.scopes.join(" ")
     }
 
     /// `\json_encode($this->state)`.
-    pub(crate) fn state_json(&self) -> String {
+    pub fn state_json(&self) -> String {
         php_std::json::to_string(&Json::Object(self.state.clone()), php_std::json::Flags::NONE)
             .unwrap_or_else(|_| "[]".to_owned())
     }
@@ -277,13 +284,7 @@ impl OAuth2 {
     /// `request($method, $url, $headers, $payload)`: the provider's answer. A destination the
     /// client may not reach is a `400` [`Exception`], a failed transfer an empty answer, and a
     /// status of 400 or more an [`Exception`] of the answer and that status.
-    pub(crate) async fn request(
-        &self,
-        method: Method,
-        url: &str,
-        headers: &[(&str, &str)],
-        payload: &str,
-    ) -> Outcome<String> {
+    pub async fn request(&self, method: Method, url: &str, headers: &[(&str, &str)], payload: &str) -> Outcome<String> {
         let client = client().map_err(Failure::Server)?;
         let mut fields: Vec<(String, String)> = vec![("User-Agent".to_owned(), "Appwrite OAuth2".to_owned())];
         if !payload.is_empty() {
@@ -325,7 +326,7 @@ impl OAuth2 {
 /// An OAuth2 provider (`Appwrite\Auth\OAuth2`): the abstract methods each provider implements,
 /// and the ones it may override.
 #[async_trait]
-pub(crate) trait Provider: Send {
+pub trait Provider: Send {
     fn base_mut(&mut self) -> &mut OAuth2;
 
     /// `getLoginURL()`.
@@ -772,7 +773,7 @@ pub(crate) const PORTED: [&str; 72] = [
 
 /// `json_decode($json, true)` when it decodes to an array: an object's entries, or a list's under
 /// their indexes.
-pub(crate) fn assoc(json: &str) -> Option<Map<String, Json>> {
+pub fn assoc(json: &str) -> Option<Map<String, Json>> {
     match serde_json::from_str::<Json>(json).ok()? {
         Json::Object(map) => Some(map),
         Json::Array(items) => Some(items.into_iter().enumerate().map(|(i, v)| (i.to_string(), v)).collect()),
@@ -804,7 +805,7 @@ pub(crate) fn text(value: &Json) -> String {
 }
 
 /// `$map[$key] ?? ''` as the string a `string` return type makes of it.
-pub(crate) fn field(map: &Map<String, Json>, key: &str) -> String {
+pub fn field(map: &Map<String, Json>, key: &str) -> String {
     match map.get(key) {
         None | Some(Json::Null) => String::new(),
         Some(value) => text(value),
@@ -812,7 +813,7 @@ pub(crate) fn field(map: &Map<String, Json>, key: &str) -> String {
 }
 
 /// `\http_build_query($params)`: `None` values are left out.
-pub(crate) fn query(params: &[(&str, Option<&str>)]) -> String {
+pub fn query(params: &[(&str, Option<&str>)]) -> String {
     let mut map = Map::new();
     for (key, value) in params {
         map.insert((*key).to_owned(), value.map_or(Json::Null, |value| Json::String(value.to_owned())));
@@ -827,7 +828,7 @@ pub(crate) fn query(params: &[(&str, Option<&str>)]) -> String {
 }
 
 /// `\urlencode($value)`.
-pub(crate) fn urlencode(value: &str) -> String {
+pub fn urlencode(value: &str) -> String {
     php_std::encoding::urlencode(value.as_bytes())
 }
 

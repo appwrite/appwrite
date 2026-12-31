@@ -7,7 +7,7 @@
 use bytes::Bytes;
 use php_std::igbinary;
 use php_std::types::{ArrayKey, Value};
-use utopia_cache::{AnyCodec, Codec, Compat, Envelope, Igbinary, Json, MessagePack};
+use utopia_cache::{Codec, Envelope, MessagePack};
 
 fn hex(text: &str) -> Vec<u8> {
     (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap()).collect()
@@ -55,16 +55,14 @@ fn reads_and_writes_php_s_entries() {
     }
 }
 
-/// Another codec's bytes, another version, unknown flags or a payload that is not
-/// MessagePack: a decode failure, which adapters treat as a miss. And the other codecs
-/// refuse MessagePack's bytes, so readers can tell the formats apart by their first bytes.
+/// Bytes in another format, another version, unknown flags or a payload that is not
+/// MessagePack: a decode failure, which adapters treat as a miss.
 #[test]
-fn tells_formats_apart() {
-    let value = Value::from("hello");
-    let ours = MessagePack.encode(&value).unwrap();
+fn refuses_other_bytes() {
+    let value: Value = Value::from("hello");
     for (bytes, why) in [
-        (Igbinary.encode(&value).unwrap(), "igbinary"),
-        (Json.encode(&value).unwrap(), "json"),
+        (igbinary::serialize(&value), "igbinary"),
+        (br#""hello""#.to_vec(), "json"),
         (b"\xf5M\x02\x00\xa5hello".to_vec(), "version 2"),
         (b"\xf5M\x01\x02\xa5hello".to_vec(), "unknown flag"),
         (b"\xf5M\x01\x01\xa5hello".to_vec(), "flagged deflated, but not"),
@@ -74,8 +72,6 @@ fn tells_formats_apart() {
     ] {
         assert!(MessagePack.decode(&bytes).is_err(), "{why}");
     }
-    assert!(Igbinary.decode(&ours).is_err());
-    assert!(Json.decode(&ours).is_err());
 }
 
 /// The envelope the Redis adapters store round-trips through it.
@@ -102,67 +98,22 @@ fn refuses_a_deflate_bomb() {
     assert!(MessagePack.encode(&huge).is_err());
 }
 
-/// Leading bytes → the format `Compat` reads them as and what it reads. PHP's
-/// `MessagePackCodecTest::test_compat_reads_by_leading_bytes` asserts the same table.
-const COMPAT_TABLE: [(&str, &str, Option<i64>); 6] = [
-    ("000000020601", "igbinary", Some(1)),
-    ("f54d010001", "msgpack", Some(1)),
-    ("31", "json", Some(1)),
-    ("000000010601", "unsupported", None),
-    ("f54e0100", "json", None),
-    ("", "json", None),
-];
-
+/// `cache.decoded`: a payload read again is a hit on its kept value, a new one a miss.
 #[test]
-fn compat_reads_every_format_and_writes_its_writer_s() {
-    for (bytes, format, value) in COMPAT_TABLE {
-        let bytes = hex(bytes);
-        assert_eq!(Compat::format(&bytes), format, "{bytes:02x?}");
-        for writer in [AnyCodec::Igbinary, AnyCodec::Json, AnyCodec::MessagePack] {
-            let read = Compat::new(writer).decode(&bytes).ok();
-            assert_eq!(read, value.map(Value::Int), "{bytes:02x?} with a {writer:?} writer");
-        }
-    }
-    // PHP's MessagePack entries, through Compat, whatever it writes.
-    for (name, value, php) in cases() {
-        for writer in [AnyCodec::Igbinary, AnyCodec::Json] {
-            assert!(same(&Compat::new(writer).decode(&php).unwrap(), &value), "{name}: {writer:?} writer");
-        }
-        // Writes are exactly the writer's: an igbinary Compat stores what igbinary does.
-        assert_eq!(Compat::new(AnyCodec::Igbinary).encode(&value).unwrap(), Igbinary.encode(&value).unwrap(), "{name}");
-        let envelope = Compat::new(AnyCodec::Igbinary).encode_envelope(7, &value).unwrap();
-        assert_eq!(envelope, Igbinary.encode_envelope(7, &value).unwrap(), "{name}: envelope");
-    }
-}
-
-#[test]
-fn compat_counts_decodes_by_format() {
+fn counts_payloads_read_again() {
     use std::sync::Arc;
     use utopia_cache::telemetry::{Kind, MemoryTelemetry};
 
-    let compat = Compat::new(AnyCodec::Igbinary);
-    assert!(compat.decode(&hex("31")).is_ok(), "no telemetry: nothing to count");
     let telemetry = MemoryTelemetry::new();
-    compat.set_telemetry(Arc::new(telemetry.clone()));
-    for (bytes, _, _) in COMPAT_TABLE {
-        let _ = compat.decode(&hex(bytes));
-    }
-    let points = telemetry.points(Kind::Counter, "cache.decode").expect("recorded");
-    let formats: Vec<String> = points.iter().map(|p| format!("{:?}", p.attributes)).collect();
-    assert_eq!(points.len(), COMPAT_TABLE.len(), "{formats:?}");
-    for (format, point) in COMPAT_TABLE.iter().map(|(_, f, _)| f).zip(&formats) {
-        assert!(point.contains(format), "{point} names {format}");
-    }
-
-    // `cache.decoded`: a payload read again is a hit on its kept value, a new one a miss.
-    let payload = Igbinary.encode(&Value::from("compat_counts_decodes_by_format: kept")).unwrap();
+    MessagePack.set_telemetry(Arc::new(telemetry.clone()));
+    let payload = MessagePack.encode(&Value::from("counts_payloads_read_again: kept")).unwrap();
     let outcomes = |telemetry: &MemoryTelemetry| -> Vec<String> {
         let points = telemetry.points(Kind::Counter, "cache.decoded").unwrap_or_default();
         points.iter().map(|p| format!("{:?}", p.attributes)).collect()
     };
     let before = outcomes(&telemetry).len();
-    compat.decode(&payload).unwrap();
-    compat.decode(&payload).unwrap();
+    MessagePack.decode(&payload).unwrap();
+    MessagePack.decode(&payload).unwrap();
     let after = outcomes(&telemetry);
     assert_eq!(after.len(), before + 2, "{after:?}");
     assert!(after[before].contains("miss") && after[before + 1].contains("hit"), "{after:?}");

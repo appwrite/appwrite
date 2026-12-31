@@ -185,12 +185,13 @@ final class KeysTest extends TestCase
     {
         $project = $this->project('7');
         $this->projectKeys->create($project, 1);
-        $key = $this->projectKeys->get($project, 1);
+        $keys = $this->withTtl(0);
+        $key = $keys->get($project, 1);
 
         $this->setAlgorithm('7-1', 'chacha20-poly1305');
         $error = null;
         try {
-            $this->projectKeys->get($project, 1);
+            $keys->get($project, 1);
         } catch (\RuntimeException $caught) {
             $error = $caught;
         }
@@ -200,7 +201,7 @@ final class KeysTest extends TestCase
 
         // The algorithm alone refused it: the same row back on the known algorithm gives the same key
         $this->setAlgorithm('7-1', Keys::ALGORITHM);
-        $this->assertSame($key, $this->projectKeys->get($project, 1));
+        $this->assertSame($key, $keys->get($project, 1));
     }
 
     public function testMissingVersionIsAnError(): void
@@ -209,6 +210,87 @@ final class KeysTest extends TestCase
         $this->expectExceptionMessage('Project key 7-1 not found.');
 
         $this->projectKeys->get($this->project('7'), 1);
+    }
+
+    public function testAKeyIsReadOncePerHandleUntilItExpires(): void
+    {
+        $project = $this->project('7');
+        $this->projectKeys->create($project, 1);
+        $this->projectKeys->create($project, 2);
+
+        $key = $this->projectKeys->get($project, 1);
+        $this->forgetCached('7-1');
+        $this->storage->reads = [];
+
+        // Another instance on the same handle, as each value a filter reads makes its own
+        $this->assertSame($key, (new Keys($this->dbForPlatform, new Env()))->get($project, 1));
+        $this->assertSame([], $this->keyReads(), 'The row was read again');
+        $this->assertNotSame($key, $this->projectKeys->get($project, 2), 'Each version is its own key');
+
+        $other = (new Database($this->storage, new Cache(new MemoryCache())))
+            ->setDatabase('appwrite')
+            ->setNamespace('keys')
+            ->setAuthorization(new Authorization());
+        $this->storage->reads = [];
+        $this->assertSame($key, (new Keys($other, new Env()))->get($project, 1));
+        $this->assertSame(['projectKeys/7-1'], $this->keyReads(), 'Another request reads the row itself');
+    }
+
+    public function testAnExpiredKeyIsReadAgain(): void
+    {
+        $project = $this->project('7');
+        $this->projectKeys->create($project, 1);
+        $keys = $this->withTtl(0);
+
+        $key = $keys->get($project, 1);
+        $this->forgetCached('7-1');
+        $this->storage->reads = [];
+
+        $this->assertSame($key, $keys->get($project, 1));
+        $this->assertSame(['projectKeys/7-1'], $this->keyReads());
+    }
+
+    public function testDeletedKeysAreNotReturned(): void
+    {
+        $this->projectKeys->create($this->project('7'), 1);
+        $this->projectKeys->create($this->project('7'), 2);
+        $this->projectKeys->create($this->project('70'), 1);
+        $this->projectKeys->get($this->project('7'), 1);
+        $this->projectKeys->get($this->project('7'), 2);
+        $kept = $this->projectKeys->get($this->project('70'), 1);
+
+        $this->dbForPlatform->getAuthorization()->skip(fn () => $this->projectKeys->delete($this->project('7')));
+
+        foreach ([1, 2] as $version) {
+            $error = null;
+            try {
+                $this->projectKeys->get($this->project('7'), $version);
+            } catch (\RuntimeException $caught) {
+                $error = $caught;
+            }
+            $this->assertSame("Project key 7-{$version} not found.", $error?->getMessage());
+        }
+        $this->assertSame($kept, $this->projectKeys->get($this->project('70'), 1));
+    }
+
+    public function testAKeyRolledBackWithItsTransactionIsNotKept(): void
+    {
+        $project = $this->project('7');
+        $rolledBack = '';
+
+        try {
+            $this->dbForPlatform->withTransaction(function () use ($project, &$rolledBack): never {
+                $this->projectKeys->create($project, 1);
+                $rolledBack = $this->projectKeys->get($project, 1);
+
+                throw new \LogicException('Rolled back');
+            });
+        } catch (\LogicException) {
+        }
+        $this->assertNotSame('', $rolledBack);
+
+        $this->projectKeys->create($project, 1);
+        $this->assertNotSame($rolledBack, $this->projectKeys->get($project, 1));
     }
 
 
@@ -222,6 +304,27 @@ final class KeysTest extends TestCase
     private function project(string $sequence): Document
     {
         return new Document(['$id' => 'project' . $sequence, '$sequence' => $sequence]);
+    }
+
+    private function withTtl(int $ttl): Keys
+    {
+        return new Keys($this->dbForPlatform, new Env(), $ttl);
+    }
+
+    private function forgetCached(string $id): void
+    {
+        $this->dbForPlatform->purgeCachedDocument('projectKeys', $id);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function keyReads(): array
+    {
+        return \array_values(\array_filter(
+            $this->storage->reads,
+            fn (string $read): bool => \str_starts_with($read, 'projectKeys/'),
+        ));
     }
 
     private function setAlgorithm(string $id, string $algorithm): void

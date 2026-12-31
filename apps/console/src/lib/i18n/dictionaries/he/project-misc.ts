@@ -2036,14 +2036,11 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Name after TF_VAR_ must match the variable (usually lowercase). .env files are not loaded.':
     'השם אחרי TF_VAR_ חייב להתאים למשתנה (בדרך כלל באותיות קטנות). קובצי .env אינם נטענים.',
   // Terraform provider promo under the header's Connect button
-  'Manage Appwrite with Terraform':
-    'ניהול Appwrite עם Terraform',
+  'Manage Appwrite with Terraform': 'ניהול Appwrite עם Terraform',
   'You can now use our Terraform provider to manage this project as code. Define databases, storage, functions, and sites in .tf files.':
     'עכשיו אפשר להשתמש בספק ה-Terraform שלנו כדי לנהל את הפרויקט הזה כקוד. הגדירו מסדי נתונים, אחסון, פונקציות ואתרים בקובצי Terraform.',
-  'Set up Terraform':
-    'הגדרת Terraform',
-  'Read docs':
-    'קריאת התיעוד',
+  'Set up Terraform': 'הגדרת Terraform',
+  'Read docs': 'קריאת התיעוד',
   'Terraform loads terraform.tfvars next to your .tf files automatically. Gitignore *.tfvars.':
     'Terraform טוען את terraform.tfvars ליד קובצי ה-.tf אוטומטית. הוסיפו *.tfvars ל-.gitignore.',
   'Pass your API key with TF_VAR_appwrite_api_key or the terraform.tfvars example. Never commit secrets to Git.':
@@ -2217,8 +2214,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'By status': 'לפי סטטוס',
   'By model': 'לפי מודל',
   "Couldn't load AI usage": 'לא ניתן היה לטעון נתוני שימוש של AI',
-  'AI requests and the tokens they used, with breakdowns by status and by model.':
-    'בקשות AI והטוקנים שהן צרכו, עם פירוט לפי סטטוס ולפי מודל.',
+  'What AI requests cost and the tokens they used, with breakdowns by model and by status.':
+    'עלות בקשות ה-AI והטוקנים שבהם השתמשו, עם פילוח לפי מודל ולפי סטטוס.',
   'AI requests made during the selected period. Every request counts, including the ones that failed.':
     'בקשות AI שבוצעו במהלך התקופה שנבחרה. כל בקשה נספרת, גם בקשות שנכשלו.',
   'AI requests during the selected period, by the HTTP status they ended with.':
@@ -4676,6 +4673,16 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'From the port': 'לפי הפורט',
   'Upgrade with STARTTLS': 'שדרוג עם STARTTLS',
   'Implicit TLS': 'TLS מובנה',
+  'Days older than 180 days show daily totals':
+    'ימים שלפני יותר מ-180 יום מוצגים כסיכומים יומיים',
+  'Imported data is only available by day':
+    'נתונים מיובאים זמינים רק לפי יום',
+  "Imported data isn't included with these filters":
+    'נתונים מיובאים לא נכללים עם המסננים האלה',
+  'This view covers the last 180 days only':
+    'התצוגה הזו כוללת רק את 180 הימים האחרונים',
+  'Hourly charts and some filters need event detail, which is kept for 180 days.':
+    'תרשימים לפי שעה וחלק מהמסננים צריכים את פרטי האירועים, שנשמרים 180 יום.',
   'Add note': 'הוספת הערה',
   'Edit note': 'עריכת הערה',
   'Delete note': 'מחיקת הערה',
@@ -4977,9 +4984,12 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Project created': 'הפרויקט נוצר',
   'Hide for 24 hours': 'הסתרה ל-24 שעות',
   'First request received.': 'הבקשה הראשונה התקבלה.',
-  'Prompt copied. Paste it into your coding agent.': 'הפרומפט הועתק. הדביקו אותו בסוכן הקוד שלכם.',
-  'Your app reached Appwrite through the SDK.': 'האפליקציה שלכם התחברה ל-Appwrite דרך ה-SDK.',
-  'Your coding agent reached Appwrite through MCP.': 'סוכן הקוד שלכם התחבר ל-Appwrite דרך MCP.',
+  'Prompt copied. Paste it into your coding agent.':
+    'הפרומפט הועתק. הדביקו אותו בסוכן הקוד שלכם.',
+  'Your app reached Appwrite through the SDK.':
+    'האפליקציה שלכם התחברה ל-Appwrite דרך ה-SDK.',
+  'Your coding agent reached Appwrite through MCP.':
+    'סוכן הקוד שלכם התחבר ל-Appwrite דרך MCP.',
   '{amount} in credits pending.': '{amount} בקרדיטים ממתינים לכם.',
   '{amount} in credits added to your organization.':
     '{amount} בקרדיטים נוספו לארגון שלכם.',
@@ -4988,7 +4998,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Connect with an SDK': 'חיבור עם SDK',
   'Connect with MCP': 'חיבור עם MCP',
   'Copy MCP prompt': 'העתקת פרומפט ל-MCP',
-  'Your agent is connected to Appwrite MCP. Paste this prompt into it to build your first app.': 'הסוכן שלכם מחובר ל-Appwrite MCP. הדביקו בו את הפרומפט הזה כדי לבנות את האפליקציה הראשונה שלכם.',
+  'Your agent is connected to Appwrite MCP. Paste this prompt into it to build your first app.':
+    'הסוכן שלכם מחובר ל-Appwrite MCP. הדביקו בו את הפרומפט הזה כדי לבנות את האפליקציה הראשונה שלכם.',
   // Monitors: Uptime
   'How reliable your endpoints were: uptime against your target, the downtime it still allows, and how fast incidents were resolved.':
     'עד כמה נקודות הקצה שלכם היו אמינות: זמינות מול היעד, זמן ההשבתה שעוד מותר, וכמה מהר נפתרו תקריות.',

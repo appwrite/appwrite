@@ -142,7 +142,6 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Browse by category': 'カテゴリ別に閲覧',
   'Browse files': 'ファイルを閲覧',
   'Budget cap': '予算上限',
-  'Budget cap (USD)': '予算上限 (USD)',
   'Budget cap disabled': '予算上限を無効にしました',
   'Budget cap enabled': '予算上限を有効にしました',
   'Budget cap must be greater than 0': '予算上限は 0 より大きい必要があります',
@@ -653,6 +652,8 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Registry transfer': 'レジストリ移管',
   'Remove billing address': '請求先住所を削除',
   'Remove coupon': 'クーポンを削除',
+  'This code is in US dollars, so your plan is billed in US dollars.':
+    'このコードは米ドル建てのため、プランも米ドルで請求されます。',
   'Remove from Team': 'チームから削除',
   'Remove from team': 'チームから削除',
   'Renewal price': '更新価格',
@@ -2191,4 +2192,27 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'DNS レコードを確定してください',
   'Check that your records are complete. DNS switches to Appwrite when the transfer completes, once you confirm.':
     'レコードがすべて揃っていることを確認してください。確定すると、移管の完了時に DNS が Appwrite に切り替わります。',
+  'Switch to annual': '年払いに切り替える',
+  'Switch to monthly': '月払いに切り替える',
+  'Switch to annual · Pay {amount}': '年払いに切り替える · {amount} を支払う',
+  'Switching to annual...': '年払いに切り替えています...',
+  'Switch to monthly billing': '月払いへの切り替え',
+  'Then {amount} / year, plus usage beyond your plan':
+    '以降は年額 {amount}、プランを超えた使用量は別途',
+  'Renews for another year on {date}. You can switch back to monthly any time.':
+    '{date} にさらに 1 年間更新されます。いつでも月払いに戻せます。',
+  'Renews every year. You can switch back to monthly any time.':
+    '毎年更新されます。いつでも月払いに戻せます。',
+  'Usage beyond the included amounts and add-ons are still billed every month.':
+    '含まれる量を超えた使用量とアドオンは、これまでどおり毎月請求されます。',
+  'Paid for the year, until {date}.': '{date} までの 1 年分をお支払い済みです。',
+  'Paid for the year.': '1 年分をお支払い済みです。',
+  'Paid for the year, until': '1 年分お支払い済み、期限:',
+  'Paid for the year, renews on': '1 年分お支払い済み、次回更新日:',
+  'Pay annually and save {percent}%': '年払いにして {percent}% 節約する',
+  'What happens to your annual payment': '年払いの残り期間について',
+  'Monthly billing starts right away. The unused part of your annual payment becomes organization credit, which pays your next invoices and is valid for one year.':
+    '月払いはすぐに始まります。年払いの未使用分は組織のクレジットになり、次回以降の請求書に充当されます。クレジットの有効期限は 1 年です。',
+  'Unused Pro plan balance': 'Pro プランの未使用分',
+  'Unused Pro (annual) plan balance': 'Pro プラン (年払い) の未使用分',
 }

@@ -290,11 +290,10 @@ impl State {
                         telemetry.clone(),
                     );
                     cache_health = Some(health);
-                    let writer = utopia_cache::AnyCodec::named(&config.cache_codec)?;
                     if shadow.is_none() {
-                        dedicated = dedicated_cache(connection.clone(), writer, &config);
+                        dedicated = dedicated_cache(connection.clone(), &config);
                     }
-                    redis_cache(connection, writer, 0)
+                    redis_cache(connection, 0)
                 }
                 None => Arc::new(utopia_cache::None),
             },
@@ -604,18 +603,14 @@ fn fallback(telemetry: &dyn Telemetry) -> Counter {
     telemetry.counter("fallback.requests", Some("{request}"), None)
 }
 
-/// The cache adapter shared with PHP over `connection`, writing with
-/// `writer`. Like PHP's `Compat` (app/init/registers.php, Cloud's
-/// `Cloud\Cache::codec()`), it reads igbinary, MessagePack and JSON entries,
-/// so the two runtimes can change writer one after the other; one that does
-/// not decode is a miss. Rust-only entries use the native codec
-/// (`Cache::save_native`).
-fn redis_cache<C>(connection: C, writer: utopia_cache::AnyCodec, grace_ms: i64) -> Arc<dyn utopia_cache::DynAdapter>
+/// The cache adapter shared with PHP over `connection`. Both runtimes read and
+/// write MessagePack; an entry that does not decode is a miss. Rust-only
+/// entries use the native codec (`Cache::save_native`).
+fn redis_cache<C>(connection: C, grace_ms: i64) -> Arc<dyn utopia_cache::DynAdapter>
 where
     C: utopia_cache::redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
 {
-    let adapter = utopia_cache::Redis::with_codec(connection, utopia_cache::Compat::new(writer))
-        .with_lease_grace_window(grace_ms);
+    let adapter = utopia_cache::Redis::new(connection).with_lease_grace_window(grace_ms);
     // Shared and dedicated adapters can use the same connections but have
     // independent failure windows. Only dedicated adapters have a grace period.
     let key = if grace_ms > 0 { "dedicated-cache" } else { "cache" };
@@ -624,12 +619,12 @@ where
 
 /// Dedicated databases can serve point reads from replicas. Reuse the cache
 /// connection pool without delaying refills on the shared database servers.
-fn dedicated_cache<C>(connection: C, writer: utopia_cache::AnyCodec, config: &Config) -> Option<Arc<Cache>>
+fn dedicated_cache<C>(connection: C, config: &Config) -> Option<Arc<Cache>>
 where
     C: utopia_cache::redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
 {
     let ms = config.dedicated_cache_lease_grace_ms;
-    (ms > 0).then(|| Arc::new(shared_cache(redis_cache(connection, writer, ms), &config.cache_namespace)))
+    (ms > 0).then(|| Arc::new(shared_cache(redis_cache(connection, ms), &config.cache_namespace)))
 }
 
 /// The cache over `adapter`. A `namespace` prefixes every key, PHP's and
@@ -933,26 +928,6 @@ async fn connection_engines(pools: &HashMap<String, Connections>) -> HashMap<Str
 mod tests {
     use super::*;
 
-    /// `_APP_CACHE_CODEC` as Cloud PHP reads it: igbinary when unset, and an
-    /// unknown name is an error rather than a silent igbinary writer.
-    #[test]
-    fn cache_writer_follows_the_variable() {
-        use utopia_cache::AnyCodec;
-        for (name, writer) in [
-            ("", AnyCodec::Igbinary),
-            ("igbinary", AnyCodec::Igbinary),
-            (" IGBINARY ", AnyCodec::Igbinary),
-            ("json", AnyCodec::Json),
-            ("msgpack", AnyCodec::MessagePack),
-        ] {
-            assert_eq!(AnyCodec::named(name), Ok(writer), "{name:?}");
-        }
-        assert_eq!(
-            AnyCodec::named("protobuf"),
-            Err("Unknown _APP_CACHE_CODEC 'protobuf'; allowed: json, igbinary, msgpack.".to_owned())
-        );
-    }
-
     fn dsn(scheme: &str, port: u16) -> DatabaseDsn {
         DatabaseDsn {
             name: "db_main".to_owned(),
@@ -1054,21 +1029,21 @@ mod tests {
     #[utopia_async::test]
     async fn lease_grace_applies_to_both_purge_and_refill() {
         use php_std::Value;
-        use utopia_cache::{AnyCodec, Redis, redis};
+        use utopia_cache::{Redis, redis};
 
         let Ok(url) = std::env::var("UTOPIA_CACHE_REDIS") else { return };
         let mut connection = redis::Client::open(url).unwrap().get_connection_manager().await.unwrap();
         let mut config = Config::from_env();
         config.cache_namespace = "v2:".into();
         let peer = shared_cache(
-            Arc::new(Redis::with_codec(connection.clone(), utopia_cache::Igbinary).with_lease_grace_window(1000)),
+            Arc::new(Redis::new(connection.clone()).with_lease_grace_window(1000)),
             &config.cache_namespace,
         );
         assert_eq!(config.dedicated_cache_lease_grace_ms, 0);
-        assert!(dedicated_cache(connection.clone(), AnyCodec::Igbinary, &config).is_none());
+        assert!(dedicated_cache(connection.clone(), &config).is_none());
         config.dedicated_cache_lease_grace_ms = 1000;
-        let guarded = dedicated_cache(connection.clone(), AnyCodec::Igbinary, &config).unwrap();
-        let default = shared_cache(redis_cache(connection.clone(), AnyCodec::Igbinary, 0), &config.cache_namespace);
+        let guarded = dedicated_cache(connection.clone(), &config).unwrap();
+        let default = shared_cache(redis_cache(connection.clone(), 0), &config.cache_namespace);
         let mut pending = Vec::new();
         for (api, accepts_old) in [(&default, true), (guarded.as_ref(), false)] {
             for (clear, refill, php_purge) in [(&peer, api, true), (api, &peer, false)] {
@@ -1123,26 +1098,23 @@ mod tests {
         }
     }
 
-    /// Entries in every shared format (JSON, written before the cache moved
-    /// to igbinary, and MessagePack, which a writer may move to) are read; one
-    /// the reader cannot decode is a miss, not an error. Writes stay igbinary.
+    /// Shared entries are MessagePack; one in another format is a miss, not an
+    /// error.
     #[utopia_async::test]
-    async fn entries_in_every_shared_format_are_read() {
+    async fn entries_in_another_format_are_misses() {
         use utopia_cache::Codec;
         let redis = Hashes::default();
-        let cache = shared_cache(redis_cache(redis.clone(), utopia_cache::AnyCodec::Igbinary, 0), "");
+        let cache = shared_cache(redis_cache(redis.clone(), 0), "");
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
         redis.set("users:u1", "h", format!(r#"{{"time":{now},"data":"json"}}"#).as_bytes());
-        assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), Some(php_std::Value::from("json")));
+        assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), None);
         let msgpack = utopia_cache::MessagePack.encode_envelope(now as i64, &php_std::Value::from("msgpack")).unwrap();
         redis.set("users:u1", "h", &msgpack);
         assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), Some(php_std::Value::from("msgpack")));
-        redis.set("users:u1", "h", b"not a payload at all");
-        assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), None);
 
-        let value = php_std::Value::from("igbinary");
+        let value = php_std::Value::from("saved");
         assert!(cache.save("users:u1", &value, "h", 0).await.unwrap());
-        assert_eq!(&redis.get("users:u1", "h").unwrap()[..4], b"\0\0\0\x02", "igbinary's header");
+        assert_eq!(&redis.get("users:u1", "h").unwrap()[..2], utopia_cache::MessagePack::MARKER);
         assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), Some(value));
     }
 
@@ -1152,18 +1124,13 @@ mod tests {
         let redis = Hashes::default();
         let value = php_std::Value::from("x");
         assert!(
-            shared_cache(redis_cache(redis.clone(), utopia_cache::AnyCodec::Igbinary, 0), "v2:")
+            shared_cache(redis_cache(redis.clone(), 0), "v2:")
                 .save("Default-Cache-Console:k", &value, "h", 0)
                 .await
                 .unwrap()
         );
         assert!(redis.get("v2:default-cache-console:k", "h").is_some());
-        assert!(
-            shared_cache(redis_cache(redis.clone(), utopia_cache::AnyCodec::Igbinary, 0), "")
-                .save("k", &value, "h", 0)
-                .await
-                .unwrap()
-        );
+        assert!(shared_cache(redis_cache(redis.clone(), 0), "").save("k", &value, "h", 0).await.unwrap());
         assert!(redis.get("k", "h").is_some());
     }
 
@@ -1285,7 +1252,7 @@ mod tests {
             queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
         };
         let redis = RedisConnections::open(&servers, 4).await.unwrap();
-        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), utopia_cache::AnyCodec::Igbinary, 0), "");
+        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), 0), "");
         for i in 0..8 {
             assert_eq!(adapter.load(&format!("k{i}"), 60, "").await.unwrap(), None);
         }
@@ -1314,7 +1281,7 @@ mod tests {
             queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
         };
         let redis = RedisConnections::open(&servers, 3).await.unwrap();
-        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), utopia_cache::AnyCodec::Igbinary, 0), "");
+        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), 0), "");
         for i in 0..6 {
             assert_eq!(adapter.load(&format!("k{i}"), 60, "").await.unwrap(), None);
         }
@@ -1423,7 +1390,7 @@ mod tests {
             queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
         };
         let redis = RedisConnections::open(&servers, 1).await.unwrap();
-        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), utopia_cache::AnyCodec::Igbinary, 0), "");
+        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), 0), "");
         assert_eq!(adapter.load("k", 60, "").await.unwrap(), None);
         let mut pubsub = redis.pubsub.unwrap();
         utopia_cache::redis::cmd("PUBLISH").arg("realtime").arg("m").query_async::<i64>(&mut pubsub).await.unwrap();
