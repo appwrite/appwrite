@@ -1,5 +1,6 @@
 use super::store;
 use crate::http::project::*;
+use crate::model::KeyRow;
 use appwrite_core::platform::params::PlatformUid;
 use appwrite_core::platform::{ActionContext, Audit, Reply};
 use appwrite_core::{Error, ErrorType, Result};
@@ -20,19 +21,28 @@ pub const ROUTE: Route = route!(
     description: "Delete a key by its unique ID. Once deleted, the key can no longer be used to authenticate API calls.",
     group: "keys", auth: &["Admin","Key"], content_type: "",
     params: Params, responses: &[(204, "none")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let db = ctx.platform_db()?;
-    let key = store::find(ctx, &db, &params.key_id).await?;
-
+    let project = ctx.project().sequence.clone();
+    let key_id = params.key_id;
     ctx.commit();
-    if !db.authorization().skip(db.delete_document(store::COLLECTION, key.0.id())).await? {
-        return Err(Error::with_message(ErrorType::GeneralServerError, "Failed to remove document from DB"));
-    }
+    let transaction = db.with_transaction(|| async {
+        let key = KeyRow(db.get_document(store::COLLECTION, &key_id, Vec::new(), true).await?);
+        if !key.belongs_to(&project) {
+            return Ok(false);
+        }
+
+        db.delete_document(store::COLLECTION, key.0.id()).await
+    });
+    let deleted = db.authorization().skip(transaction).await?;
     ctx.forget_project(&db).await?;
-    ctx.event_param("keyId", key.0.id());
+    if !deleted {
+        return Err(Error::new(ErrorType::KeyNotFound));
+    }
+    ctx.event_param("keyId", key_id);
 
     Ok(ctx.no_content())
 }

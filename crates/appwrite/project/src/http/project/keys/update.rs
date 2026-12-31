@@ -1,14 +1,14 @@
 use super::store;
 use crate::http::project::inputs::{Expiry, KeyName, Scopes, UpdatedText};
 use crate::http::project::*;
-use crate::model::{Key, KeyRow};
+use crate::model::KeyRow;
 use appwrite_core::auth::GrantEnd;
 use appwrite_core::database::documents;
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::params::PlatformUid;
 use appwrite_core::platform::{ActionContext, Audit, Reply};
 use appwrite_core::{Error, ErrorType, Result};
-use utopia_database::{Document, Value};
+use utopia_database::{Document, Kind, Value};
 
 params! { Params {
     key_id: param!("keyId", PlatformUid, "Key ID."),
@@ -30,7 +30,7 @@ pub const ROUTE: Route = route!(
     description: "Update a key by its unique ID. Use this endpoint to update the name, scopes, or expiration time of an API key.",
     group: "keys", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("key")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
@@ -70,9 +70,11 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         }
         db.update_document(store::COLLECTION, key.0.id(), updates.clone()).await.map(Ok)
     });
-    let updated = db.authorization().skip(transaction).await??;
+    let updated = db.authorization().skip(transaction).await.map_err(|error| {
+        if error.is_a(Kind::Duplicate) { Error::new(ErrorType::KeyAlreadyExists) } else { error.into() }
+    })??;
     ctx.forget_project(&db).await?;
     ctx.event_param("keyId", updated.id());
 
-    Ok(ctx.ok(&Key::new(&updated, ctx.key_attributes())))
+    Ok(ctx.ok(&store::show(ctx, &KeyRow(updated))))
 }
