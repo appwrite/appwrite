@@ -136,7 +136,14 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     })?;
     if let Some((adapter, repository)) = provider {
         let id = &params.provider_repository_id;
-        let link = vcs::link(context, adapter.as_ref(), &installation, &site, "site", id, &repository).await?;
+        let link = match vcs::link(context, adapter.as_ref(), &installation, &site, "site", id, &repository).await {
+            Ok(link) => link,
+            Err(error) => {
+                // Left behind, the site would look connected and refuse the same request when it is tried again.
+                db.delete_document("sites", site.id()).await?;
+                return Err(error);
+            }
+        };
         let update = Document::from_pairs([
             ("repositoryId", link.id().into()),
             ("repositoryInternalId", sequence_text(&link).as_str().into()),

@@ -958,6 +958,9 @@ async fn a_site_is_created_from_a_repository() {
     let answer = stack.send("POST", "/v1/sites", site("locked", "gitea", "78")).await;
     assert_eq!(answer.refusal(), (400, "general_provider_failure"), "{}", answer.body);
     assert!(stack.links("78").await.is_empty());
+    assert!(stack.stored("sites", "locked").await.is_empty());
+    let again = stack.send("POST", "/v1/sites", site("locked", "gitea", "78")).await;
+    assert_eq!(again.refusal(), (400, "general_provider_failure"), "{}", again.body);
 
     for installation in ["gitea", "entire"] {
         let answer = stack.send("POST", "/v1/sites", site("missing", installation, "404")).await;

@@ -371,7 +371,15 @@ class Create extends Base
                 'resourceType' => 'function',
                 'providerPullRequestIds' => []
             ]);
-            $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
+
+            try {
+                $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
+            } catch (\Throwable $error) {
+                // Left behind, the function would look connected and refuse the same request when it is tried again
+                $authorization->skip(fn () => $dbForPlatform->deleteDocument('schedules', $schedule->getId()));
+                $dbForProject->deleteDocument('functions', $function->getId());
+                throw $error;
+            }
 
             $function->setAttribute('repositoryId', $repository->getId());
             $function->setAttribute('repositoryInternalId', $repository->getSequence());

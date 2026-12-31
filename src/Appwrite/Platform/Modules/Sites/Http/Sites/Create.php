@@ -257,7 +257,14 @@ class Create extends Base
                 'resourceType' => 'site',
                 'providerPullRequestIds' => []
             ]);
-            $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
+
+            try {
+                $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
+            } catch (\Throwable $error) {
+                // Left behind, the site would look connected and refuse the same request when it is tried again
+                $dbForProject->deleteDocument('sites', $site->getId());
+                throw $error;
+            }
 
             $site->setAttribute('repositoryId', $repository->getId());
             $site->setAttribute('repositoryInternalId', $repository->getSequence());
