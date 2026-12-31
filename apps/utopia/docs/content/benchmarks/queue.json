@@ -90,37 +90,6 @@
       "compat": null
     },
     {
-      "name": "igbinary",
-      "description": "Encode an audits envelope with igbinary and decode it back",
-      "php": {
-        "ns": 1664.274570223808,
-        "min": 1627.5002432695426,
-        "max": 1682.5433830684399,
-        "samples": 15,
-        "calls": 12332,
-        "cpu": 1662.7473240350307,
-        "peak": 5336.0,
-        "retained": 0.0020326521786139043,
-        "rss": 107339776.0
-      },
-      "rust": {
-        "ns": 2279.1274667278567,
-        "min": 2245.444240477283,
-        "max": 2316.247934832492,
-        "samples": 15,
-        "calls": 8716,
-        "cpu": 2279.353724950283,
-        "rss": 23093248.0,
-        "allocations": 22.00008413645403,
-        "bytes": 15434.021485390853,
-        "peak": 11058.0,
-        "retained": 0.012651063178828208
-      },
-      "speedup": 0.7302244365529967,
-      "bound": null,
-      "compat": "PHP's igbinary format, kept for queues shared with PHP that are configured with it; no Rust hot path uses it, and Rust's own caches use the native codec"
-    },
-    {
       "name": "publish",
       "description": "Publish an audits message onto a Redis queue: the envelope encoded and one LPUSH",
       "php": {
