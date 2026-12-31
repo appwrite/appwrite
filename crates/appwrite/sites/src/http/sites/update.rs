@@ -13,6 +13,7 @@ use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
 use appwrite_core::{Error, Result, params, sites};
 use appwrite_executor::Executor;
 use appwrite_runtimes::DEFAULT_SPECIFICATION;
+use utopia_database::datetime::Timestamp;
 use utopia_database::{Database, Document, PermissionType, Query, Value};
 use utopia_http::{Method, Response};
 
@@ -90,10 +91,16 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     check_connection(requested, &params.installation_id, &params.provider_branch)?;
 
     // Clients send the build runtime again on every save, so only a switch is checked: a site stays
-    // editable on a runtime that is no longer enabled or is deprecated.
+    // editable on a runtime that is no longer enabled or is deprecated. Clients written before a
+    // migration send the version it moved the site from.
     let stored_runtime = site.string_or_empty("buildRuntime");
-    let build_runtime =
-        if params.build_runtime.is_empty() { stored_runtime.clone() } else { params.build_runtime.clone() };
+    let build_runtime = if params.build_runtime.is_empty()
+        || context.runtime_stages().migrated(&params.build_runtime, &stored_runtime, Timestamp::now())
+    {
+        stored_runtime.clone()
+    } else {
+        params.build_runtime.clone()
+    };
     let runtime_changed = build_runtime != stored_runtime;
     if runtime_changed {
         sites::check_runtime(&build_runtime, &context.config().sites_runtimes, context.runtime_stages())?;

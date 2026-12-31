@@ -2,6 +2,9 @@
 //! (`SQLSTATE[23000]: Integrity constraint violation: ...`): the wording of
 //! PHP's `ext/pdo/pdo_sqlstate.c`, so a server error reads as PHP's adapters
 //! report it.
+//!
+//! Copyright (c) The PHP Group, author Wez Furlong. PHP License 3.01, see
+//! `LICENSE-PHP`.
 
 /// The description of a SQLSTATE (`<<Unknown error>>` for one not listed).
 pub(crate) fn describe(sqlstate: &str) -> &'static str {

@@ -104,7 +104,7 @@ class Schema
             }
         }
         if ($rustStorage !== '') {
-            foreach ([...RustRoutes::storage(), ...RustRoutes::module('avatars'), ...RustRoutes::module('videos')] as $route) {
+            foreach ([...RustRoutes::storage(), ...RustRoutes::module('avatars'), ...RustRoutes::module('videos'), ...RustRoutes::module('tokens')] as $route) {
                 $declared[$route->getMethod() . ' ' . $route->getPath()] = $route;
             }
         }

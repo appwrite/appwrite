@@ -43,6 +43,7 @@ const GROUPS = [
       { label: 'Grant credits', path: '/admin/organizations/<organizationId>?action=credit&amount=50&reason=<reason>' },
       { label: 'Change plan', path: '/admin/organizations/<organizationId>?action=plan&billingPlan=tier-1' },
       { label: 'Refund an invoice', path: '/admin/organizations/<organizationId>?action=refund&invoiceId=<invoiceId>' },
+      { label: 'Cancel an unpaid invoice', path: '/admin/organizations/<organizationId>?action=cancel&invoiceId=<invoiceId>&reason=<reason>' },
     ],
   },
   {

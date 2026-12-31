@@ -40,7 +40,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { id, name, rules, window, cooldown, enabled, notify, severity, escalation_id } = params;
 
     let extension = ctx.monitor_model()?;
-    let rules = Rules::parse(&rules)?;
+    let rules = Rules::parse(&rules, ctx.alert_registry())?;
     let db = ctx.platform_db()?;
     check_escalation(&db, &ctx.project().team_internal_id, &escalation_id).await?;
     let (resource_id, resource_internal_id) = resolve_resource(ctx, &rules).await?;

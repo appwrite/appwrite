@@ -384,6 +384,10 @@ impl Context {
         self.geo.as_deref().unwrap_or(&self.state.geo)
     }
 
+    pub fn alert_registry(&self) -> super::AlertRegistry {
+        self.state.hooks.alert_registry()
+    }
+
     /// `dbForPlatform`.
     pub fn platform_db(&self) -> Result<Database> {
         if let Some(db) = self.platform_db.get() {
@@ -435,14 +439,19 @@ impl Context {
     /// The credential the request resolved to, for the access log: its key (an account key
     /// included, which also names a user), else the credential that resolved its user, else
     /// none. A user an edition's credential resolved is `bearer` when the edition says a bearer
-    /// credential authenticates the request, `other` otherwise.
+    /// credential authenticates the request, `other` otherwise. The user it acts as is the
+    /// impersonated one while impersonating, with its impersonator, as audits record them.
     pub fn authenticated(&self) -> crate::telemetry::Authenticated {
         use crate::telemetry::{Authenticated, UserCredential};
+        let user = self.roles_user().map(|user| user.id.clone()).unwrap_or_default();
+        let impersonator = self.target_user.as_ref().and(self.user.as_ref()).map(|user| user.id.clone());
         if let Some(key) = &self.key {
             return Authenticated {
                 scheme: "key",
                 key_type: Some(key.kind.name()),
                 key_id: key.stored.as_ref().map(|stored| stored.id.clone()),
+                user,
+                impersonator,
             };
         }
         let scheme = match (&self.user, self.extensions.get::<UserCredential>()) {
@@ -451,7 +460,7 @@ impl Context {
             (Some(_), None) if self.state.hooks.bearer(self) => "bearer",
             (Some(_), None) => "other",
         };
-        Authenticated { scheme, ..Authenticated::default() }
+        Authenticated { scheme, key_type: None, key_id: None, user, impersonator }
     }
 
     /// The user whose roles apply (impersonated target or the session user).

@@ -179,37 +179,41 @@ class Update extends Base
         // to match the shape Okta's OAuth2 adapter expects.
         // Merge new values with existing storage so that submitting only some of
         // the parameters leaves the others untouched.
-        $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
-        $existing = [];
-        if (!empty($storedRaw)) {
-            $existing = \json_decode($storedRaw, true) ?: [];
-        }
-
-        $this->requireSecretOnEndpointChange($clientSecret, $existing, [
-            'oktaDomain' => $domain,
-            'authorizationServerId' => $authorizationServerId,
-        ]);
-
-        $encodedSecret = null;
-        if (!\is_null($clientSecret) || !\is_null($domain) || !\is_null($authorizationServerId) || !\is_null($prompt)) {
-            $encodedSecret = \json_encode([
-                'clientSecret' => $clientSecret ?? ($existing['clientSecret'] ?? ''),
-                'oktaDomain' => $domain ?? ($existing['oktaDomain'] ?? ''),
-                'authorizationServerId' => $authorizationServerId ?? ($existing['authorizationServerId'] ?? ''),
-                'prompt' => $prompt ?? ($existing['prompt'] ?? []),
-            ]);
-        }
-
-        // Domain is required when enabling the provider, since Okta builds its
-        // authorization, token and userinfo URLs from it.
-        if ($enabled === true) {
-            $effectiveDomain = $domain ?? ($existing['oktaDomain'] ?? '');
-            if (empty($effectiveDomain)) {
-                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Domain is required when enabling Okta OAuth2 provider.');
+        $encodeSecret = function (Document $project) use ($providerId, $clientSecret, $domain, $authorizationServerId, $enabled, $prompt): ?string {
+            $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
+            $existing = [];
+            if (!empty($storedRaw)) {
+                $existing = \json_decode($storedRaw, true) ?: [];
             }
-        }
 
-        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $encodedSecret, $enabled);
+            $this->requireSecretOnEndpointChange($clientSecret, $existing, [
+                'oktaDomain' => $domain,
+                'authorizationServerId' => $authorizationServerId,
+            ]);
+
+            $encodedSecret = null;
+            if (!\is_null($clientSecret) || !\is_null($domain) || !\is_null($authorizationServerId) || !\is_null($prompt)) {
+                $encodedSecret = \json_encode([
+                    'clientSecret' => $clientSecret ?? ($existing['clientSecret'] ?? ''),
+                    'oktaDomain' => $domain ?? ($existing['oktaDomain'] ?? ''),
+                    'authorizationServerId' => $authorizationServerId ?? ($existing['authorizationServerId'] ?? ''),
+                    'prompt' => $prompt ?? ($existing['prompt'] ?? []),
+                ]);
+            }
+
+            // Domain is required when enabling the provider, since Okta builds its
+            // authorization, token and userinfo URLs from it.
+            if ($enabled === true) {
+                $effectiveDomain = $domain ?? ($existing['oktaDomain'] ?? '');
+                if (empty($effectiveDomain)) {
+                    throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Domain is required when enabling Okta OAuth2 provider.');
+                }
+            }
+
+            return $encodedSecret;
+        };
+
+        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $encodeSecret, $enabled);
 
         // Reuse buildReadResponse to keep PATCH/GET shapes identical and
         // guarantee the clientSecret is write-only on every response path.

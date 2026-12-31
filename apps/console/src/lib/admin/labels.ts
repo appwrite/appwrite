@@ -86,3 +86,19 @@ export function isOneOf<T extends string>(
 ): value is T {
   return !!value && list.some((item) => item.value === value)
 }
+
+/**
+ * Statuses of an issued invoice nobody has paid. A `pending` one is the draft
+ * of a billing cycle that is still running, which the API refuses to cancel.
+ */
+export const CANCELLABLE_INVOICE_STATUSES = [
+  'due',
+  'failed',
+  'requires_authentication',
+] as const
+
+export function isCancellableInvoice(invoice: { status: string }): boolean {
+  return (CANCELLABLE_INVOICE_STATUSES as readonly string[]).includes(
+    invoice.status,
+  )
+}

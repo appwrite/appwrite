@@ -1,6 +1,7 @@
 //! Changes of one map a project stores (`auths`, `services`, `apis`).
 use appwrite_core::Result;
 use appwrite_core::platform::ActionContext;
+use utopia_database::datetime::Timestamp;
 use utopia_database::value::Array;
 use utopia_database::{Document, Value};
 
@@ -20,6 +21,22 @@ pub(super) async fn change(
     };
 
     Ok(ctx.change_project(updates).await?.0)
+}
+
+/// Store a cutoff that cannot move backwards if requests overlap or the clock changes.
+pub(super) async fn invalidate(ctx: &mut ActionContext<'_>, key: &'static str) -> Result<(Document, String)> {
+    ctx.change_project(|project| {
+        let mut auths = map(project.get("auths"));
+        let previous = auths.get_str(key).and_then(utopia_database::value::as_str).and_then(Timestamp::parse);
+        let now = Timestamp::now();
+        let cutoff = previous.map_or(now, |previous| previous.max(now)).format_tz();
+        auths.set(key.into(), cutoff.as_str().into());
+
+        let mut updates = Document::default();
+        updates.put("auths", Value::Array(auths));
+        Ok((updates, cutoff))
+    })
+    .await
 }
 
 /// Change a policy, whose settings are in `auths`.

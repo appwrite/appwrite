@@ -1138,7 +1138,7 @@ Http::init()
                 $response->addFilter(new ResponseV27());
             }
             if (version_compare($responseFormat, '1.9.5', '<')) {
-                $response->addFilter(new ResponseV26($request));
+                $response->addFilter(new ResponseV26($request, $apiKey, $utopia->context()->get('bearer')));
             }
             if (version_compare($responseFormat, '1.9.4', '<')) {
                 $response->addFilter(new ResponseV25());

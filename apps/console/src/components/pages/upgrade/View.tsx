@@ -891,7 +891,6 @@ function Checkout({
                   onSourceChange={setPickedSource}
                   selectedMethodId={selectedMethodId}
                   onSelectMethod={setPickedMethodId}
-                  organizationId={orgId}
                   formRef={cardFormRef}
                   onAddressCountryChange={setCardCountry}
                   onCardError={(error) => {

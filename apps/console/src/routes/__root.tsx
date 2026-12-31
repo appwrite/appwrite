@@ -47,6 +47,7 @@ import { DebugModeProvider } from '@/components/global/providers/DebugMode'
 import { ScreenshotModeProvider } from '@/components/global/providers/ScreenshotMode'
 import { AnalyticsSessionPropsSync } from '@/components/global/providers/AnalyticsSessionPropsSync'
 import { RootShellCatchBoundary } from '@/components/global/providers/RootShellCatchBoundary'
+import { OptionalCatchBoundary } from '@/components/global/providers/OptionalCatchBoundary'
 import { NavigationHistoryProvider } from '@/components/global/providers/NavigationHistoryProvider'
 import { ErrorComponent } from '@/components/error/Component'
 import { RecentResourcesProvider } from '@/components/global/providers/RecentResourcesProvider'
@@ -976,9 +977,11 @@ function RootSiteDocument({ children }: { children: React.ReactNode }) {
                       <DocsContentHmrRefresh />
                     </ClientOnly>
                     <ClientOnly>
-                      <Suspense fallback={null}>
-                        <ToasterLazy />
-                      </Suspense>
+                      <OptionalCatchBoundary name="toaster">
+                        <Suspense fallback={null}>
+                          <ToasterLazy />
+                        </Suspense>
+                      </OptionalCatchBoundary>
                     </ClientOnly>
                   </RecentResourcesProvider>
                 </NavigationHistoryProvider>

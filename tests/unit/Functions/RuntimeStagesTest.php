@@ -180,6 +180,31 @@ final class RuntimeStagesTest extends TestCase
         );
     }
 
+    public function testMigratedFollowsEachMigratedReplacement(): void
+    {
+        $stages = RuntimeStages::fromJson('{
+            "node-16.0": {"migratedAt": "2027-04-30", "replacement": "node-20.0"},
+            "node-20.0": {"migratedAt": "2027-10-31", "replacement": "node-26"},
+            "python-3.8": {"migratedAt": "2027-04-30"},
+            "php-8.0": {"migratedAt": "2027-04-30", "replacement": "php-8.1"},
+            "php-8.1": {"migratedAt": "2027-04-30", "replacement": "php-8.0"}
+        }');
+        $first = self::at('2027-04-30');
+        $second = self::at('2027-10-31');
+
+        $this->assertFalse($stages->migrated('node-16.0', 'node-20.0', self::at('2027-04-29')));
+        $this->assertTrue($stages->migrated('node-16.0', 'node-20.0', $first));
+        $this->assertFalse($stages->migrated('node-16.0', 'node-26', $first));
+        $this->assertTrue($stages->migrated('node-16.0', 'node-26', $second));
+        $this->assertTrue($stages->migrated('node-16.0', 'node-20.0', $second));
+        $this->assertFalse($stages->migrated('node-26', 'node-16.0', $second));
+        $this->assertFalse($stages->migrated('node-16.0', 'node-22', $second));
+        $this->assertFalse($stages->migrated('node-16.0', 'node-16.0', $second));
+        $this->assertFalse($stages->migrated('python-3.8', 'python-3.12', $first));
+        $this->assertFalse($stages->migrated('php-8.0', 'php-8.2', $first));
+        $this->assertFalse(RuntimeStages::load('announce', $this->schedule(), '')->migrated('node-16.0', 'node-26', self::at('2030-01-01')));
+    }
+
     public function testLoadIsEmptyUnlessEnabled(): void
     {
         $file = $this->schedule();

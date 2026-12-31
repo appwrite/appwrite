@@ -164,6 +164,25 @@ const DIRECTORY = {
   ] as (ReturnType<typeof user> & { $id: string })[],
 }
 
+/** An invoice whose retries ran out, and one that was paid. */
+const UNPAID_INVOICE = {
+  $id: 'unpaidinvoice0000001',
+  $createdAt: now,
+  $updatedAt: now,
+  teamId: ORG,
+  plan: 'tier-1',
+  amount: 25,
+  grossAmount: 25,
+  creditsUsed: 0,
+  currency: 'USD',
+  from: now,
+  to: now,
+  dueAt: now,
+  status: 'failed',
+  lastError: 'Your card was declined.',
+}
+const PAID_INVOICE = { ...UNPAID_INVOICE, $id: 'paidinvoice000000001', status: 'succeeded', lastError: '' }
+
 type Call = {
   method: string
   path: string
@@ -395,6 +414,15 @@ async function mockAppwriteApi(
       if (path === '/admin/credits' && method === 'POST') {
         return json(201, { $id: 'credit1', teamId: ORG, credits: 50, total: 50, status: 'active' })
       }
+      if (path === '/admin/invoices' && method === 'GET') {
+        return json(200, { total: 2, invoices: [UNPAID_INVOICE, PAID_INVOICE] })
+      }
+      if (path === `/admin/invoices/${UNPAID_INVOICE.$id}` && method === 'GET') {
+        return json(200, UNPAID_INVOICE)
+      }
+      if (path === `/admin/invoices/${UNPAID_INVOICE.$id}/status` && method === 'PATCH') {
+        return json(200, { ...UNPAID_INVOICE, status: 'cancelled' })
+      }
       if (path === '/admin/blocks' && method === 'GET') return json(200, { total: 0, blocks: [] })
       if (path === '/admin/blocks' && method === 'POST') {
         if (JSON.parse(request.postData() || '{}').projectId === BLOCKED_PROJECT) {
@@ -445,6 +473,32 @@ test.describe('admin explorer (mocked API)', () => {
     const grant = calls.find((c) => c.method === 'POST' && c.path === '/admin/credits')
     expect(grant?.body).toMatchObject({ teamId: ORG, credits: 50, reason: 'Outage on Dec 8' })
     expect(grant?.impersonate).toBe('')
+  })
+
+  test('cancels an unpaid invoice from its row, and offers it for no paid one', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(`/admin/organizations/${ORG}?section=invoices`, { waitUntil: 'domcontentloaded' })
+
+    await page.getByRole('row').filter({ hasText: PAID_INVOICE.$id }).click({ button: 'right' })
+    await expect(page.getByRole('menuitem', { name: 'Refund' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Cancel invoice' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    await page.getByRole('row').filter({ hasText: UNPAID_INVOICE.$id }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Cancel invoice' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Cancel invoice' })
+    const confirm = dialog.getByRole('button', { name: 'Cancel invoice' })
+    await expect(dialog.getByLabel('Invoice ID')).toHaveValue(UNPAID_INVOICE.$id)
+    await expect(confirm).toBeDisabled()
+    await dialog.getByLabel('Reason').fill('SUP-90')
+    await confirm.click()
+
+    await expect(dialog).toBeHidden()
+    const cancel = calls.find((c) => c.method === 'PATCH' && c.path === `/admin/invoices/${UNPAID_INVOICE.$id}/status`)
+    expect(cancel?.body).toEqual({ status: 'cancelled', reason: 'SUP-90' })
   })
 
   test("lists a project's sites as its owner and blocks one", async ({ page }) => {

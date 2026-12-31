@@ -71,7 +71,7 @@ export function buildPricingMarkdown(
     '',
     `> Plans and usage pricing for Appwrite Cloud. Prices are in USD. Human-readable page: ${origin}/pricing`,
     '',
-    `Customers in the United Kingdom pay in GBP and customers in countries that use the euro pay in EUR. Pro is ${proPriceIn('GBP')}, and ${proPriceIn('EUR')}.`,
+    `Customers in the United Kingdom pay in GBP and customers in the European Union and other countries that use the euro pay in EUR. Pro is ${proPriceIn('GBP')}, and ${proPriceIn('EUR')}.`,
     '',
     '## Plans',
     '',

@@ -1805,8 +1805,9 @@ export function ChangePlanWizardFullscreen() {
   }
 
   // Handle payment method added
-  const handlePaymentMethodAdded = () => {
+  const handlePaymentMethodAdded = (addedPaymentMethodId: string) => {
     setPaymentModalOpen(false)
+    setPaymentMethodId(addedPaymentMethodId)
     upgradeAnalytics.paymentAdded()
     measureCheckoutStarted()
     // Payment methods will be refetched automatically by the hook
@@ -2234,7 +2235,6 @@ export function ChangePlanWizardFullscreen() {
       <PaymentModal
         open={paymentModalOpen}
         onOpenChange={setPaymentModalOpen}
-        organizationId={orgId}
         onSuccess={handlePaymentMethodAdded}
         onError={upgradeAnalytics.paymentFailed}
         elevatedForWizard

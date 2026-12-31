@@ -1,14 +1,15 @@
 /**
  * The currency plans are shown and billed in. It follows the visitor's
- * country: pounds in the United Kingdom, euros where the euro is the
- * currency, dollars everywhere else. The Console sends it on every
+ * country: pounds in the United Kingdom, euros in the EU and wherever else the
+ * euro is the currency, dollars everywhere else. An EU country moves to its own
+ * currency once Cloud has prices in it. The Console sends the currency on every
  * organization create and plan change; Cloud never derives it, and refuses
  * one the plan is not priced in or the organization can no longer move to.
  */
 
 export const DEFAULT_BILLING_CURRENCY = 'USD'
 
-/** ISO 3166-1 alpha-2 countries and territories that use the euro. */
+/** ISO 3166-1 alpha-2 countries and territories that pay in euros. */
 const EURO_COUNTRIES: ReadonlySet<string> = new Set([
   // Euro area
   'AT',
@@ -32,7 +33,14 @@ const EURO_COUNTRIES: ReadonlySet<string> = new Set([
   'PT',
   'SI',
   'SK',
-  // Outside the EU
+  // In the EU with a currency Cloud has no prices in
+  'CZ',
+  'DK',
+  'HU',
+  'PL',
+  'RO',
+  'SE',
+  // Outside the EU, using the euro
   'AD',
   'MC',
   'ME',
