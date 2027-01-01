@@ -26,6 +26,28 @@ impl Jobs {
         Self { host: host.into().trim_end_matches('/').to_owned(), secret: secret.into(), client }
     }
 
+    /// Submit once. The API propagates conflicts and does not retry an uncertain submission.
+    pub async fn create(&self, body: Vec<u8>) -> Result<(), String> {
+        if self.host.is_empty() {
+            return Err("_APP_JOBS_HOST is not configured".to_owned());
+        }
+        let mut request =
+            self.client.post(format!("{}/v1/jobs", self.host)).header("content-type", "application/json").body(body);
+        if !self.secret.is_empty() {
+            request = request.header("authorization", format!("Bearer {}", self.secret));
+        }
+        let response = request.send().await.map_err(|_| "Jobs submission failed")?;
+        if !response.status().is_success() {
+            return Err(format!("Jobs returned HTTP {}", response.status().as_u16()));
+        }
+        let reply: serde_json::Value =
+            serde_json::from_slice(response.body().as_ref()).map_err(|_| "Invalid Jobs response")?;
+        if reply["id"].as_str().is_none() {
+            return Err("Missing Jobs response ID".to_owned());
+        }
+        Ok(())
+    }
+
     /// Stops the job `id` (`Jobs::delete()`). One the service does not know is an error, as any
     /// other refusal is.
     pub async fn delete(&self, id: &str) -> Result<(), String> {

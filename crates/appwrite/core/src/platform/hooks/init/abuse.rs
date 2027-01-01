@@ -112,7 +112,7 @@ impl Context {
 
 /// The verdict of a limit of `limit` hits per `seconds` on `key` at `now`:
 /// counted (`check`) or only read, on `abuse` or on nothing.
-async fn verdict(
+pub(in crate::platform) async fn verdict(
     abuse: Option<Timelimit>,
     key: String,
     limit: i64,
