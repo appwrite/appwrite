@@ -220,13 +220,16 @@ impl<'a> ActionContext<'a> {
         seconds: i64,
         count: bool,
         enforce: bool,
-    ) -> Result<Option<i64>> {
+    ) -> Option<i64> {
+        const UNAVAILABLE: &str = "Deployment limit unavailable, skipping this window";
         let now = utopia_database::datetime::Timestamp::now().unix();
-        let result = super::hooks::init::abuse::verdict(self.0.state.timelimit(), key, limit, seconds, count, now)
-            .await
-            .map_err(|_| crate::Error::new(crate::ErrorType::GeneralUnknown))?;
+        let store = self.0.state.timelimit().map(|store| store.with_failure_notice(UNAVAILABLE));
+        let Ok(result) = super::hooks::init::abuse::verdict(store, key, limit, seconds, count, now).await else {
+            tracing::warn!("{UNAVAILABLE}");
+            return None;
+        };
         if !result.limited {
-            return Ok(None);
+            return None;
         }
         if enforce {
             self.retry_after((result.reset - now).max(0) as u64);
@@ -234,7 +237,7 @@ impl<'a> ActionContext<'a> {
             self.0.response_headers.push(("X-RateLimit-Remaining", "0".into()));
             self.0.response_headers.push(("X-RateLimit-Reset", result.reset.to_string()));
         }
-        Ok(Some(result.reset))
+        Some(result.reset)
     }
 
     /// Advertise how long to wait before retrying a busy upload.

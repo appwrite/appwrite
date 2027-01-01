@@ -17,6 +17,7 @@ pub struct Timelimit {
     redis: Redis<Resend>,
     connection: ConnectionManager,
     breaker: Option<Arc<CircuitBreaker>>,
+    failure_notice: Option<&'static str>,
 }
 
 struct Failed(utopia_abuse::Error);
@@ -29,7 +30,18 @@ impl Failure for Failed {
 
 impl Timelimit {
     pub(super) fn new(connection: ConnectionManager, breaker: Option<CircuitBreaker>) -> Self {
-        Self { redis: Redis::new(Resend::new(connection.clone())), connection, breaker: breaker.map(Arc::new) }
+        Self {
+            redis: Redis::new(Resend::new(connection.clone())),
+            connection,
+            breaker: breaker.map(Arc::new),
+            failure_notice: None,
+        }
+    }
+
+    /// Report failed Redis operations on this clone, without logging keys or open-circuit skips.
+    pub(super) fn with_failure_notice(mut self, notice: &'static str) -> Self {
+        self.failure_notice = Some(notice);
+        self
     }
 
     pub(super) fn set_telemetry(&self, telemetry: Arc<dyn Telemetry>) {
@@ -42,14 +54,20 @@ impl Timelimit {
     // window and response headers from a zero count on fallback.
     async fn guard<T: Default, F: Future<Output = Result<T>>>(&self, operation: impl Fn() -> F) -> Result<T> {
         let Some(breaker) = &self.breaker else { return operation().await };
+        let failed = |error| {
+            if let Some(notice) = self.failure_notice {
+                tracing::warn!("{notice}");
+            }
+            Failed(error)
+        };
         // After an outage the first command only gets the last attempt's error and starts a new
         // connection. A ping takes that error, or the one probe would fail on a server that is back.
         let probe = async {
             let mut connection = self.connection.clone();
             let _ = utopia_cache::redis::cmd("PING").exec_async(&mut connection).await;
-            operation().await.map_err(Failed)
+            operation().await.map_err(failed)
         };
-        let value = breaker.call_with_probe(T::default, async { operation().await.map_err(Failed) }, probe).await;
+        let value = breaker.call_with_probe(T::default, async { operation().await.map_err(failed) }, probe).await;
         Ok(value.unwrap_or_default())
     }
 }
