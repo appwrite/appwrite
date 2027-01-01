@@ -1753,7 +1753,7 @@ async fn vectorsdb_bulk_queries_are_validated_before_staging() {
     bulk_queries_are_validated_before_staging("tx-vectorsdb-bulk-queries", "vectorsdb").await;
 }
 
-async fn bulk_queries_are_validated_before_staging(test: &str, product: &str) {
+async fn bulk_queries_are_validated_before_staging(test: &str, product: &'static str) {
     let transactions = format!("/v1/{product}/transactions");
     let documents = format!("/v1/{product}/docs/collections/books/documents");
     let pools = support::pools(test).await;
@@ -1775,6 +1775,7 @@ async fn bulk_queries_are_validated_before_staging(test: &str, product: &str) {
         |config| {
             config.development = true;
             config.ready_routes = true;
+            config.products = vec![(product, true)];
         },
     )
     .await
