@@ -9,11 +9,25 @@ publish = false
 
 [dependencies]
 appwrite-core.workspace = true
+appwrite-worker = { path = "../worker" }
+hex.workspace = true
+hmac.workspace = true
 php-std.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+utopia-client.workspace = true
 utopia-database.workspace = true
+utopia-dns.workspace = true
+utopia-dsn.workspace = true
+utopia-emails = { workspace = true, features = ["mail"] }
 utopia-http.workspace = true
+utopia-messaging = { path = "../../utopia/messaging", features = ["push"] }
+utopia-queue = { workspace = true, features = ["signal"] }
+utopia-smtp.workspace = true
+utopia-span.workspace = true
+utopia-system.workspace = true
 utopia-validators.workspace = true
 
 [lints]

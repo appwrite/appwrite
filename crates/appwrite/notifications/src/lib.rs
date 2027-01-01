@@ -8,6 +8,7 @@ mod http {
     pub mod notifications;
 }
 mod model;
+pub mod worker;
 
 pub struct Notifications;
 
