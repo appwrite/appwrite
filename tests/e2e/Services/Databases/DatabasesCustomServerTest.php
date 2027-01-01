@@ -648,7 +648,7 @@ final class DatabasesCustomServerTest extends Scope
                         foreach (['file', 'line', 'trace'] as $debug) {
                             unset($expected['body'][$debug], $actual['body'][$debug]);
                         }
-                        foreach (['date', 'x-debug-speed', 'connection'] as $transport) {
+                        foreach (['date', 'x-debug-speed', 'x-request-id', 'connection'] as $transport) {
                             unset($expected['headers'][$transport], $actual['headers'][$transport]);
                         }
                         ksort($expected['body']);

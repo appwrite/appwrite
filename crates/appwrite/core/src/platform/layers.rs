@@ -25,8 +25,10 @@ use crate::telemetry::{self, HttpInstruments, Matched, Served};
 
 /// Gives each request its ID ([`crate::request_id`]): the one it arrived with when valid, a new
 /// one otherwise, set on the request for the layers, the routes and PHP ([`crate::fallback`]) and
-/// echoed on the response. Outermost, so every answer carries it. With `span`, the request runs
-/// in a `request` span with its `request.id` and `project.id`, which the lines it logs carry.
+/// echoed on the response. Applied outermost, for the answers the layers give, and again inside
+/// compression, for the responses that layer writes, so every answer carries it. With `span`, the
+/// request runs in a `request` span with its `request.id` and `project.id`, which the lines it logs
+/// carry.
 #[derive(Clone)]
 pub(super) struct RequestIdLayer {
     span: bool,
