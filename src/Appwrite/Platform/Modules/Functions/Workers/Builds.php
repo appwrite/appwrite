@@ -321,6 +321,8 @@ class Builds extends Action
         $phaseStart = \microtime(true);
 
         $workDirectory = '/tmp/builds/' . \bin2hex(\random_bytes(16));
+        $stdout = '';
+        $stderr = '';
         $publishUsage = false;
         $submitting = false;
         try {
@@ -366,9 +368,6 @@ class Builds extends Action
             }
 
             $gitCloneCommand = $providerAdapter->generateCloneCommand($cloneOwner, $cloneRepository, $cloneVersion, $cloneType, $tmpDirectory, $rootDirectory);
-            $stdout = '';
-            $stderr = '';
-
             Console::execute((new Command('mkdir'))->flag('-p')->argument($workDirectory), '', $stdout, $stderr);
 
             if ($dbForProject->getDocument('deployments', $deploymentId)->getAttribute('status') === 'canceled') {

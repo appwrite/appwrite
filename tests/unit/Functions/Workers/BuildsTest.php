@@ -45,6 +45,7 @@ final class BuildsTest extends TestCase
     #[TestWith(['failed', 1, 'unavailable'])]
     #[TestWith(['failed', 0, 'artifact'])]
     #[TestWith(['failed', 0, 'exit'])]
+    #[TestWith(['failed', 1, 'root'])]
     #[TestWith(['failed', 1])]
     #[TestWith(['canceled', 1])]
     #[TestWith(['canceled', 1, 'unconfirmed'])]
@@ -58,6 +59,9 @@ final class BuildsTest extends TestCase
             'buildSpecification' => Specification::S_1VCPU_512MB,
             'runtime' => array_key_first(Config::getParam('runtimes-v2')),
         ]);
+        if ($jobId === 'root') {
+            $function->setAttribute('providerRootDirectory', '../outside');
+        }
         $deployment = new Document([
             '$id' => 'deployment',
             '$sequence' => '1',
@@ -276,7 +280,7 @@ final class BuildsTest extends TestCase
             $post = 'POST /v1/jobs';
             $get = 'GET /v1/jobs/project-deployment-build';
             $this->assertSame(match ($jobId) {
-                'checkout' => [],
+                'checkout', 'root' => [],
                 'retry' => [$post, $post, $get, $post],
                 'different-build', 'project-deployment-build', 'exit', 'artifact' => [$post, $get],
                 'unavailable' => \array_merge(...\array_fill(0, 5, [$post, $get])),
@@ -284,6 +288,10 @@ final class BuildsTest extends TestCase
             }, $requests);
         }
         $this->assertSame($status, $deployment->getAttribute('status'));
+        if ($jobId === 'root') {
+            $this->assertStringContainsString('Root directory must stay inside the repository.', (string) $deployment->getAttribute('buildLogs'));
+            $this->assertSame('failed', $function->getAttribute('latestDeploymentStatus'));
+        }
         if ($status === 'failed' && $jobId === null) {
             $this->assertStringContainsString('Deployment limit reached', (string) $deployment->getAttribute('buildLogs'));
             $this->assertStringNotContainsString('internal error', (string) $deployment->getAttribute('buildLogs'));
