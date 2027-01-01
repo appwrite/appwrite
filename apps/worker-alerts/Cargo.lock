@@ -203,11 +203,25 @@ name = "appwrite-notifications"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "appwrite-worker",
+ "hex",
+ "hmac 0.12.1",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "utopia-client",
  "utopia-database",
+ "utopia-dns",
+ "utopia-dsn",
+ "utopia-emails",
  "utopia-http",
+ "utopia-messaging",
  "utopia-php-std",
+ "utopia-queue",
+ "utopia-smtp",
+ "utopia-span",
+ "utopia-system",
  "utopia-validators",
 ]
 
@@ -3739,6 +3753,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-balancer"
+version = "0.1.1"
+dependencies = [
+ "thiserror",
+ "utopia-php-std",
+]
+
+[[package]]
 name = "utopia-cache"
 version = "0.2.0"
 dependencies = [
@@ -3763,6 +3785,22 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-telemetry",
+]
+
+[[package]]
+name = "utopia-cdn"
+version = "0.1.1"
+dependencies = [
+ "getrandom 0.3.4",
+ "hmac 0.12.1",
+ "http",
+ "quick-xml",
+ "sha2 0.10.9",
+ "thiserror",
+ "utopia-async",
+ "utopia-balancer",
+ "utopia-client",
+ "utopia-php-std",
 ]
 
 [[package]]
@@ -3916,10 +3954,20 @@ dependencies = [
 name = "utopia-emails"
 version = "0.2.0"
 dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "hmac 0.12.1",
+ "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror",
+ "tokio",
+ "utopia-cdn",
+ "utopia-client",
  "utopia-domains",
  "utopia-php-std",
+ "utopia-smtp",
  "utopia-validators",
 ]
 
@@ -3980,6 +4028,23 @@ dependencies = [
  "rustix",
  "thiserror",
  "utopia-async",
+ "utopia-php-std",
+]
+
+[[package]]
+name = "utopia-messaging"
+version = "0.1.1"
+dependencies = [
+ "async-trait",
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "futures-util",
+ "rand 0.10.5",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "utopia-async",
+ "utopia-client",
  "utopia-php-std",
 ]
 
@@ -4078,6 +4143,22 @@ dependencies = [
  "utopia-dsn",
  "utopia-php-std",
  "utopia-telemetry",
+]
+
+[[package]]
+name = "utopia-smtp"
+version = "0.2.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "getrandom 0.3.4",
+ "rustls",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "utopia-dns",
+ "webpki-roots",
 ]
 
 [[package]]
