@@ -18,7 +18,8 @@ use appwrite_core::platform::{ActionContext, Reply};
 use appwrite_core::{Error, ErrorType, Result};
 
 async fn action(ctx: &mut ActionContext<'_>, params: Detection) -> Result<Reply> {
-    if params.kind != "runtime" || ctx.compute().is_none() {
+    let framework = params.kind == "framework";
+    if (framework && ctx.site_frameworks().is_none()) || (!framework && ctx.compute().is_none()) {
         return Err(ctx.refuse(Unported::Provider));
     }
     let provider = Provider::load(ctx, &params.installation_id).await?;
@@ -26,8 +27,19 @@ async fn action(ctx: &mut ActionContext<'_>, params: Detection) -> Result<Reply>
     let directory = &params.provider_root_directory;
     let git = provider.git();
     let scan = detection::scan(ctx, git, &owner, &name, directory).await?;
+    if framework {
+        let Some(catalog) = ctx.site_frameworks() else {
+            return Err(ctx.refuse(Unported::Provider));
+        };
+        let path = format!("{}/package.json", directory.trim_end_matches('/'));
+        let detected = scan.framework(catalog, git, &owner, &name, &path).await?;
+        return Ok(ctx.ok(&json!({
+            "framework":detected.name, "installCommand":detected.install, "buildCommand":detected.build,
+            "outputDirectory":detected.output, "type":"framework", "variables":[]
+        })));
+    }
     let missing = || Error::new(ErrorType::FunctionRuntimeNotDetected);
-    let detected = scan.runtime.ok_or_else(missing)?;
+    let detected = scan.runtime(git, &owner, &name).await?.ok_or_else(missing)?;
     let catalog = ctx.compute().ok_or_else(missing)?;
     let runtime = catalog.detected_runtime(&detected.name, &ctx.config().functions_runtimes).ok_or_else(missing)?;
     let mut framework =

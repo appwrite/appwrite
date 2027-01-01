@@ -379,6 +379,11 @@ impl Context {
         Ok(device)
     }
 
+    /// The lifecycle schedule loaded when the API started.
+    pub fn runtime_stages(&self) -> &crate::runtimes::Stages {
+        &self.state.runtime_stages
+    }
+
     /// The `geo` resource: where the request looks IPs up.
     pub fn geo(&self) -> &Geo {
         self.geo.as_deref().unwrap_or(&self.state.geo)
@@ -657,23 +662,7 @@ impl Context {
         user_id: &str,
         payload: &T,
     ) {
-        let Ok(events) = crate::event::generate_events(pattern, params) else { return };
-        let Some(target) = crate::event::realtime_target(pattern, params, None) else { return };
-        let Ok(payload) = serde_json::to_string(payload).and_then(|json| crate::event::Text::new(&json)) else {
-            return;
-        };
-        let Some(message) = crate::event::realtime_message(
-            crate::database::Project::CONSOLE,
-            &target,
-            Some(user_id),
-            &events,
-            &payload,
-        ) else {
-            return;
-        };
-        if let Err(e) = self.state.publish("realtime", &message).await {
-            tracing::warn!(error = %e, "realtime publish failed");
-        }
+        self.state.console_event(pattern, params, user_id, payload).await;
     }
 
     /// `PresenceState::deleteForUser()`: the presences of a user who can no

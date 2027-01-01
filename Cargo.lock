@@ -154,6 +154,7 @@ dependencies = [
  "appwrite-databases",
  "appwrite-functions",
  "appwrite-health",
+ "appwrite-jobs",
  "appwrite-locale",
  "appwrite-messaging",
  "appwrite-migrations",
@@ -264,9 +265,13 @@ dependencies = [
  "appwrite-notifications",
  "serde",
  "serde_json",
+ "utopia-async",
+ "utopia-clickhouse",
  "utopia-database",
  "utopia-http",
+ "utopia-php-std",
  "utopia-query",
+ "utopia-span",
  "utopia-validators",
 ]
 
@@ -321,6 +326,7 @@ dependencies = [
  "sha2 0.10.9",
  "tracing",
  "utopia-async",
+ "utopia-cache",
  "utopia-clickhouse",
  "utopia-database",
  "utopia-http",
@@ -499,6 +505,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-jobs"
+version = "0.1.0"
+dependencies = [
+ "appwrite-compute",
+ "appwrite-core",
+ "appwrite-executor",
+ "appwrite-runtimes",
+ "appwrite-worker",
+ "async-trait",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
+ "utopia-cache",
+ "utopia-config",
+ "utopia-database",
+ "utopia-detector",
+ "utopia-dsn",
+ "utopia-php-std",
+ "utopia-queue",
+ "utopia-span",
+ "utopia-storage",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-locale"
 version = "0.1.0"
 dependencies = [
@@ -561,11 +595,25 @@ name = "appwrite-notifications"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "appwrite-worker",
+ "hex",
+ "hmac 0.12.1",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "utopia-client",
  "utopia-database",
+ "utopia-dns",
+ "utopia-dsn",
+ "utopia-emails",
  "utopia-http",
+ "utopia-messaging",
  "utopia-php-std",
+ "utopia-queue",
+ "utopia-smtp",
+ "utopia-span",
+ "utopia-system",
  "utopia-validators",
 ]
 
@@ -6439,7 +6487,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-auth"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aes 0.8.4",
  "aws-lc-rs",

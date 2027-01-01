@@ -185,6 +185,29 @@ pub struct Backends {
     pub pools: HashMap<String, Connections>,
 }
 
+impl Databases {
+    /// Open the platform, project and product pools for a read-only worker.
+    /// The caller supplies its cache and registers any edition-specific filters.
+    pub async fn for_worker(config: &Config, cache: Arc<Cache>, telemetry: &dyn Telemetry) -> Result<Self, BootError> {
+        let (pools, products) = State::database_pools(config, telemetry).await?;
+        let engines = connection_engines(&pools).await;
+        let hostnames =
+            if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
+        let databases = Self::new(
+            pools,
+            cache,
+            &config.platform_namespace,
+            &config.filters_path,
+            config.shared_tables.clone(),
+            config.statement_timeout,
+        )
+        .with_hostnames(hostnames)
+        .with_engines(engines);
+        let _ = databases.products.set(products);
+        Ok(databases)
+    }
+}
+
 impl State {
     /// Open the acting project's database for a request or its shutdown hooks.
     pub fn request_database(
@@ -212,21 +235,10 @@ impl State {
             .add(1, &[("step", utopia_telemetry::Value::from(step))]);
     }
 
-    /// The state of an API process, which does not start unless every file it serves from is there.
-    pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
-        assets::verify(&config.asset(""))?;
-        Self::connect(config, hooks).await
-    }
-
-    /// Connects to Redis and the databases and loads static data. For a worker, whose image does not carry the
-    /// API's files: a list that is missing is empty.
-    pub async fn connect(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
-        // It signs tokens, so it does not start without a signing key.
-        crate::config::signing_keys(&utopia_system::env_raw)?;
-        let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
-        let telemetry = crate::telemetry::from_config(&config);
-        let shadow = Shadow::from_env()?;
-
+    async fn database_pools(
+        config: &Config,
+        telemetry: &dyn Telemetry,
+    ) -> Result<(HashMap<String, Connections>, HashMap<String, Product>), BootError> {
         // Database pools, de-duplicated by server so that `console` and
         // `database_db_main` share connections on single-server installs.
         let mut by_server: HashMap<String, Connections> = HashMap::new();
@@ -246,7 +258,7 @@ impl State {
                 None => {
                     // The first database is the console's.
                     let name = if console.is_none() { "console".to_owned() } else { format!("database_{}", dsn.name) };
-                    let c = connect(dsn, &name, engine, config.db_pool_size, &*telemetry).await?;
+                    let c = connect(dsn, &name, engine, config.db_pool_size, telemetry).await?;
                     by_server.insert(server, c.clone());
                     c
                 }
@@ -267,7 +279,7 @@ impl State {
                 products.insert(
                     name.clone(),
                     Product {
-                        connections: lazy(dsn, &name, engine, config.db_pool_size, &*telemetry)?,
+                        connections: lazy(dsn, &name, engine, config.db_pool_size, telemetry)?,
                         schema: (engine == Backend::Mongo && !dsn.database.is_empty()).then(|| dsn.database.clone()),
                         shared_tables: product.shared_tables.contains(&name),
                         schemaless: product.name == "documentsdb",
@@ -277,6 +289,39 @@ impl State {
             }
         }
         pools.insert("console".to_owned(), console);
+
+        Ok((pools, products))
+    }
+
+    /// Connects to Redis and the databases and loads static data.
+    pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
+        Self::new_with_telemetry(config, hooks, None).await
+    }
+
+    /// Starts a platform using an existing telemetry backend when the caller owns its lifecycle.
+    pub async fn new_with_telemetry(
+        config: Config,
+        hooks: Arc<dyn Hooks>,
+        telemetry: Option<Arc<dyn Telemetry>>,
+    ) -> Result<Self, BootError> {
+        assets::verify(&config.asset(""))?;
+        Self::connect(config, hooks, telemetry).await
+    }
+
+    /// [`State::new_with_telemetry`] for a worker whose image does not carry the API's files: a list that is
+    /// missing is empty.
+    pub async fn connect(
+        config: Config,
+        hooks: Arc<dyn Hooks>,
+        telemetry: Option<Arc<dyn Telemetry>>,
+    ) -> Result<Self, BootError> {
+        // It signs tokens, so it does not start without a signing key.
+        crate::config::signing_keys(&utopia_system::env_raw)?;
+        let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
+        let telemetry = telemetry.unwrap_or_else(|| crate::telemetry::from_config(&config));
+        let shadow = Shadow::from_env()?;
+
+        let (pools, products) = Self::database_pools(&config, &*telemetry).await?;
 
         let mut dedicated = None;
         let mut cache_health = None;
@@ -551,6 +596,33 @@ impl State {
         }
         let Some(mut pubsub) = self.pubsub.clone() else { return Ok(()) };
         utopia_cache::redis::cmd("PUBLISH").arg(channel).arg(message).query_async::<i64>(&mut pubsub).await.map(drop)
+    }
+
+    /// Publishes a console user's own event to their realtime connections, now.
+    pub async fn console_event<T: serde::Serialize>(
+        &self,
+        pattern: &str,
+        params: &[(String, String)],
+        user_id: &str,
+        payload: &T,
+    ) {
+        let Ok(events) = crate::event::generate_events(pattern, params) else { return };
+        let Some(target) = crate::event::realtime_target(pattern, params, None) else { return };
+        let Ok(payload) = serde_json::to_string(payload).and_then(|json| crate::event::Text::new(&json)) else {
+            return;
+        };
+        let Some(message) = crate::event::realtime_message(
+            crate::database::Project::CONSOLE,
+            &target,
+            Some(user_id),
+            &events,
+            &payload,
+        ) else {
+            return;
+        };
+        if let Err(e) = self.publish("realtime", &message).await {
+            tracing::warn!(error = %e, "realtime publish failed");
+        }
     }
 
     /// A connection of its own to the pub/sub server, for a process that subscribes. None with

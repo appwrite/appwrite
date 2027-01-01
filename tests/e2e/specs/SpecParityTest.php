@@ -12,7 +12,6 @@ use Appwrite\Platform\Modules\Functions\Services\Http as FunctionsService;
 use Appwrite\Platform\Modules\GraphQL\Services\Http as GraphQLService;
 use Appwrite\Platform\Modules\Migrations\Services\Http as MigrationsService;
 use Appwrite\Platform\Modules\Organization\Services\Http as OrganizationService;
-use Appwrite\Platform\Modules\Presences\Services\Http as PresencesService;
 use Appwrite\Platform\Modules\Project\Services\Http as ProjectService;
 use Appwrite\Platform\Modules\Projects\Services\Http as ProjectsService;
 use Appwrite\Platform\Modules\Reviews\Services\Http as ReviewsService;
@@ -136,7 +135,6 @@ final class SpecParityTest extends TestCase
         yield 'Organization' => ['Organization', OrganizationService::class];
         yield 'Advisor' => ['Advisor', AdvisorService::class];
         yield 'Alerts' => ['Alerts', AlertsService::class];
-        yield 'Presences' => ['Presences', PresencesService::class];
         yield 'Project' => ['Project', ProjectService::class];
         yield 'Projects' => ['Projects', ProjectsService::class];
         yield 'GraphQL' => ['GraphQL', GraphQLService::class];
@@ -152,7 +150,7 @@ final class SpecParityTest extends TestCase
     {
         $rustOnly = static fn (array $methods) => \array_filter($methods, ParametersTest::rustOnly(...), ARRAY_FILTER_USE_KEY);
 
-        $declared = \array_filter(\array_map($rustOnly, ParametersTest::methods([RustRoutes::users(), RustRoutes::storage(), RustRoutes::module('teams'), RustRoutes::module('locale'), RustRoutes::module('avatars'), RustRoutes::module('messaging'), RustRoutes::module('videos'), RustRoutes::module('tokens')])));
+        $declared = \array_filter(\array_map($rustOnly, ParametersTest::methods([RustRoutes::users(), RustRoutes::storage(), RustRoutes::module('teams'), RustRoutes::module('locale'), RustRoutes::module('avatars'), RustRoutes::module('messaging'), RustRoutes::module('videos'), RustRoutes::module('tokens'), RustRoutes::module('presences'), RustRoutes::module('notifications')])));
         $locked = \array_filter(\array_map($rustOnly, ParametersTest::locked()));
 
         $this->assertNotEmpty($declared);

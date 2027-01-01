@@ -472,7 +472,8 @@ fn doc_to_schedule(doc: &Document) -> ScheduleRow {
     }
 }
 
-fn doc_to_project(doc: &Document) -> ProjectRecord {
+/// Project fields used by the scheduler and by dispatch-time access tracking.
+pub fn doc_to_project(doc: &Document) -> ProjectRecord {
     let created_at = doc
         .created_at()
         .map(|raw| parse_datetime(raw).map(format_tz).unwrap_or_else(|| raw.to_owned()))

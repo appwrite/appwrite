@@ -17,7 +17,7 @@ use bytes::Bytes;
 use utopia_async::io::{AsyncReadExt, AsyncSeekExt};
 use utopia_async::sync::mpsc;
 use utopia_http::{Aborted, Response, StatusCode};
-use utopia_storage::{Device, DeviceType, Sink};
+use utopia_storage::{Body, Device, DeviceType, Sink};
 
 /// `APP_STORAGE_READ_BUFFER`: the most of a file sent in one piece.
 const READ_BUFFER: u64 = 20 * 1000 * 1000;
@@ -61,6 +61,19 @@ impl Artifact {
             .await
             .map_err(|error| Error::internal(error.to_string()))?;
         Ok(file.map(|(file, size)| Self { source: Source::Local(file), size }))
+    }
+
+    /// The file's size as read from the opened file or its storage metadata.
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    /// The already validated local file as a stream for a storage write.
+    pub fn local_body(self) -> Option<Body> {
+        match self.source {
+            Source::Local(file) => Some(Body::from_reader(utopia_async::fs::File::from_std(file))),
+            Source::Remote(_, _) => None,
+        }
     }
 
     /// Hands `length` bytes from `offset` to `sink`.

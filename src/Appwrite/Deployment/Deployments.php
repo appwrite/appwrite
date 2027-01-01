@@ -15,6 +15,7 @@ use Executor\Executor;
 use OpenRuntimes\Orchestrator\Enum\ArchiveCompression;
 use OpenRuntimes\Orchestrator\Enum\CallbackEvent;
 use OpenRuntimes\Orchestrator\Enum\ReadFormat;
+use OpenRuntimes\Orchestrator\Exception\ApiException;
 use OpenRuntimes\Orchestrator\Jobs;
 use OpenRuntimes\Orchestrator\Model\Artifact\ArchiveArtifact;
 use OpenRuntimes\Orchestrator\Model\Artifact\CloneArtifact;
@@ -78,7 +79,33 @@ readonly class Deployments
         protected Document $project,
         private array $platform,
         private BuildPublisher $publisherForBuilds,
+        private bool $worker = false,
     ) {
+    }
+
+    /** The worker records failure, duration and usage together. */
+    public function forWorker(): static
+    {
+        return clone($this, ['worker' => true]);
+    }
+
+    /** Check the worker's snapshot and advance the same row under its write lock. */
+    public static function transitionBuild(Database $database, Document $attempt, Document $changes): ?Document
+    {
+        return $database->withTransaction(static function () use ($database, $attempt, $changes): ?Document {
+            $current = $database->getDocument('deployments', $attempt->getId(), forUpdate: true);
+            if ($current->isEmpty()
+                || $current->getSequence() !== $attempt->getSequence()
+                || $current->getAttribute('status') !== $attempt->getAttribute('status')
+                || $current->getAttribute('buildStartedAt') !== $attempt->getAttribute('buildStartedAt')
+                || $current->getAttribute('buildPath') !== $attempt->getAttribute('buildPath')
+                || $current->getAttribute('buildEndedAt') !== $attempt->getAttribute('buildEndedAt')
+                || $current->getAttribute('buildDuration') !== $attempt->getAttribute('buildDuration')) {
+                return null;
+            }
+
+            return $database->updateDocument('deployments', $current->getId(), $changes);
+        });
     }
 
     /** The same service bound to another project. */
@@ -253,6 +280,9 @@ readonly class Deployments
         // Values stored before root directories were validated may still leave the repository
         if (!(new Directory(\PHP_INT_MAX))->isValid($rootDirectory)) {
             $message = 'Root directory must stay inside the repository.';
+            if ($this->worker) {
+                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, $message);
+            }
             $this->dbForProject->updateDocuments('deployments', new Document([
                 'status' => 'failed',
                 'buildLogs' => "\n{$message}\n",
@@ -353,18 +383,34 @@ readonly class Deployments
 
     private function submit(Document $resource, Document $deployment, int $timeout, ?array $source): Document
     {
-        // The caller may have been holding this deployment for a while (the
-        // Builds worker pushes a template commit first), so its status is stale
-        // by now — dropping it keeps upload() from writing a cancel away, and
-        // the queued transition below is guarded instead.
-        $deployment->removeAttribute('status');
-        $deployment = $this->upload($resource, $deployment);
+        $attempt = $deployment;
+        if ($this->worker) {
+            if ($attempt->getAttribute('status') !== 'processing') {
+                throw new \RuntimeException('Deployment claim changed.');
+            }
+            // Only persist the source fields. A stale copy must not overwrite
+            // the status or the start time of another attempt.
+            $sourceFields = ['providerRootDirectory', 'sourcePath', 'sourceSize', 'totalSize', 'sourceChunksTotal', 'sourceChunksUploaded'];
+            $fields = \array_intersect_key($deployment->getArrayCopy(), \array_flip($sourceFields));
+            if (self::transitionBuild($this->dbForProject, $attempt, new Document($fields)) === null) {
+                throw new \RuntimeException('Deployment claim changed.');
+            }
+        } else {
+            // The caller's copy may predate a cancellation.
+            $deployment->removeAttribute('status');
+            $deployment = $this->upload($resource, $deployment);
+        }
 
         // Refused before it is queued: the deployment is left failed with the
         // reason, the active deployment stays live and no job is submitted.
-        $this->enforceAdmission($resource, $deployment);
+        if ($this->worker) {
+            static::assertBuildable($resource);
+            $this->admit($resource, $deployment);
+        } else {
+            $this->enforceAdmission($resource, $deployment);
+        }
 
-        $queued = $this->dbForProject->updateDocuments('deployments', new Document([
+        $changes = new Document([
             'status' => 'waiting',
             'buildPath' => static::buildPath($this->project->getId(), $deployment->getId()),
             // Build time is billed from here, so setup and source download count.
@@ -373,17 +419,23 @@ readonly class Deployments
             'buildDuration' => null,
             'buildEndedAt' => null,
             'adapter' => '',
-        ]), [
-            Query::equal('$id', [$deployment->getId()]),
-            Query::notEqual('status', 'canceled'),
         ]);
-
-        $deployment = $this->dbForProject->getDocument('deployments', $deployment->getId());
-
-        // Canceled before it could be queued: leave it canceled, submit nothing,
-        // and leave the currently active deployment alone.
-        if ($queued === 0) {
-            return $deployment;
+        if ($this->worker) {
+            $deployment = self::transitionBuild($this->dbForProject, $attempt, $changes);
+            if ($deployment === null) {
+                throw new \RuntimeException('Deployment claim changed.');
+            }
+            // Keep the failure guard tied to the phase this worker won.
+            $attempt->setAttributes($deployment->getArrayCopy());
+        } else {
+            $queued = $this->dbForProject->updateDocuments('deployments', $changes, [
+                Query::equal('$id', [$deployment->getId()]),
+                Query::notEqual('status', 'canceled'),
+            ]);
+            $deployment = $this->dbForProject->getDocument('deployments', $deployment->getId());
+            if ($queued === 0) {
+                return $deployment;
+            }
         }
 
         // Claiming activation takes it away from the other pending deployments,
@@ -391,19 +443,39 @@ readonly class Deployments
         // live. Hand the claim back to exactly the deployments it was taken
         // from, and stop before submitting a job for a canceled deployment.
         $deactivated = $this->deactivateOthers($resource, $deployment);
-        if ($deactivated !== [] && $this->status($deployment->getId()) === 'canceled') {
+        if (($this->worker || $deactivated !== []) && $this->status($deployment->getId()) === 'canceled') {
             foreach ($deactivated as $other) {
                 $this->dbForProject->updateDocument('deployments', $other, new Document([
                     'activate' => true,
                 ]));
             }
 
+            if ($this->worker) {
+                throw new \RuntimeException('Deployment canceled.');
+            }
             return $this->dbForProject->getDocument('deployments', $deployment->getId());
         }
 
         try {
-            $this->jobs->create(...static::payload($this->project, $resource, $deployment, $this->platform, $timeout, $source));
+            $payload = static::payload($this->project, $resource, $deployment, $this->platform, $timeout, $source);
+            try {
+                $this->jobs->create(...$payload);
+            } catch (ApiException $error) {
+                if (!$this->worker || $error->statusCode !== 409) {
+                    throw $error;
+                }
+
+                // Jobs returns the original job ID, including its case.
+                $id = static::id($this->project->getId(), $deployment->getId());
+                if ($payload['id'] !== $id || $this->jobs->get($id)->id !== $id) {
+                    throw $error;
+                }
+            }
         } catch (\Throwable $error) {
+            if ($this->worker) {
+                throw $error;
+            }
+
             // A refused variable key is the owner's to fix, so the build log
             // carries the actual reason; anything else stays a generic
             // internal error.

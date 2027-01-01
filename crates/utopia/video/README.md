@@ -151,7 +151,7 @@ cargo fmt --all --check
 
 ### Compare with PHP
 
-The crate ports `packages/video`. `tests/commands.rs` holds the ffmpeg commands, which are those the PHP library builds except where the [crate documentation](https://github.com/appwrite/appwrite/blob/main/crates/utopia/video/src/lib.rs) lists a difference.
+The crate ports the PHP library [utopia-php/video](https://github.com/utopia-php/video). `tests/commands.rs` holds the ffmpeg commands, which are those the PHP library builds except where the [crate documentation](https://github.com/appwrite/appwrite/blob/main/crates/utopia/video/src/lib.rs) lists a difference.
 
 ## License
 

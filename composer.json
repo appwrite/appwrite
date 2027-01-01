@@ -54,7 +54,6 @@
             "Utopia\\Mqtt\\": "packages/mqtt/src",
             "Utopia\\NATS\\": "packages/nats/src",
             "Utopia\\OpenAPI\\": "packages/openapi/src",
-            "Utopia\\Orchestration\\": "packages/orchestration/src",
             "Utopia\\Platform\\": "packages/platform/src",
             "Utopia\\Pools\\": "packages/pools/src",
             "Utopia\\Psr7\\": "packages/psr7/src",
@@ -72,7 +71,6 @@
             "Utopia\\UserAgent\\": "packages/user-agent/src",
             "Utopia\\Validator\\": "packages/validators/src",
             "Utopia\\VCS\\": "packages/vcs/src",
-            "Utopia\\Video\\": "packages/video/src",
             "Utopia\\WebSocket\\": "packages/websocket/src"
         },
         "files": [
@@ -113,7 +111,6 @@
             "Utopia\\Mqtt\\Tests\\": "packages/mqtt/tests",
             "Utopia\\NATS\\Tests\\": "packages/nats/tests",
             "Utopia\\OpenAPI\\Tests\\": "packages/openapi/tests",
-            "Utopia\\Orchestration\\Tests\\": "packages/orchestration/tests",
             "Utopia\\Platform\\Tests\\": "packages/platform/tests",
             "Utopia\\Pools\\Tests\\": "packages/pools/tests",
             "Utopia\\Psr7\\Tests\\": "packages/psr7/tests",
@@ -131,7 +128,6 @@
             "Utopia\\UserAgent\\Tests\\": "packages/user-agent/tests",
             "Utopia\\Validator\\Tests\\": "packages/validators/tests",
             "Utopia\\VCS\\Tests\\": "packages/vcs/tests",
-            "Utopia\\Video\\Tests\\": "packages/video/tests",
             "Utopia\\WebSocket\\Tests\\": "packages/websocket/tests"
         }
     },
@@ -236,7 +232,6 @@
         "utopia-php/mqtt": "*",
         "utopia-php/nats": "*",
         "utopia-php/openapi": "*",
-        "utopia-php/orchestration": "*",
         "utopia-php/platform": "*",
         "utopia-php/pools": "*",
         "utopia-php/psr7": "*",
@@ -254,7 +249,6 @@
         "utopia-php/user-agent": "*",
         "utopia-php/validators": "*",
         "utopia-php/vcs": "*",
-        "utopia-php/video": "*",
         "utopia-php/websocket": "*"
     }
 }

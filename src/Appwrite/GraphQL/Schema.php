@@ -99,7 +99,7 @@ class Schema
         $rustStorage = System::getEnv('_APP_RUST_STORAGE_ENDPOINT', '') ?: $rustGraphql;
         $declared = [];
         if ($rustGraphql !== '') {
-            foreach ([...RustRoutes::users(), ...RustRoutes::module('teams'), ...RustRoutes::module('locale'), ...RustRoutes::module('messaging'), ...RustRoutes::edition()] as $route) {
+            foreach ([...RustRoutes::users(), ...RustRoutes::module('teams'), ...RustRoutes::module('locale'), ...RustRoutes::module('messaging'), ...RustRoutes::module('presences'), ...RustRoutes::module('notifications'), ...RustRoutes::edition()] as $route) {
                 $declared[$route->getMethod() . ' ' . $route->getPath()] = $route;
             }
         }

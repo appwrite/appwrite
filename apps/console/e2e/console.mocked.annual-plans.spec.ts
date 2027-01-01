@@ -238,6 +238,11 @@ test.describe('annual plans', () => {
 
     // Test for SUCCESS: monthly first, saying what a year would save.
     await expect(interval(page, 'Monthly')).toBeChecked()
+    await expect(
+      page
+        .getByRole('radiogroup', { name: 'Billing interval' })
+        .getByRole('radio'),
+    ).toHaveText(['Monthly', /^Annual/])
     await expect(interval(page, 'Annual')).toContainText('Save 20%')
     // The hero card and the closing card.
     await expect(page.getByText('$25', { exact: true })).toHaveCount(2)

@@ -1,0 +1,29 @@
+[package]
+name = "worker-alerts"
+description = "Appwrite's alerts queue worker."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "BSD-3-Clause"
+repository = "https://github.com/appwrite/appwrite"
+publish = false
+
+[workspace]
+
+[dependencies]
+appwrite-alerts = { path = "../../crates/appwrite/alerts" }
+appwrite-core = { path = "../../crates/appwrite/core" }
+appwrite-worker = { path = "../../crates/appwrite/worker" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt"] }
+utopia-clickhouse = { path = "../../crates/utopia/clickhouse" }
+utopia-config = { path = "../../crates/utopia/config" }
+utopia-dsn = { path = "../../crates/utopia/dsn" }
+utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
+utopia-span = { path = "../../crates/utopia/span" }
+utopia-system = { path = "../../crates/utopia/system" }
+utopia-validators = { path = "../../crates/utopia/validators" }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

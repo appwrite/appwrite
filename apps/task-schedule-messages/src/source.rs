@@ -7,6 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
+use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex};
 
 use time::OffsetDateTime;
@@ -38,6 +39,15 @@ pub trait MessagePolicy: Send + Sync {
         resource_type: &str,
         resource_id: &str,
     ) -> impl Future<Output = Result<bool, String>> + Send;
+
+    /// Recheck current policy immediately before enqueue, even for an already registered message.
+    /// Continue with the project to credit for access, or break with a reason to skip publication.
+    fn before_publish(
+        &self,
+        schedule: &ScheduledMessage,
+    ) -> impl Future<Output = Result<ControlFlow<&'static str, ProjectRecord>, String>> + Send {
+        std::future::ready(Ok(ControlFlow::Continue(schedule.project.clone())))
+    }
 
     /// Records that `project` was active at `now`. A failure is reported and never holds a message back.
     fn record_access(

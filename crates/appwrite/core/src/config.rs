@@ -616,7 +616,7 @@ fn domain_list(value: &str) -> Vec<String> {
 }
 
 /// Usage always uses its own connection, even when execution storage is overridden.
-pub(crate) fn usage_dsn() -> String {
+pub fn usage_dsn() -> String {
     if let Some(dsn) = env("_APP_CONNECTIONS_DB_USAGE") {
         return dsn;
     }

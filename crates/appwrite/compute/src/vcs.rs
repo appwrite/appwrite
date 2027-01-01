@@ -1,5 +1,7 @@
 //! The Git provider a resource is linked to: its client (`Appwrite\Vcs\Factory`), the repository
 //! (`Compute\Base::resolveInstallationRepository()`) and the link itself.
+use std::sync::Arc;
+
 use crate::locks::Lock;
 use appwrite_core::config::Config;
 use appwrite_core::database::documents::{Attributes, sequence_text, strings};
@@ -32,6 +34,15 @@ pub fn is_configured(config: &Config, installation: &Document) -> bool {
 
 /// `$vcsFactory->fromInstallation($installation)`.
 pub async fn adapter(context: &ActionContext<'_>, installation: &Document) -> Result<Box<dyn Git>> {
+    adapter_for(context.config(), context.cache(), installation).await
+}
+
+/// Creates an installation client for a worker or an API request.
+pub async fn adapter_for(
+    config: &Config,
+    cache: Arc<utopia_cache::Cache>,
+    installation: &Document,
+) -> Result<Box<dyn Git>> {
     if installation.is_empty() {
         return Err(Error::new(ErrorType::InstallationNotFound));
     }
@@ -51,7 +62,7 @@ pub async fn adapter(context: &ActionContext<'_>, installation: &Document) -> Re
         return Err(Error::new(ErrorType::InstallationNotFound));
     }
 
-    let (vcs, cache) = (&context.config().vcs, context.cache());
+    let vcs = &config.vcs;
     let (mut adapter, private_key, app_id): (Box<dyn Git>, &str, &str) = match provider.as_str() {
         "github" => (Box::new(GitHub::new(cache)), vcs.github_private_key.expose(), &vcs.github_app_id),
         "gitlab" => {

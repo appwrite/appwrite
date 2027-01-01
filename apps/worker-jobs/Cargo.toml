@@ -1,0 +1,18 @@
+[package]
+name = "worker-jobs"
+description = "Applies orchestrator build callbacks to Appwrite deployments"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "BSD-3-Clause"
+repository = "https://github.com/appwrite/appwrite"
+publish = false
+
+[workspace]
+
+[dependencies]
+appwrite-jobs = { path = "../../crates/appwrite/jobs" }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

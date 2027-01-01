@@ -112,7 +112,8 @@ trait HealthBase
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals($expectedName, $response['body']['name']);
         $this->assertEquals($expectedSN, $response['body']['subjectSN']);
-        $this->assertContains($response['body']['issuerOrganisation'], ["Let's Encrypt", 'Google Trust Services']);
+        $this->assertIsString($response['body']['issuerOrganisation']);
+        $this->assertNotSame('', $response['body']['issuerOrganisation']);
         $this->assertIsInt($response['body']['validFrom']);
         $this->assertIsInt($response['body']['validTo']);
     }

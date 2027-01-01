@@ -501,7 +501,7 @@ impl Databases {
     }
 
     /// [`Databases::tenant`] for a database on a product's own server; `None` when `dsn` names none.
-    pub(crate) async fn product(
+    pub async fn product(
         &self,
         dsn: &str,
         project: &Project,

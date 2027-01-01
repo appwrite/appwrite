@@ -1616,7 +1616,8 @@ test.describe('videos (mocked API)', () => {
    * Another site, holding the player page in a frame as an embed code does.
    * It is a real page on the loopback address, under its own origin: Chrome
    * refuses a frame of a local page inside one it cannot place on the local
-   * network, which is what a mocked response looks like.
+   * network, which is what a mocked response looks like. It is taller than the
+   * window, so it scrolls.
    */
   const embeddingSites: Server[] = []
   async function serveEmbeddingSite(src: string): Promise<string> {
@@ -1630,7 +1631,8 @@ test.describe('videos (mocked API)', () => {
   allow="autoplay; fullscreen; picture-in-picture"
   allowfullscreen
   style="width:100%;aspect-ratio:16/9;border:0;"
-></iframe>`)
+></iframe>
+<div style="height:200vh"></div>`)
     })
     embeddingSites.push(site)
     await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve))
@@ -1793,6 +1795,26 @@ test.describe('videos (mocked API)', () => {
         expect(adminRequests(calls)).toEqual([])
       })
     }
+
+    test(`scrolls the site around an embedded player (${output})`, async ({
+      page,
+    }) => {
+      const { player } = await openPlayer(
+        page,
+        PUBLIC_VIDEO,
+        'guest',
+        'embedded',
+      )
+      await expectPlaying(player)
+      const scrollY = () => page.evaluate(() => window.scrollY)
+
+      // The player has nothing to scroll, so the wheel moves the page.
+      await page.locator('iframe').hover()
+      await page.mouse.wheel(0, 150)
+      await expect.poll(scrollY).toBe(150)
+      await page.mouse.wheel(0, -150)
+      await expect.poll(scrollY).toBe(0)
+    })
   }
 
   // Shaka lets go of the `<video>` asynchronously. A stream loaded into it

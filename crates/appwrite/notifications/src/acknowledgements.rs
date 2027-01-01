@@ -39,7 +39,7 @@ pub async fn sync_alert(
     Ok(())
 }
 
-async fn update(db: &Database, changes: Document, queries: Vec<Query>) -> Result<Vec<Notification>> {
+pub(super) async fn update(db: &Database, changes: Document, queries: Vec<Query>) -> Result<Vec<Notification>> {
     let mut updated = Vec::new();
     let mut collect = |(row, _): (Document, Option<Document>)| {
         updated.push(Notification::from(&row));

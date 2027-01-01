@@ -5,7 +5,8 @@ use crate::http::*;
 
 mod steps;
 
-use steps::{MAX_REPEAT, Step};
+use crate::escalations::Step;
+use steps::MAX_REPEAT;
 
 const COLLECTION: &str = "escalations";
 

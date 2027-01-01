@@ -209,6 +209,7 @@ final class UnconfirmedCommitTest extends TestCase
             $this->database,
             static fn (): bool => false,
             $this->createStub(Deployments::class),
+            new FakeLocks(),
         );
 
         $this->assertCanceledOnce();

@@ -93,7 +93,13 @@ fn owned(document: &Document, key: &str, owner: &str) -> bool {
 
 /// The document of `collection` with the chosen ID in `scope`, when its `key` says it belongs
 /// there. Authorization is skipped.
-async fn stored(db: &Database, collection: &str, key: &str, scope: &str, chosen: &str) -> Result<Option<Document>> {
+pub(super) async fn stored(
+    db: &Database,
+    collection: &str,
+    key: &str,
+    scope: &str,
+    chosen: &str,
+) -> Result<Option<Document>> {
     let id = stored_id(scope, chosen);
     let document = db.authorization().skip(db.get_document(collection, &id, Vec::new(), false)).await?;
     Ok(owned(&document, key, scope).then_some(document))

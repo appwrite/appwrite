@@ -9,7 +9,7 @@ use std::collections::hash_map::Entry;
 use http::StatusCode;
 use serde_json::Value as Json;
 use utopia_database::value::{ArrayKey, Str, list};
-use utopia_database::{Array, Authorization, Database, Document, PermissionType, Value};
+use utopia_database::{Array, Authorization, Database, Document, PermissionType, Query, Value};
 use utopia_http::Response;
 use utopia_validators::object::{ArrayList, Input, Type, Validator, Verdict};
 
@@ -20,6 +20,7 @@ use appwrite_core::{Error, ErrorType, Result};
 use crate::Api;
 use crate::api::{self, Parents};
 use crate::http::database_fields::Field;
+use crate::http::databases::collections::documents::bulk::{query_has_join, reject_staged_joins};
 use crate::staging;
 use crate::unported::Unported;
 use crate::write::{self, PermissionsParam};
@@ -214,7 +215,7 @@ pub(crate) async fn stage(
                     format!("Bulk operations are not supported for {} with relationship attributes", api.group_param()),
                 ));
             }
-            let data = bulk_data(context, action, &operation["data"])?;
+            let data = bulk_data(context, api, action, &operation["data"])?;
             let id = operation.get(api.resource_param()).and_then(Json::as_str);
             known.push(staging::log(parents, &transaction, id, action, data));
             continue;
@@ -344,7 +345,7 @@ fn normalize_permissions(context: &ActionContext<'_>, data: &mut Array) -> Resul
 }
 
 /// PHP stages one log per bulk operation, with generated create IDs and expanded grants.
-fn bulk_data(context: &ActionContext<'_>, action: &str, data: &Json) -> Result<Array> {
+fn bulk_data(context: &ActionContext<'_>, api: Api, action: &str, data: &Json) -> Result<Array> {
     if matches!(action, "bulkCreate" | "bulkUpsert") {
         let prepare = |input: &Json| -> Result<Value> {
             let mut value = Value::from_json(input);
@@ -365,6 +366,17 @@ fn bulk_data(context: &ActionContext<'_>, action: &str, data: &Json) -> Result<A
         };
     }
 
+    let operation = if action == "bulkUpdate" { "updates" } else { "deletes" };
+    reject_staged_joins(api, operation, || {
+        let is_join = |query: &Json| {
+            query.as_str().and_then(|query| Query::parse(query, false).ok()).is_some_and(|query| query_has_join(&query))
+        };
+        match &data["queries"] {
+            Json::Array(queries) => queries.iter().any(is_join),
+            Json::Object(queries) => queries.values().any(is_join),
+            _ => false,
+        }
+    })?;
     let Value::Array(mut data) = Value::from_json(data) else {
         return Err(Error::new(ErrorType::GeneralBadRequest));
     };

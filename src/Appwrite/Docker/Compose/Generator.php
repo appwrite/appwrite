@@ -61,7 +61,7 @@ class Generator
      * Extend a list when its lane runs that module's suites.
      */
     private const array RUST_TESTED = [
-        'mongodb' => ['users'],
+        'mongodb' => ['account', 'users'],
     ];
 
     private const array LOCAL_VOLUME_PREPENDS = [

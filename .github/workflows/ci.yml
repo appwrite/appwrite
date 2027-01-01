@@ -50,10 +50,13 @@ jobs:
       worker-builds: ${{ steps.filter.outputs.worker-builds }}
       worker-executions: ${{ steps.filter.outputs.worker-executions }}
       worker-functions: ${{ steps.filter.outputs.worker-functions }}
+      worker-jobs: ${{ steps.filter.outputs.worker-jobs }}
       worker-mails: ${{ steps.filter.outputs.worker-mails }}
+      worker-alerts: ${{ steps.filter.outputs.worker-alerts }}
       worker-maintenance: ${{ steps.filter.outputs.worker-maintenance }}
       worker-screenshots: ${{ steps.filter.outputs.worker-screenshots }}
       worker-videos: ${{ steps.filter.outputs.worker-videos }}
+      worker-notifications: ${{ steps.filter.outputs.worker-notifications }}
       worker-webhooks: ${{ steps.filter.outputs.worker-webhooks }}
       services: ${{ steps.matrix.outputs.services }}
       shared: ${{ steps.matrix.outputs.shared }}
@@ -633,15 +636,6 @@ jobs:
           tools: composer:v2
           coverage: none
 
-      # video's e2e tier drives a real encoder. Ubuntu's ffmpeg is the 6.1 line, older than
-      # the 8.1 the worker image builds; the one test that needs a newer option skips on it.
-      - name: Install ffmpeg
-        if: env.PACKAGE == 'video'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
-          ffmpeg -version | head -n 1
-
       - name: Download the utopia extension
         if: matrix.extension
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -835,6 +829,11 @@ jobs:
               cargo fmt --all --check --manifest-path apps/worker-builds/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-builds/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-builds/Cargo.toml &&
+              cargo fmt --all --check --manifest-path apps/worker-jobs/Cargo.toml &&
+              cargo clippy --manifest-path apps/worker-jobs/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo fmt --all --check --manifest-path apps/worker-alerts/Cargo.toml &&
+              cargo clippy --manifest-path apps/worker-alerts/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/worker-alerts/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/worker-maintenance/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-maintenance/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-maintenance/Cargo.toml &&
@@ -844,8 +843,11 @@ jobs:
               cargo fmt --all --check --manifest-path apps/worker-videos/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-videos/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-videos/Cargo.toml -- --include-ignored &&
+              cargo fmt --all --check --manifest-path apps/worker-notifications/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/worker-webhooks/Cargo.toml &&
+              cargo clippy --manifest-path apps/worker-notifications/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo clippy --manifest-path apps/worker-webhooks/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/worker-notifications/Cargo.toml &&
               cargo test --locked --manifest-path apps/worker-webhooks/Cargo.toml
               ;;
             tests)
@@ -927,7 +929,7 @@ jobs:
           SAME_REPO: ${{ needs.changes.outputs.same-repo }}
         run: |
           if [ "$SAME_REPO" != true ] || ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-schedule-messages apps/task-stats-resources apps/worker-builds apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-maintenance apps/worker-screenshots apps/worker-videos apps/worker-webhooks apps/task-schedule-maintenance app/config/frameworks.json app/config/locale/templates app/config/locale/languages.json; then
+            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-schedule-messages apps/task-stats-resources apps/worker-builds apps/worker-executions apps/worker-functions apps/worker-jobs apps/worker-mails apps/worker-alerts apps/worker-maintenance apps/worker-screenshots apps/worker-videos apps/worker-notifications apps/worker-webhooks apps/task-schedule-maintenance app/config/frameworks.json app/config/locale/templates app/config/locale/languages.json; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -1118,6 +1120,22 @@ jobs:
                 VERSION=dev
                 ${{ (needs.changes.outputs.worker-functions == 'true' || needs.changes.outputs.same-repo != 'true') && steps.rust.outputs.arguments || '' }}
 
+          - name: Build and push worker-jobs
+            if: matrix.group == 'Workers'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f
+            with:
+              context: .
+              file: apps/worker-jobs/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-jobs-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-jobs
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-jobs
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-jobs,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ (needs.changes.outputs.worker-jobs == 'true' || needs.changes.outputs.same-repo != 'true') && steps.rust.outputs.arguments || '' }}
+
           - name: Build and push worker-mails
             if: matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
@@ -1133,6 +1151,22 @@ jobs:
               build-args: |
                 VERSION=dev
                 ${{ (needs.changes.outputs.worker-mails == 'true' || needs.changes.outputs.same-repo != 'true') && steps.rust.outputs.arguments || '' }}
+
+          - name: Build and push worker-alerts
+            if: matrix.group == 'Workers'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/worker-alerts/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-alerts-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-alerts
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-alerts
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-alerts,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ (needs.changes.outputs.worker-alerts == 'true' || needs.changes.outputs.same-repo != 'true') && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-maintenance
             if: matrix.group == 'Media and maintenance'
@@ -1181,6 +1215,22 @@ jobs:
               build-args: |
                 VERSION=dev
                 ${{ (needs.changes.outputs.worker-videos == 'true' || needs.changes.outputs.same-repo != 'true') && steps.rust.outputs.arguments || '' }}
+
+          - name: Build and push worker-notifications
+            if: matrix.group == 'Workers'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f
+            with:
+              context: .
+              file: apps/worker-notifications/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-notifications-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-notifications
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-notifications
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-notifications,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ (needs.changes.outputs.worker-notifications == 'true' || needs.changes.outputs.same-repo != 'true') && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-webhooks
             if: matrix.group == 'Workers'
@@ -3051,7 +3101,8 @@ jobs:
     env:
       # The PHP lanes run the Rust API for the retired modules only (appwrite_server::RETIRED);
       # it declines every other module, which its fallback sends to PHP.
-      _APP_RUST_MODULES: retired
+      _APP_RUST_MODULES: ${{ matrix.database == 'MongoDB' && matrix.service.name == 'Identity' && 'all' || 'retired' }}
+      _APP_RUST_ROUTES_DISABLED: ${{ matrix.database == 'MongoDB' && matrix.service.name == 'Identity' && 'databases,functions,sites' || '' }}
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
       # Permit the 100 MiB native read/overwrite regression in Storage.
       _APP_STORAGE_LIMIT: 134217728

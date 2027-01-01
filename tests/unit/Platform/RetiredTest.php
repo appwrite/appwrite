@@ -79,6 +79,32 @@ final class RetiredTest extends TestCase
             $this->assertSame($retired, Retired::serves(new Request($tokens)), $uri);
         }
 
+        $presences = new SwooleRequest();
+        foreach ([
+            ['GET', '/v1/presences', true],
+            ['HEAD', '/v1/presences/p', true],
+            ['PUT', '/v1/presences/p?environment=e', true],
+            ['PATCH', '/v1/presences/p', true],
+            ['DELETE', '/v1/presences/p', true],
+            ['GET', '/v1/presences/usage', true],
+            ['GET', '/v1/presencesx/p', false],
+        ] as [$method, $uri, $retired]) {
+            $presences->server = ['request_method' => $method, 'request_uri' => $uri];
+            $this->assertSame($retired, Retired::serves(new Request($presences)), $uri);
+        }
+
+        $notifications = new SwooleRequest();
+        foreach ([
+            ['GET', '/v1/notifications', true],
+            ['PATCH', '/v1/notifications', true],
+            ['PATCH', '/v1/notifications/n', true],
+            ['GET', '/v1/notifications/logos/appwrite?theme=dark', true],
+            ['GET', '/v1/notificationsx/n', false],
+        ] as [$method, $uri, $retired]) {
+            $notifications->server = ['request_method' => $method, 'request_uri' => $uri];
+            $this->assertSame($retired, Retired::serves(new Request($notifications)), $uri);
+        }
+
         $teams = new SwooleRequest();
         foreach ([
             '' => ['GET', 'HEAD', 'POST'],

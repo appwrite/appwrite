@@ -293,7 +293,7 @@ shared:
   - 'src/Appwrite/Auth/{EncryptionKey,JobsSecret,Key}.php'
   - 'src/Appwrite/{Migration,SDK}/**'
   - 'src/Appwrite/{Abuse,Advisor,Bus,ClickHouse,Console,Database,Deletes,Deployment,Detector,Docker,Event,Execution,Extend,Filter,Functions,Geo,Hooks,Installer,Locale,Locking,Logs,Network,OpenSSL,Promises,PubSub,Reference,Reviews,SMTP,Screenshots,Task,Template,Transformation,URL,Utopia,Vcs,Workers}/**'
-  - 'packages/{abuse,analytics,audit,auth,balancer,bus,cache,cdn,circuit-breaker,cli,client,compression,config,console,di,dns,domains,emails,http,image,lock,migration,mqtt,nats,openapi,orchestration,platform,pools,psr7,query,queue,registry,servers,span,storage,system,telemetry,usage,user-agent,validators,websocket}/{src/**,composer.json}'
+  - 'packages/{abuse,analytics,audit,auth,balancer,bus,cache,cdn,circuit-breaker,cli,client,compression,config,console,di,dns,domains,emails,http,image,lock,migration,mqtt,nats,openapi,platform,pools,psr7,query,queue,registry,servers,span,storage,system,telemetry,usage,user-agent,validators,websocket}/{src/**,composer.json}'
   - 'tests/e2e/{Client.php,Scopes/**,Traits/**}'
   - 'Dockerfile'
   - 'docker-compose.yml'
@@ -433,6 +433,14 @@ worker-functions:
   - 'crates/appwrite/runtimes/**'
   - 'crates/utopia/{async,auth,cache,circuit-breaker,client,config,database,dsn,lock,php-std,pools,queue,span,system,telemetry,validators}/**'
 
+worker-jobs:
+  - 'apps/worker-jobs/**'
+  - 'crates/appwrite/**'
+  - 'crates/utopia/**'
+  - 'app/config/**'
+  - 'app/assets/security/10k-common-passwords'
+  - 'Cargo.toml'
+  - 'rust-toolchain.toml'
 worker-mails:
   - 'Cargo.toml'
   - 'rust-toolchain.toml'
@@ -441,6 +449,10 @@ worker-mails:
   - 'crates/utopia/{async,balancer,cdn,circuit-breaker,client,config,dns,domains,dsn,emails,php-std,queue,smtp,span,system,telemetry,validators}/**'
   - 'app/config/locale/templates/**'
 
+worker-alerts:
+  - 'apps/worker-alerts/**'
+  - 'crates/**'
+  - 'app/config/**'
 worker-maintenance:
   - 'Cargo.toml'
   - 'rust-toolchain.toml'
@@ -462,6 +474,14 @@ worker-videos:
   - 'crates/appwrite/{logging,runtimes,worker}/**'
   - 'crates/utopia/{async,auth,cache,circuit-breaker,client,compression,config,database,dsn,mongo,php-std,pools,query,queue,span,storage,system,telemetry,validators,video}/**'
   - 'app/config/locale/languages.json'
+
+worker-notifications:
+  - 'Cargo.toml'
+  - 'Cargo.lock'
+  - 'rust-toolchain.toml'
+  - 'apps/worker-notifications/**'
+  - 'crates/**'
+  - 'app/config/**'
 
 worker-webhooks:
   - 'Cargo.toml'

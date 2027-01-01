@@ -1392,8 +1392,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Weight is required': 'משקל הוא שדה חובה',
   'Weight must be between 0 and 65535': 'המשקל חייב להיות בין 0 ל-65535',
   'What happens next': 'מה קורה בהמשך',
-  "What wasn't working for you? Please share anything that influenced your decision to downgrade. This feedback helps us improve the platform.":
-    'מה לא עבד עבורכם? שתפו כל דבר שהשפיע על ההחלטה שלכם לשנמך. המשוב הזה עוזר לנו לשפר את הפלטפורמה.',
+  "What's the main reason you're moving to Free?":
+    'מה הסיבה העיקרית למעבר שלכם לתוכנית Free?',
   'When to reach out': 'מתי לפנות אלינו',
   'When you renew after the initial term': 'בעת חידוש לאחר התקופה הראשונית',
   'When your additional usage spending (beyond plan limits) reaches':
@@ -1434,7 +1434,7 @@ export const heOrganizationsDictionary: Record<string, string> = {
   "Your default payment method has failed and you don't have a backup method. Please add a new payment method to continue using our services.":
     'אמצעי התשלום שהוגדר כברירת מחדל נכשל ואין לכם אמצעי גיבוי. הוסיפו אמצעי תשלום חדש כדי להמשיך להשתמש בשירותים שלנו.',
   'Your feedback': 'המשוב שלכם',
-  'Could you add a bit more detail? A sentence on what went wrong helps us fix it.': 'תוכלו להוסיף עוד קצת פרטים? משפט על מה שהשתבש עוזר לנו לתקן את זה.',
+  'Could you add a bit more detail? For example, what changed for you?': 'אפשר להוסיף עוד קצת פרטים? למשל, מה השתנה אצלכם?',
   'How likely are you to recommend Appwrite to someone else?': 'עד כמה סביר שתמליצו על Appwrite למישהו אחר?',
   'Not likely': 'לא סביר',
   'Very likely': 'סביר מאוד',

@@ -1,6 +1,7 @@
 //! What every worker is configured with, and how a worker loads its own configuration.
 
 use utopia_config::{Environment, Errors, File, Secret, Yaml};
+use utopia_span::Failure;
 
 /// The settings every worker shares. A worker nests it in its own configuration with `#[config]`.
 #[derive(utopia_config::Config, Debug, Clone)]
@@ -29,6 +30,53 @@ pub struct Config {
     /// Server name tagged on Sentry events; falls back to `HOSTNAME`.
     #[key(env = "_APP_LOGGING_SERVICE_IDENTIFIER", path = "logging.service_identifier")]
     pub service_identifier: Option<String>,
+}
+
+/// Queue settings for a dedicated Swoole worker. PHP applies the queue limits to
+/// each child process. A Rust worker applies the combined limits to its executor.
+#[derive(utopia_config::Config, Debug, Clone)]
+pub struct QueueConfig {
+    #[key(env = "_APP_WORKERS_NUM", path = "queue.processes", default = 1)]
+    processes: usize,
+    #[key(env = "_APP_WORKER_MAX_COROUTINES", path = "queue.concurrency")]
+    coroutines: Option<usize>,
+    #[key(env = "_APP_WORKER_PREFETCH", path = "queue.prefetch")]
+    prefetch: Option<usize>,
+    #[key(env = "_APP_WORKER_MAX_IN_FLIGHT", path = "queue.max_in_flight")]
+    max_in_flight: Option<usize>,
+}
+
+/// Configuration for workers with no additional YAML settings.
+#[derive(utopia_config::Config, Debug, Clone)]
+pub struct QueueWorkerConfig {
+    #[config]
+    pub worker: Config,
+    #[config]
+    pub queue: QueueConfig,
+}
+
+impl QueueConfig {
+    /// Returns the active handler ceiling and the additional messages that may
+    /// be held, as accepted by `utopia_queue::Consume::fixed`.
+    pub fn limits(&self, edition: &str, community_coroutines: usize) -> Result<(usize, usize), Failure> {
+        let cloud = edition == "cloud";
+        let coroutines = self.coroutines.unwrap_or(if cloud { 1 } else { community_coroutines }).max(1);
+        let prefetch = self.prefetch.unwrap_or(coroutines);
+        if self.processes == 0 || self.max_in_flight == Some(0) || (cloud && prefetch == 0) {
+            return Err(Failure::new("process.configuration", "Worker process and delivery limits must be positive"));
+        }
+        let capacity = coroutines.saturating_add(prefetch);
+        // Cloud QueueConnections::limits defaults to max(coroutines, prefetch).
+        // CE Jobs::resolve defaults to coroutines + prefetch.
+        let maximum = self.max_in_flight.unwrap_or(if cloud { coroutines.max(prefetch) } else { capacity });
+        let active = coroutines.min(maximum);
+        let held = maximum.min(capacity);
+        let held = held
+            .checked_mul(self.processes)
+            .ok_or_else(|| Failure::new("process.configuration", "Combined worker delivery limits overflow"))?;
+        let active = active * self.processes;
+        Ok((active, held - active))
+    }
 }
 
 /// A worker's configuration: the environment, over the YAML file named as the first argument,

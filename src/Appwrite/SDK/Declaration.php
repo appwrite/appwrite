@@ -24,8 +24,10 @@ use Appwrite\Utopia\Database\Validator\Queries\Languages;
 use Appwrite\Utopia\Database\Validator\Queries\LocaleCodes;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Messages;
+use Appwrite\Utopia\Database\Validator\Queries\Notifications;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
 use Appwrite\Utopia\Database\Validator\Queries\Phones;
+use Appwrite\Utopia\Database\Validator\Queries\Presences;
 use Appwrite\Utopia\Database\Validator\Queries\Providers;
 use Appwrite\Utopia\Database\Validator\Queries\Subscribers;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
@@ -118,6 +120,11 @@ final class Declaration
             'FCM' => new FCMValidator(),
             'Datetime' => new DatetimeValidator(requireDateInFuture: $param['future'] ?? false),
             'FutureDatetime' => new DatetimeValidator(requireDateInFuture: true),
+            'PresenceExpiry' => static fn () => new DatetimeValidator(
+                new \DateTime(),
+                (new \DateTime())->modify('+30 days'),
+                requireDateInFuture: true,
+            ),
             'Integer' => new Integer(),
             'JSONObject' => new JSONObject(),
             'Messages' => new Messages(),
@@ -152,6 +159,8 @@ final class Declaration
             'Buckets' => new Buckets(),
             'Files' => new Files(),
             'FileTokens' => new FileTokens(),
+            'PresencesQueries' => new Presences(),
+            'Notifications' => new Notifications(),
             'VideosQueries' => new Videos(),
             'VideoCaptionsQueries' => new VideoCaptions(),
             'VideoCodecsQueries' => new VideoCodecs(),
