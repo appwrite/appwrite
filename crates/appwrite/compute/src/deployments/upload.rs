@@ -130,6 +130,38 @@ impl CodePart {
     }
 }
 
+/// Deployment archive size in bytes and build timeout in seconds.
+pub struct Budget {
+    pub size: i64,
+    pub timeout: i64,
+}
+
+pub async fn budget(context: &ActionContext<'_>) -> Result<Budget> {
+    let plan = context.plan();
+    // Cloud binds both the archive budget and build timeout to the owning team.
+    if context.config().edition.eq_ignore_ascii_case("cloud")
+        && (plan.is_none()
+            || context.team().await?.is_none_or(|(_, sequence)| sequence != context.project().team_internal_id))
+    {
+        return Err(Error::new(ErrorType::Custom(&appwrite_core::CustomType {
+            name: "billing_plan_not_found",
+            code: 404,
+            description: "Plan not found.",
+            publish: false,
+        })));
+    }
+    let plan = plan.unwrap_or_default();
+    let limit =
+        plan.get("deploymentSize").and_then(Json::as_i64).map(|mb| mb.saturating_mul(1_000_000)).unwrap_or_else(|| {
+            utopia_system::env_or("_APP_COMPUTE_SIZE_LIMIT", "30000000").parse().unwrap_or_default()
+        });
+    let timeout = plan
+        .get("buildTimeout")
+        .and_then(Json::as_i64)
+        .unwrap_or_else(|| utopia_system::env_or("_APP_COMPUTE_BUILD_TIMEOUT", "900").parse().unwrap_or(900));
+    Ok(Budget { size: limit, timeout })
+}
+
 pub async fn upload_code(
     context: &mut ActionContext<'_>,
     resource: &Document,
@@ -160,32 +192,11 @@ pub async fn upload_code(
     } else {
         (unique_id(), 1, 1, file.size.unwrap_or_default())
     };
-    let plan = context.plan();
-    // Cloud binds both the archive budget and build timeout to the owning team.
-    if context.config().edition.eq_ignore_ascii_case("cloud")
-        && (plan.is_none()
-            || context.team().await?.is_none_or(|(_, sequence)| sequence != context.project().team_internal_id))
-    {
-        return Err(Error::new(ErrorType::Custom(&appwrite_core::CustomType {
-            name: "billing_plan_not_found",
-            code: 404,
-            description: "Plan not found.",
-            publish: false,
-        })));
-    }
-    let plan = plan.unwrap_or_default();
-    let limit =
-        plan.get("deploymentSize").and_then(Json::as_i64).map(|mb| mb.saturating_mul(1_000_000)).unwrap_or_else(|| {
-            utopia_system::env_or("_APP_COMPUTE_SIZE_LIMIT", "30000000").parse().unwrap_or_default()
-        });
+    let Budget { size: limit, timeout } = budget(context).await?;
     if limit != 0 && !FileSize::new(limit).is_valid(&Json::from(size)) {
         return Err(Error::new(ErrorType::DeploymentInvalidFileSize));
     }
     let bytes = utopia_async::fs::read(&file.path).await.map_err(|_| Error::new(ErrorType::StorageInvalidFile))?;
-    let timeout = plan
-        .get("buildTimeout")
-        .and_then(Json::as_i64)
-        .unwrap_or_else(|| utopia_system::env_or("_APP_COMPUTE_BUILD_TIMEOUT", "900").parse().unwrap_or(900));
     let site = resource.collection() == "sites";
     let device = device::code(if site { Code::Sites } else { Code::Functions }, &context.project().id)?;
     let path = device.path(&format!("{id}.{}", file.name.rsplit('.').next().unwrap_or_default()));

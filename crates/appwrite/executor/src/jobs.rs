@@ -12,6 +12,12 @@ pub fn build_id(project_id: &str, deployment_id: &str) -> String {
     format!("{}-build", runtime_id(project_id, deployment_id))
 }
 
+#[derive(Debug)]
+pub enum CreateError {
+    Http(u16),
+    Internal(&'static str),
+}
+
 /// The jobs service at `_APP_JOBS_HOST`.
 #[derive(Clone)]
 pub struct Jobs {
@@ -27,26 +33,26 @@ impl Jobs {
     }
 
     /// Submit once. The API propagates conflicts and does not retry an uncertain submission.
-    pub async fn create(&self, body: Vec<u8>) -> Result<(), String> {
+    pub async fn create(&self, body: Vec<u8>) -> Result<(), CreateError> {
         if self.host.is_empty() {
-            return Err("_APP_JOBS_HOST is not configured".to_owned());
+            return Err(CreateError::Internal("_APP_JOBS_HOST is not configured"));
         }
         let mut request =
             self.client.post(format!("{}/v1/jobs", self.host)).header("content-type", "application/json").body(body);
         if !self.secret.is_empty() {
             request = request.header("authorization", format!("Bearer {}", self.secret));
         }
-        let response = request.send().await.map_err(|_| "Jobs submission failed")?;
+        let response = request.send().await.map_err(|_| CreateError::Internal("Jobs submission failed"))?;
         if !response.status().is_success() {
-            return Err(format!("Jobs returned HTTP {}", response.status().as_u16()));
+            return Err(CreateError::Http(response.status().as_u16()));
         }
-        let reply: serde_json::Value =
-            serde_json::from_slice(response.body().as_ref()).map_err(|_| "Invalid Jobs response")?;
+        let reply: serde_json::Value = serde_json::from_slice(response.body().as_ref())
+            .map_err(|_| CreateError::Internal("Invalid Jobs response"))?;
         if reply["id"].as_str().is_none() {
-            return Err("Missing Jobs response ID".to_owned());
+            return Err(CreateError::Internal("Missing Jobs response ID"));
         }
         if !matches!(reply["status"].as_str(), Some("accepted" | "running" | "completed" | "failed" | "cancelled")) {
-            return Err("Invalid Jobs response status".to_owned());
+            return Err(CreateError::Internal("Invalid Jobs response status"));
         }
         Ok(())
     }
