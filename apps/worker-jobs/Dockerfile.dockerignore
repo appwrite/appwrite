@@ -1,0 +1,9 @@
+*
+!Cargo.toml
+!rust-toolchain.toml
+!crates
+!apps/worker-jobs
+!app/config
+!app/assets/fonts/inter-v8-latin-regular.ttf
+!app/assets/security/10k-common-passwords
+**/target

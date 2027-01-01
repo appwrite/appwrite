@@ -334,6 +334,15 @@ fn format_php_float(v: f64) -> String {
     if v.fract() == 0.0 { format!("{}", v as i64) } else { format!("{v}") }
 }
 
+/// Encodes text fields in the multipart format used by Appwrite's internal requests.
+pub fn multipart(fields: &[(&str, &str)]) -> (String, Vec<u8>) {
+    let mut body = BodyMultipart::new();
+    for (name, value) in fields {
+        body.set_str(name, value);
+    }
+    (body.export_header(), body.export_body())
+}
+
 /// Multipart/form-data encoder matching `Appwrite\Utopia\Fetch\BodyMultipart`.
 struct BodyMultipart {
     boundary: String,
