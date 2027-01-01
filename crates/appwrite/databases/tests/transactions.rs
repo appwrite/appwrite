@@ -21,7 +21,7 @@ use support::{
 };
 use utopia_cache::{Adapter, Memory};
 use utopia_database::adapter::pool::Pooled;
-use utopia_database::{Attribute, Collection, Query, Value};
+use utopia_database::{Attribute, Collection, Document, Query, Value};
 use utopia_telemetry::{Kind, MemoryTelemetry};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
@@ -1741,6 +1741,88 @@ async fn bulk_operations_validate_access_and_stage_one_log_per_action() {
     assert_eq!(json["data"]["data"]["$permissions"], json!(["update(\"any\")", "delete(\"any\")"]));
     assert_eq!(stack.get(&format!("{BOOKS}/b3"), &keyed).await.status, 404);
     remove_databases("tx-stage-bulk");
+}
+
+#[utopia_async::test]
+async fn documentsdb_bulk_queries_are_validated_before_staging() {
+    bulk_queries_are_validated_before_staging("tx-documentsdb-bulk-queries", "documentsdb").await;
+}
+
+#[utopia_async::test]
+async fn vectorsdb_bulk_queries_are_validated_before_staging() {
+    bulk_queries_are_validated_before_staging("tx-vectorsdb-bulk-queries", "vectorsdb").await;
+}
+
+async fn bulk_queries_are_validated_before_staging(test: &str, product: &'static str) {
+    let transactions = format!("/v1/{product}/transactions");
+    let documents = format!("/v1/{product}/docs/collections/books/documents");
+    let pools = support::pools(test).await;
+    let seeded = support::seed(&pools).await;
+    if product == "vectorsdb" {
+        let database = Document::from_pairs([("type", Value::from(product))]).unwrap();
+        seeded.db.update_document("databases", "docs", database).await.unwrap();
+    }
+    transaction_collections(&seeded.db).await;
+    let sent = support::Arguments::default();
+    let redis = support::recording_redis(support::Commands::default(), sent.clone());
+    let platform = support::platform_configured(
+        &pools,
+        Arc::new(Memory::new()),
+        redis,
+        None,
+        "self-hosted",
+        Arc::new(appwrite_core::platform::DefaultHooks),
+        |config| {
+            config.development = true;
+            config.ready_routes = true;
+            config.products = vec![(product, true)];
+        },
+    )
+    .await
+    .module(&appwrite_databases::Databases);
+    let stack = Stack { platform, seeded, sent };
+
+    let key = key(&[&format!("{product}.documents.read"), &format!("{product}.documents.write")]);
+    let headers = [("x-appwrite-key", key.as_str())];
+    let created = write(&stack, "POST", &transactions, &headers, json!({})).await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    let id = created.body["$id"].as_str().unwrap();
+    let staged_path = format!("{transactions}/{id}/operations");
+    let join = Query::cross_join("fixture", "related").unwrap();
+    let nested = Query::and([Query::equal("title", ["Preview"]), join.clone()]).to_string().unwrap();
+    let join = join.to_string().unwrap();
+    let valid = json!({
+        "action": "create", "databaseId": "docs", "collectionId": "books",
+        "documentId": "preview", "data": {"title": "Preview"}
+    });
+
+    for (method, action, data, message) in [
+        (
+            "PATCH",
+            "bulkUpdate",
+            json!({"queries": [join], "data": {"title": "Preview"}}),
+            "Join queries are not supported for bulk updates",
+        ),
+        ("DELETE", "bulkDelete", json!({"queries": [nested]}), "Join queries are not supported for bulk deletes"),
+    ] {
+        let mut direct = data.clone();
+        direct["transactionId"] = json!(id);
+        let refused = write(&stack, method, &documents, &headers, direct).await;
+        assert_eq!((refused.status, refused.kind()), (400, "general_query_invalid"), "{}", refused.raw);
+        assert_eq!(refused.body["message"], message);
+        assert_eq!(staged(&stack, id).await, (0, 0));
+
+        let invalid = json!({"action":action,"databaseId":"docs","collectionId":"books","data":data});
+        let refused = write(&stack, "POST", &staged_path, &headers, json!({"operations":[valid,invalid]})).await;
+        assert_eq!((refused.status, refused.kind()), (400, "general_query_invalid"), "{}", refused.raw);
+        assert_eq!(refused.body["message"], message);
+        assert_eq!(staged(&stack, id).await, (0, 0));
+    }
+
+    let accepted = write(&stack, "POST", &staged_path, &headers, json!({"operations":[valid]})).await;
+    assert_eq!(accepted.status, 201, "{}", accepted.raw);
+    assert_eq!(staged(&stack, id).await, (1, 1));
+    remove_databases(test);
 }
 
 /// Unsupported collections and dedicated databases leave earlier operations unstaged.
