@@ -24,6 +24,7 @@ use utopia_system::{env, env_or};
 
 const QUEUE: &str = "v1-notifications";
 const SERVICE: &str = "notifications";
+const FLUSH: Duration = Duration::from_secs(2);
 
 pub type MailPolicy = Box<dyn Fn(&Message<'_>) -> Result<(), DispatchFailure> + Send + Sync>;
 
@@ -47,6 +48,14 @@ pub fn run(config: Config, hooks: Arc<dyn Hooks>, options: Options) -> ExitCode 
     let queue = env_or("_APP_NOTIFICATIONS_QUEUE_NAME", QUEUE);
     let queue = env_or("_APP_QUEUE_NAME", &queue);
     let start = appwrite_worker::span(&common, &queue, "process.start");
+    let meters = match appwrite_worker::meters(&common, SERVICE) {
+        Ok(meters) => meters,
+        Err(error) => {
+            start.finish_with(None, Some(error));
+            Span::flush(FLUSH);
+            return ExitCode::FAILURE;
+        }
+    };
     let code = match serve(&common, &queue, &start, config, hooks, options) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -54,7 +63,10 @@ pub fn run(config: Config, hooks: Arc<dyn Hooks>, options: Options) -> ExitCode 
             ExitCode::FAILURE
         }
     };
-    Span::flush(Duration::from_secs(2));
+    if let Some(meters) = meters {
+        let _ = meters.shutdown();
+    }
+    Span::flush(FLUSH);
     code
 }
 
