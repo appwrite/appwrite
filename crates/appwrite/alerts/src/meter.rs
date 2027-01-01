@@ -9,8 +9,10 @@ use utopia_clickhouse::Client;
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Database, Document, Value};
 
-const GAUGE_MAX_AGE: i64 = 86_400;
+const DAY: i64 = 86_400;
+const GAUGE_MAX_AGE: i64 = DAY;
 const EVENTS: &str = "projects_usage_events";
+const EVENTS_DAILY: &str = "projects_usage_events_daily";
 const GAUGES: &str = "projects_usage_gauges";
 
 #[derive(Clone, Copy, Deserialize)]
@@ -87,6 +89,10 @@ impl Meter {
             _ => 0,
         };
         let start = end.add_seconds(-window);
+        let closed = match kind {
+            Kind::Counter => closed_days(start, end, Timestamp::now()),
+            _ => None,
+        };
         let mut total = 0.0;
         let mut recorded = false;
 
@@ -117,18 +123,16 @@ impl Meter {
 
                 match kind {
                     Kind::Counter => {
-                        let sql = format!(
-                            "SELECT sumOrNull(value) FROM {EVENTS} WHERE tenant = {{tenant:String}}
-                             AND metric = {{metric:String}} AND time >= {{start:DateTime64(3)}}
-                             AND time < {{end:DateTime64(3)}}{filter} FORMAT JSONCompactEachRow"
-                        );
+                        let sql = counter_query(start, end, closed, &filter, &mut parameters);
                         if let Some(value) = self.scalar(&sql, &parameters).await? {
                             total += value.max(0.0);
                             recorded = true;
                         } else {
+                            // A zero-valued daily group can disappear in a SummingMergeTree merge.
+                            // Check raw history up to the window end so that still reads as zero.
                             let sql = format!(
                                 "SELECT 1 FROM {EVENTS} WHERE tenant = {{tenant:String}} AND metric = {{metric:String}}
-                                 AND time < {{start:DateTime64(3)}}{filter} LIMIT 1 FORMAT JSONCompactEachRow"
+                                 AND time < {{end:DateTime64(3, 'UTC')}}{filter} LIMIT 1 FORMAT JSONCompactEachRow"
                             );
                             recorded |= self.scalar(&sql, &parameters).await?.is_some();
                         }
@@ -201,4 +205,48 @@ impl Meter {
                 .ok_or_else(|| Error::internal("Invalid usage aggregate value")),
         }
     }
+}
+
+/// Complete UTC days in the half-open counter window, excluding the running day.
+fn closed_days(start: Timestamp, end: Timestamp, now: Timestamp) -> Option<(Timestamp, Timestamp)> {
+    let midnight = |at: Timestamp| Timestamp::parse(at.format().split_once(' ')?.0);
+    let mut first = midnight(start)?;
+    if start.format() != first.format() {
+        first = first.add_seconds(DAY);
+    }
+    let last = midnight(end)?.min(midnight(now)?);
+    (first < last).then_some((first, last))
+}
+
+fn counter_query(
+    start: Timestamp,
+    end: Timestamp,
+    closed: Option<(Timestamp, Timestamp)>,
+    filter: &str,
+    parameters: &mut Vec<(String, String)>,
+) -> String {
+    let sum = |table, from, to| {
+        format!(
+            "SELECT sumOrNull(value) AS total FROM {table} WHERE tenant = {{tenant:String}}
+             AND metric = {{metric:String}} AND time >= {{{from}:DateTime64(3, 'UTC')}}
+             AND time < {{{to}:DateTime64(3, 'UTC')}}{filter}"
+        )
+    };
+    let Some((first, last)) = closed else {
+        return format!("{} FORMAT JSONCompactEachRow", sum(EVENTS, "start", "end"));
+    };
+    parameters.push(("closedStart".to_owned(), first.format()));
+    parameters.push(("closedEnd".to_owned(), last.format()));
+    let daily = sum(EVENTS_DAILY, "closedStart", "closedEnd");
+    let mut branches = vec![daily];
+    if start.format() != first.format() {
+        branches.push(sum(EVENTS, "start", "closedStart"));
+    }
+    if last.format() != end.format() {
+        branches.push(sum(EVENTS, "closedEnd", "end"));
+    }
+    if branches.len() == 1 {
+        return format!("{} FORMAT JSONCompactEachRow", branches[0]);
+    }
+    format!("SELECT sumOrNull(total) FROM ({}) FORMAT JSONCompactEachRow", branches.join(" UNION ALL "))
 }
