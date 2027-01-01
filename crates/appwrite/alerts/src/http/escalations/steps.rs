@@ -2,6 +2,8 @@
 //! `Appwrite\Alert\Step`).
 use serde_json::{Map, Value, json};
 
+use crate::escalations::Step;
+
 /// `Escalation::MAX_DELAY`: the longest wait before a step, in seconds.
 const MAX_DELAY: i64 = 2_592_000;
 
@@ -12,12 +14,6 @@ pub(super) const MAX_REPEAT: i64 = 9;
 const ROLES: &[&str] = &["owner", "developer"];
 
 const KEYS: &[&str] = &["delay", "roles", "userIds"];
-
-pub(super) struct Step {
-    delay: i64,
-    roles: Vec<String>,
-    user_ids: Vec<String>,
-}
 
 /// A decoded JSON array or object as PHP holds it. PHP decodes both into an array, which is a
 /// list when its keys count up from 0: `{}` and `{"0": 1}` are lists there.

@@ -64,6 +64,7 @@ jobs:
           - worker-executions
           - worker-functions
           - worker-mails
+          - worker-alerts
           - worker-maintenance
           - worker-screenshots
           - worker-videos

@@ -13,6 +13,7 @@ use Appwrite\Platform\Modules\Functions\Workers\Builds;
 use Appwrite\Usage\Context;
 use Appwrite\Vcs\Factory as VcsFactory;
 use OpenRuntimes\Orchestrator\Jobs;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface;
 use Utopia\Config\Config;
@@ -24,7 +25,10 @@ use Utopia\VCS\Adapter\Git;
 
 final class BuildsTest extends TestCase
 {
-    public function testARefusedTemplateBuildKeepsItsReasonAndIsNotRetried(): void
+    #[TestWith(['waiting', 0])]
+    #[TestWith(['failed', 1])]
+    #[TestWith(['canceled', 1])]
+    public function testTemplateBuildOutcomeAndUsage(string $status, int $publications): void
     {
         $function = new Document([
             '$id' => 'function',
@@ -83,12 +87,28 @@ final class BuildsTest extends TestCase
         $vcsFactory->method('fromInstallation')->willReturn($git);
 
         $project = new Document(['$id' => 'project', '$sequence' => '5', 'name' => 'Project', 'region' => 'default']);
-        $deployments = new readonly class (new Jobs($this->createStub(ClientInterface::class)), $dbForProject, $project, ['apiHostname' => 'localhost'], $this->createStub(BuildPublisher::class)) extends Deployments {
-            protected function admit(Document $resource, Document $deployment): void
-            {
-                throw new Exception(Exception::GENERAL_RATE_LIMIT_EXCEEDED, 'Deployment limit reached');
-            }
-        };
+        if ($status === 'failed') {
+            $deployments = new readonly class (new Jobs($this->createStub(ClientInterface::class)), $dbForProject, $project, ['apiHostname' => 'localhost'], $this->createStub(BuildPublisher::class)) extends Deployments {
+                protected function admit(Document $resource, Document $deployment): void
+                {
+                    throw new Exception(Exception::GENERAL_RATE_LIMIT_EXCEEDED, 'Deployment limit reached');
+                }
+            };
+        } else {
+            $deployments = $this->createMock(Deployments::class);
+            $deployments->expects($this->once())->method('createFromVcs')->willReturnCallback(static function (Document $resource, Document $attempt) use ($deployment, $status): Document {
+                // submit() drops the caller's stale status before queuing the build.
+                $attempt->removeAttribute('status');
+                $deployment->setAttribute('status', $status);
+                if ($status === 'canceled') {
+                    throw new \RuntimeException('Canceled during submission');
+                }
+                return clone $deployment;
+            });
+        }
+
+        $usage = $this->createMock(UsagePublisher::class);
+        $usage->expects($this->exactly($publications))->method('enqueue')->willReturn(true);
 
         (new Builds())->action(
             new Message([
@@ -107,16 +127,18 @@ final class BuildsTest extends TestCase
             $dbForPlatform,
             $this->createStub(Realtime::class),
             new Context(),
-            $this->createStub(UsagePublisher::class),
+            $usage,
             $vcsFactory,
             $dbForProject,
             static fn () => false,
             $deployments,
         );
 
-        $this->assertSame('failed', $deployment->getAttribute('status'));
-        $this->assertStringContainsString('Deployment limit reached', (string) $deployment->getAttribute('buildLogs'));
-        $this->assertStringNotContainsString('internal error', (string) $deployment->getAttribute('buildLogs'));
-        $this->assertSame(['failure'], $commitStates, 'The commit must be reported as failed');
+        $this->assertSame($status, $deployment->getAttribute('status'));
+        if ($status === 'failed') {
+            $this->assertStringContainsString('Deployment limit reached', (string) $deployment->getAttribute('buildLogs'));
+            $this->assertStringNotContainsString('internal error', (string) $deployment->getAttribute('buildLogs'));
+            $this->assertSame(['failure'], $commitStates, 'The commit must be reported as failed');
+        }
     }
 }
