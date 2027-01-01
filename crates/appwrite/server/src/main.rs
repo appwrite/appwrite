@@ -244,7 +244,7 @@ mod tests {
         let hosts =
             "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))";
         let expected = format!(
-            "{hosts} && ({} || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/locale`) || Path(`/v1/project`) || PathPrefix(`/v1/project/`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/s3`) || PathRegexp(`^/v1/vcs/(github|gitlab|gitea|bitbucket|origin|entire)/authorize$`) || PathPrefix(`/v1/vcs/installations`) || PathPrefix(`/v1/vcs/github/installations/`) || Path(`/v1/presences`) || PathPrefix(`/v1/presences/`) || PathPrefix(`/v1/tokens/`) || PathPrefix(`/v1/videos`) || PathPrefix(`/v1/webhooks`) || PathRegexp(`^/v1/projects/[^/]+/webhooks`) || PathPrefix(`/v1/monitors`) || PathPrefix(`/v1/organization/escalations`) || (Method(`PATCH`) && PathRegexp(`^/v1/migrations/[^/]+$`)) || (Method(`POST`) && PathRegexp(`^/v1/migrations/(appwrite|firebase|nhost|supabase|csv/exports|json/exports)$`)) || (Method(`GET`) && (PathPrefix(`/v1/reports`) || PathPrefix(`/v1/alerts`) || PathRegexp(`^/v1/migrations/(nhost|supabase)/report$`) || Path(`/v1/migrations`))) || ((Method(`GET`) || Method(`DELETE`)) && PathRegexp(`^/v1/migrations/[^/]+$`))) && {guard}",
+            "{hosts} && ({} || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/locale`) || Path(`/v1/project`) || PathPrefix(`/v1/project/`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/s3`) || PathRegexp(`^/v1/vcs/(github|gitlab|gitea|bitbucket|origin|entire)/authorize$`) || PathPrefix(`/v1/vcs/installations`) || PathPrefix(`/v1/vcs/github/installations/`) || Path(`/v1/presences`) || PathPrefix(`/v1/presences/`) || Path(`/v1/notifications`) || PathPrefix(`/v1/notifications/`) || PathPrefix(`/v1/tokens/`) || PathPrefix(`/v1/videos`) || PathPrefix(`/v1/webhooks`) || PathRegexp(`^/v1/projects/[^/]+/webhooks`) || PathPrefix(`/v1/monitors`) || PathPrefix(`/v1/organization/escalations`) || (Method(`PATCH`) && PathRegexp(`^/v1/migrations/[^/]+$`)) || (Method(`POST`) && PathRegexp(`^/v1/migrations/(appwrite|firebase|nhost|supabase|csv/exports|json/exports)$`)) || (Method(`GET`) && (PathPrefix(`/v1/reports`) || PathPrefix(`/v1/alerts`) || PathRegexp(`^/v1/migrations/(nhost|supabase)/report$`) || Path(`/v1/migrations`))) || ((Method(`GET`) || Method(`DELETE`)) && PathRegexp(`^/v1/migrations/[^/]+$`))) && {guard}",
             prefixes(&[&modules[..5], &["documentsdb", "vectorsdb"], &modules[5..]].concat())
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
@@ -255,7 +255,7 @@ mod tests {
         let self_hosted = std::fs::read_to_string(root().join("docker-compose.yml")).unwrap();
         let hosts = "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`))";
         let expected = format!(
-            "{hosts} && ({} || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`) || PathPrefix(`/v1/videos`) || Path(`/v1/presences`) || PathPrefix(`/v1/presences/`) || PathPrefix(`/v1/tokens/`)) && {guard}",
+            "{hosts} && ({} || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`) || PathPrefix(`/v1/videos`) || Path(`/v1/presences`) || PathPrefix(`/v1/presences/`) || Path(`/v1/notifications`) || PathPrefix(`/v1/notifications/`) || PathPrefix(`/v1/tokens/`)) && {guard}",
             prefixes(&modules)
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
@@ -272,6 +272,8 @@ mod tests {
         assert!(live.contains("PathRegexp(`^/v1/tokens/buckets/[^/]+/files/[^/]+$`)"));
         assert!(live.contains("Path(`/v1/presences`)"));
         assert!(live.contains("PathRegexp(`^/v1/presences/[^/]+$`)"));
+        assert!(live.contains("Path(`/v1/notifications`)"));
+        assert!(live.contains("PathRegexp(`^/v1/notifications/[^/]+$`)"));
         assert!(!live.contains("PathPrefix("));
         for path in [
             "/v1/databases",
@@ -281,7 +283,6 @@ mod tests {
             "/v1/health",
             "/v1/project",
             "/v1/projects",
-            "/v1/notifications",
             "/v1/reports",
             "/v1/alerts",
             "/v1/monitors",

@@ -24,6 +24,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Languages;
 use Appwrite\Utopia\Database\Validator\Queries\LocaleCodes;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Messages;
+use Appwrite\Utopia\Database\Validator\Queries\Notifications;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
 use Appwrite\Utopia\Database\Validator\Queries\Phones;
 use Appwrite\Utopia\Database\Validator\Queries\Presences;
@@ -159,6 +160,7 @@ final class Declaration
             'Files' => new Files(),
             'FileTokens' => new FileTokens(),
             'PresencesQueries' => new Presences(),
+            'Notifications' => new Notifications(),
             'VideosQueries' => new Videos(),
             'VideoCaptionsQueries' => new VideoCaptions(),
             'VideoCodecsQueries' => new VideoCodecs(),
