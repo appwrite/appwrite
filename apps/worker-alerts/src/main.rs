@@ -55,7 +55,6 @@ impl Config {
             dsn => dsn.to_owned(),
         })
     }
-
 }
 
 fn main() -> ExitCode {
