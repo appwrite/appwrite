@@ -172,6 +172,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
                     && if_none_match != etag
                     && (if_match.is_empty() || if_match == etag)
                     && !matches!(range, RangeOutcome::Invalid)
+                    && base::is_raw(&file)
                 {
                     let (offset, length) = match range {
                         RangeOutcome::None => (0, None),
@@ -289,7 +290,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
             None => size,
         };
 
-        // S3 returns the stored object representation verbatim (never HTTP-compressed by CompressionLayer),
+        // S3 returns the original object representation verbatim (never HTTP-compressed by CompressionLayer),
         // including HEAD so Content-Length reflects the raw object size even with Accept-Encoding: gzip.
         response.disable_compression();
 
@@ -305,7 +306,21 @@ async fn route(context: &mut Context) -> S3Result<Response> {
             return Ok(response);
         }
 
-        let delivery = deliver_object(storage.clone(), &captured_path, local_body, valid_range, length).await;
+        let delivery = if base::is_raw(&file) {
+            deliver_object(storage.clone(), &captured_path, local_body, valid_range, length).await
+        } else {
+            match appwrite_storage::original(context, storage.clone(), &file, valid_range).await {
+                Ok(appwrite_storage::Contents::Whole(bytes)) if bytes.len() as i64 != length => {
+                    Err(S3Error::Internal("Unexpected object length.".into()))
+                }
+                Ok(contents) => {
+                    response.add_header("Content-Length", length.to_string());
+                    appwrite_storage::stage(&mut response, contents);
+                    return Ok(response);
+                }
+                Err(error) => Err(error.into()),
+            }
+        };
         match delivery {
             Ok(ObjectPayload::Whole(bytes)) => {
                 response.add_header("Content-Length", length.to_string());
