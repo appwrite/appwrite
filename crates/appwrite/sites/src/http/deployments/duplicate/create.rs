@@ -1,13 +1,15 @@
+use appwrite_compute::deployment_sources::{self, Resource};
+use appwrite_compute::deployments;
 use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::{Audit, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
 use crate::GROUPS;
 
-params! { spec Params {
-    param!("siteId", ProjectUid, "Site ID."),
-    param!("deploymentId", ProjectUid, "Deployment ID."),
+params! { Params {
+    site_id: param!("siteId", ProjectUid, "Site ID."),
+    deployment_id: param!("deploymentId", ProjectUid, "Deployment ID."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -26,5 +28,13 @@ pub const ROUTE: Route = appwrite_core::route!(
     auth: &["Admin", "Key"],
     params: Params,
     responses: &[(202, "deployment")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let timeout = deployments::budget(context).await?.timeout;
+    let db = context.db()?;
+    let resource = crate::http::site(&db, &params.site_id).await?;
+    crate::http::check_jobs(context)?;
+    deployment_sources::duplicate(context, Resource::Site, &resource, &params.deployment_id, timeout).await
+}

@@ -1,16 +1,17 @@
-use appwrite_compute::deployments::Field;
+use appwrite_compute::deployment_sources::{self, Activate, Reference, ReferenceType, Resource, VcsReference};
+use appwrite_compute::deployments;
 use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::{Audit, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
 use crate::{GROUPS, LABELS};
 
-params! { spec Params {
-    param!("functionId", ProjectUid, "Function ID."),
-    param!("type", Field::ReferenceType("VCSReferenceType", &["branch", "commit"]), "Type of reference passed. Allowed values are: branch, commit"),
-    param!("reference", Field::VcsReference, "VCS reference to create deployment from. Depending on type this can be: branch name, commit hash"),
-    param!("activate", Field::Activate, "Automatically activate the deployment when it is finished building."),
+params! { Params {
+    function_id: param!("functionId", ProjectUid, "Function ID."),
+    reference_type: param!("type", ReferenceType("VCSReferenceType", &["branch", "commit"]), "Type of reference passed. Allowed values are: branch, commit"),
+    reference: param!("reference", VcsReference, "VCS reference to create deployment from. Depending on type this can be: branch name, commit hash"),
+    activate: param!("activate", Activate, "Automatically activate the deployment when it is finished building."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -29,5 +30,22 @@ pub const ROUTE: Route = appwrite_core::route!(
     auth: &["Admin", "Key"],
     params: Params,
     responses: &[(202, "deployment")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let timeout = deployments::budget(context).await?.timeout;
+    let db = context.db()?;
+    let resource = crate::http::find_function(&db, &params.function_id).await?;
+    deployments::check_build_access(context, crate::unported::Unported::DeploymentAccess)?;
+    deployment_sources::connected(
+        context,
+        Resource::Function,
+        &resource,
+        Reference { kind: &params.reference_type, value: &params.reference },
+        params.activate,
+        None,
+        timeout,
+    )
+    .await
+}

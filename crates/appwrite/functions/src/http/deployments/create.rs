@@ -1,18 +1,18 @@
-use appwrite_compute::deployments::Field;
+use appwrite_compute::deployments::{self, Archive, CodePart, FunctionId, Setting};
 use appwrite_core::platform::params::{RequiredBool, SdkOptions};
-use appwrite_core::platform::{Audit, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 use utopia_validators::object::Boolean;
 
 use crate::{GROUPS, LABELS};
 
-params! { spec Params {
-    param!("functionId", Field::UploadFunctionId, "Function ID."),
-    param!("entrypoint", Field::Entrypoint, "Entrypoint File."),
-    param!("commands", Field::BuildSetting, "Build Commands."),
-    param!("code", Field::Code, "Tar or gzip-compressed tar file with your code package. When used with the Appwrite CLI, pass the path to your code directory, and the CLI will automatically package your code. Use a path that is within the current directory."),
-    param!("activate", RequiredBool(Boolean::LOOSE), "Automatically activate the deployment when it is finished building."),
+params! { Params {
+    function_id: param!("functionId", FunctionId, "Function ID."),
+    entrypoint: param!("entrypoint", Setting::Entrypoint, "Entrypoint File."),
+    commands: param!("commands", Setting::Command, "Build Commands."),
+    code: param!("code", Archive, "Tar or gzip-compressed tar file with your code package. When used with the Appwrite CLI, pass the path to your code directory, and the CLI will automatically package your code. Use a path that is within the current directory."),
+    activate: param!("activate", RequiredBool(Boolean::LOOSE), "Automatically activate the deployment when it is finished building."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -33,5 +33,15 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(202, "deployment")],
     sdk_options: SdkOptions::PackageUpload,
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let function = context.db()?.get_document("functions", &params.function_id, Vec::new(), false).await?;
+    if function.is_empty() {
+        return Err(appwrite_core::Error::new(appwrite_core::ErrorType::FunctionNotFound));
+    }
+    deployments::check_build_access(context, crate::unported::Unported::DeploymentAccess)?;
+    let settings = CodePart::Function { entrypoint: params.entrypoint, commands: params.commands };
+    deployments::upload_code(context, &function, settings, params.code, params.activate).await
+}

@@ -102,16 +102,7 @@ pub(crate) fn check_credentials(context: &mut ActionContext<'_>, installation: &
 
 /// Stopping a build calls Jobs and removes its staged source from build storage.
 pub(crate) fn check_jobs(context: &mut ActionContext<'_>) -> Result<()> {
-    let config = context.config();
-    if config.jobs_host.is_empty()
-        || config.jobs_secret.expose().is_empty()
-        || !appwrite_core::device::code_configured()
-        || context.is_shadow()
-        || appwrite_core::shadow::dry_run().is_some()
-    {
-        return Err(context.refuse(Unported::DeploymentAccess));
-    }
-    Ok(())
+    appwrite_compute::deployments::check_build_access(context, Unported::DeploymentAccess)
 }
 
 /// Whether a write may or may not have been stored, so that it has to be read again.

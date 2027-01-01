@@ -176,6 +176,24 @@ impl Stages {
         Ok(Self { schedule, enforced: mode == "enabled" })
     }
 
+    /// Why a version may not be built on at `at`: it is frozen, and stages are enforced
+    /// (`RuntimeStages::assertBuildable()`). `resource` is `functions` or `sites`.
+    pub fn refusal(&self, runtime: &str, at: Timestamp, resource: &str) -> Option<String> {
+        let lifecycle = self.schedule.get(runtime).filter(|_| self.enforced)?;
+        let stage = lifecycle.stage(at);
+        if matches!(stage, "supported" | "deprecated") {
+            return None;
+        }
+
+        let since = lifecycle.day(stage).map(|day| format!(" since {day}")).unwrap_or_default();
+        Some(format!(
+            "Runtime \"{runtime}\" is {stage}{since} because it has reached its end of life. \
+             Switch to a supported version to build again{}. {}",
+            lifecycle.suggestion(),
+            docs(resource),
+        ))
+    }
+
     /// The runtime's reported lifecycle stage at the given time.
     pub fn stage(&self, runtime: &str, at: Timestamp) -> &'static str {
         self.schedule.get(runtime).map_or("supported", |lifecycle| lifecycle.stage(at))
@@ -201,6 +219,32 @@ impl Stages {
             lifecycle.suggestion(),
             docs(resource),
         ))
+    }
+
+    /// The line a build on a version past its end of life prints first
+    /// (`RuntimeStages::buildNotice()`).
+    pub fn build_notice(&self, runtime: &str, at: Timestamp, resource: &str) -> Option<String> {
+        let lifecycle = self.schedule.get(runtime)?;
+        let (suggestion, docs) = (lifecycle.suggestion(), docs(resource));
+        match lifecycle.stage(at) {
+            "supported" => None,
+            "deprecated" => {
+                let refused = match lifecycle.day("frozen") {
+                    Some(day) => format!("From {day}, new builds on it will be refused."),
+                    None => "New builds on it will be refused once it is frozen.".to_owned(),
+                };
+                Some(format!(
+                    "Warning: runtime \"{runtime}\" has reached its end of life and is deprecated. {refused} \
+                     Switch to a supported version{suggestion}, before then. {docs}"
+                ))
+            }
+            _ if self.enforced => None,
+            // Announced stages refuse nothing, so a version past its freeze date still builds.
+            _ => Some(format!(
+                "Warning: runtime \"{runtime}\" has reached its end of life and is frozen, so new builds on it \
+                 will soon be refused. Switch to a supported version{suggestion}, now. {docs}"
+            )),
+        }
     }
 
     /// Whether migration moves a resource on `from` to `to`, through each migrated version's
@@ -462,6 +506,42 @@ mod tests {
                 "removedAt": null,
                 "replacement": "node-26",
             })
+        );
+    }
+
+    /// `RuntimeStagesTest::testFrozenVersionCannotBuild()` and
+    /// `testAnnounceReportsStagesWithoutRefusingAnything()`.
+    #[test]
+    fn a_frozen_version_is_refused_only_when_stages_are_enforced() {
+        let at = |date| Timestamp::parse(date).unwrap();
+        let stages = schedule(true);
+        assert_eq!(
+            stages.refusal("node-16.0", at("2027-02-01"), "functions").unwrap(),
+            "Runtime \"node-16.0\" is frozen since February 1, 2027 because it has reached its end of life. Switch to a supported version to build again, such as \"node-26\". See https://appwrite.io/docs/products/functions/runtimes/lifecycle"
+        );
+        assert!(stages.refusal("node-16.0", at("2027-06-01"), "sites").unwrap().contains("is migrated since April 1"));
+        assert_eq!(stages.refusal("node-16.0", at("2027-01-31"), "functions"), None);
+        assert_eq!(stages.refusal("node-26", at("2030-01-01"), "functions"), None);
+        assert_eq!(schedule(false).refusal("node-16.0", at("2027-03-01"), "functions"), None);
+    }
+
+    /// `RuntimeStagesTest::testBuildNoticeOnlyWhileDeprecated()` and
+    /// `testAnnouncedBuildNoticeOnAFrozenVersion()`.
+    #[test]
+    fn a_build_warns_of_its_version_s_end_of_life() {
+        let at = |date| Timestamp::parse(date).unwrap();
+        let stages = schedule(true);
+        assert_eq!(stages.build_notice("node-16.0", at("2026-12-21"), "functions"), None);
+        assert_eq!(
+            stages.build_notice("node-16.0", at("2027-01-15"), "sites").unwrap(),
+            "Warning: runtime \"node-16.0\" has reached its end of life and is deprecated. From February 1, 2027, new builds on it will be refused. Switch to a supported version, such as \"node-26\", before then. See https://appwrite.io/docs/products/sites/runtime-lifecycle"
+        );
+        let undated = stages.build_notice("python-3.9", at("2027-01-15"), "functions").unwrap();
+        assert!(undated.contains("New builds on it will be refused once it is frozen. Switch"), "{undated}");
+        assert_eq!(stages.build_notice("node-16.0", at("2027-03-01"), "functions"), None);
+        assert_eq!(
+            schedule(false).build_notice("node-16.0", at("2027-03-01"), "functions").unwrap(),
+            "Warning: runtime \"node-16.0\" has reached its end of life and is frozen, so new builds on it will soon be refused. Switch to a supported version, such as \"node-26\", now. See https://appwrite.io/docs/products/functions/runtimes/lifecycle"
         );
     }
 

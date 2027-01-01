@@ -1109,3 +1109,138 @@ async fn a_deleted_deployment_is_gone_at_its_provider() {
     assert_eq!(deployment["group"], json!({"key": "p1", "name": "Sites"}));
     assert!(deployment.get("environment_url").is_none());
 }
+
+#[utopia_async::test]
+async fn site_code_submits_once_after_all_parts_arrive() {
+    let jobs = ClickHouse::start(|request| {
+        let job: Json = serde_json::from_str(&request.sql).unwrap();
+        if job["meta"]["deploymentId"] == "refused" {
+            return json!({"$status":503});
+        }
+        json!({"id": job["id"], "status": "accepted"})
+    });
+    let stack = Stack::configured("site_upload", |config| {
+        config.platform = json!({"apiHostname":"localhost","sitesDomain":"site.test"});
+        config.jobs_host = format!("http://127.0.0.1:{}", jobs.port);
+    })
+    .await;
+    stack
+        .seeded
+        .project
+        .update_document("sites", "st1", Document::from_pairs([("buildRuntime", "node-22".into())]).unwrap())
+        .await
+        .unwrap();
+    async fn part(stack: &Stack, id: &str, site: &str, range: &str, data: &[u8]) -> support::Answer {
+        let mut bytes = b"--chunk\r\nContent-Disposition: form-data; name=\"code\"; filename=\"empty.tar\"\r\nContent-Type: application/x-tar\r\n\r\n".to_vec();
+        bytes.extend_from_slice(data);
+        bytes.extend_from_slice(b"\r\n--chunk--\r\n");
+        let mut headers = vec![
+            ("content-type", "multipart/form-data; boundary=chunk"),
+            ("x-appwrite-key", stack.key.as_str()),
+            ("x-sdk-language", "cli"),
+        ];
+        if !range.is_empty() {
+            headers.extend([("x-appwrite-id", id), ("content-range", range)]);
+        }
+        support::send_body(&stack.platform, "POST", &format!("/v1/sites/{site}/deployments"), &headers, bytes.into())
+            .await
+    }
+    let archive = vec![0; 5243904];
+    let start = part(&stack, "split", "st1", "bytes 0-5242879/5243904", &archive[..5242880]).await;
+    assert_eq!(start.status, 202, "{}", start.body);
+    assert_eq!(stack.stored("deployments", "split").await.get("sourceChunksUploaded"), Some(&Value::Int(1)));
+    assert!(jobs.received().is_empty());
+    let last = &archive[5242880..];
+    let range = "bytes 5242880-5243903/5243904";
+    assert_eq!(part(&stack, "split", "st2", range, last).await.status, 404);
+    assert_eq!(part(&stack, "split", "st1", "bytes 5242880-5243903/5243905", last).await.status, 400);
+    for _ in 0..2 {
+        let done = part(&stack, "split", "st1", range, last).await;
+        assert_eq!(done.status, 202, "{}", done.body);
+        assert_eq!(stack.stored("deployments", "split").await.get("sourceChunksUploaded"), Some(&Value::Int(2)));
+    }
+    let row = stack.stored("deployments", "split").await;
+    assert_eq!(row.string_or_empty("status"), "waiting");
+    assert_eq!(row.string_or_empty("type"), "cli");
+    assert_eq!(std::fs::read(row.string_or_empty("sourcePath")).unwrap(), archive);
+    let requests = jobs.received();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].request, "POST /v1/jobs");
+    let payload: Json = serde_json::from_str(&requests[0].sql).unwrap();
+    assert_eq!(payload["id"], "p1-split-build");
+    assert_eq!(payload["meta"]["resourceType"], "sites");
+    assert!(payload["command"].as_str().unwrap().contains("npm install && npm run build"));
+    let rules = stack
+        .seeded
+        .platform
+        .find("rules", vec![Query::equal("deploymentId", ["split"])], PermissionType::Read)
+        .await
+        .unwrap();
+    assert_eq!(rules.len(), 1);
+    let single = part(&stack, "", "st1", "", last).await;
+    assert_eq!(single.status, 202, "{}", single.body);
+    let refused = part(&stack, "refused", "st1", "bytes 0-1023/1024", last).await;
+    assert_eq!(refused.status, 503, "{}", refused.body);
+    assert_eq!(stack.stored("deployments", "refused").await.string_or_empty("status"), "failed");
+    assert_eq!(jobs.received().len(), 3);
+
+    let base = "/v1/sites/st1/deployments";
+    let duplicate = stack.send("POST", &format!("{base}/duplicate"), json!({"deploymentId":"split"})).await;
+    assert_eq!(duplicate.status, 202, "{}", duplicate.body);
+    let copy = stack.stored("deployments", duplicate.body["$id"].as_str().unwrap()).await;
+    assert_ne!(copy.string_or_empty("sourcePath"), row.string_or_empty("sourcePath"));
+    assert_eq!(std::fs::read(copy.string_or_empty("sourcePath")).unwrap(), archive);
+    let template = json!({"type":"branch","reference":"main","repository":"template","owner":"fixture","rootDirectory":"app","activate":true});
+    let public = stack.send("POST", &format!("{base}/template"), template.clone()).await;
+    assert_eq!(public.status, 202, "{}", public.body);
+    assert_eq!(public.body["providerBranch"], "main");
+
+    let disabled = Stack::configured("site_without_jobs", |config| config.jobs_host.clear()).await;
+    let before = disabled.rows().await;
+    let declined = disabled.send("POST", &format!("{base}/template"), template.clone()).await;
+    assert_eq!(unported(&declined), Some("deploymentAccess"));
+    assert_eq!(disabled.rows().await, before);
+
+    let unavailable =
+        Document::from_pairs([("installationId", "gitlab".into()), ("providerRepositoryId", "77".into())]).unwrap();
+    stack.seeded.project.update_document("sites", "st1", unavailable).await.unwrap();
+    stack.platform.state().databases.cache().flush().await.unwrap();
+    let before = stack.rows().await;
+    let declined = stack.send("POST", &format!("{base}/vcs"), json!({"type":"branch","reference":"preview"})).await;
+    assert_eq!(unported(&declined), Some("providerCredentials"), "{}", declined.body);
+    assert_eq!(stack.rows().await, before);
+    assert!(stack.asked().is_empty());
+
+    let linked = Document::from_pairs([
+        ("installationId", "gitea".into()),
+        ("providerRepositoryId", "77".into()),
+        ("providerBranch", "production".into()),
+        ("providerRootDirectory", "app".into()),
+    ])
+    .unwrap();
+    stack.seeded.project.update_document("sites", "st1", linked).await.unwrap();
+    stack.platform.state().databases.cache().flush().await.unwrap();
+    let vcs = stack.send("POST", &format!("{base}/vcs"), json!({"type":"branch","reference":"preview"})).await;
+    assert_eq!(vcs.status, 202, "{}", vcs.body);
+    assert_eq!(vcs.body["providerBranch"], "preview");
+    assert_eq!(vcs.body["providerRepositoryName"], "web");
+    assert_eq!(jobs.received().len(), 6);
+
+    let connected = stack.send("POST", &format!("{base}/template"), template).await;
+    assert_eq!(connected.status, 202, "{}", connected.body);
+    let id = connected.body["$id"].as_str().unwrap();
+    let stored = stack.stored("deployments", id).await;
+    assert_eq!(stored.string_or_empty("providerBranch"), "production");
+    let rules = stack
+        .seeded
+        .platform
+        .find("rules", vec![Query::equal("deploymentId", [id])], PermissionType::Read)
+        .await
+        .unwrap();
+    assert!(!rules.is_empty());
+    let builds = messages(&stack.sent, "utopia-queue.queue.v1-builds");
+    assert_eq!(builds.len(), 1);
+    assert_eq!(builds[0]["payload"]["deployment"]["$id"], id);
+    assert_eq!(builds[0]["payload"]["template"]["referenceValue"], "main");
+    assert_eq!(jobs.received().len(), 6);
+}

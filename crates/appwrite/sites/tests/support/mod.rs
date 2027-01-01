@@ -701,7 +701,13 @@ pub async fn send_json(
     send_body(platform, method, target, &all, payload.to_string().into()).await
 }
 
-async fn send_body(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)], body: Bytes) -> Answer {
+pub async fn send_body(
+    platform: &Platform,
+    method: &str,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: Bytes,
+) -> Answer {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let mut all = Vec::new();

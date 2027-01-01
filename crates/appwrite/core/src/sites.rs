@@ -36,6 +36,10 @@ pub struct Framework {
     build_runtime: String,
     runtimes: Vec<String>,
     pub adapters: Vec<Adapter>,
+    #[serde(skip)]
+    pub env_command: String,
+    #[serde(skip)]
+    pub bundle_command: String,
 }
 
 /// An entry of `app/config/frameworks.json`.
@@ -48,6 +52,10 @@ struct FrameworkEntry {
     build_runtime: String,
     #[serde(default)]
     runtimes: Vec<String>,
+    #[serde(default)]
+    env_command: String,
+    #[serde(default)]
+    bundle_command: String,
     #[serde(default)]
     adapters: serde_json::Map<String, serde_json::Value>,
 }
@@ -165,7 +173,15 @@ pub(crate) async fn load_frameworks(config: &Config) -> Option<Vec<Framework>> {
                 .map(|(_, adapter)| serde_json::from_value(adapter))
                 .collect::<std::result::Result<_, _>>()
                 .ok()?;
-            Some(Framework { key: entry.key, name: entry.name, build_runtime: entry.build_runtime, runtimes, adapters })
+            Some(Framework {
+                env_command: entry.env_command,
+                bundle_command: entry.bundle_command,
+                key: entry.key,
+                name: entry.name,
+                build_runtime: entry.build_runtime,
+                runtimes,
+                adapters,
+            })
         })
         .collect()
 }

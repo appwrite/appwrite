@@ -122,8 +122,7 @@ mod tests {
                     | "createVcsDeployment"
                     | "updateDeploymentStatus"
             ) {
-                let ready = matches!(route.name(), "updateSiteDeployment" | "updateDeploymentStatus");
-                assert_eq!(route.is_ready(), ready, "{}", route.name());
+                assert!(route.is_ready(), "{}", route.name());
                 let spec = route.spec().expect("deployment SDK contract");
                 let (code, model) = match route.name() {
                     "updateSiteDeployment" => (200, "site"),
@@ -137,7 +136,7 @@ mod tests {
                 continue;
             }
             if route.name() == "createDeployment" {
-                assert!(!route.is_rust());
+                assert!(route.is_ready());
                 let spec = route.spec().expect("deployment upload SDK contract");
                 assert_eq!(spec["requestType"], "multipart/form-data");
                 assert_eq!(spec["packaging"], true);

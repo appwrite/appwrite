@@ -212,6 +212,36 @@ impl<'a> ActionContext<'a> {
         self.0.state.databases.health(pools).await
     }
 
+    /// Deployment caps peek at all windows before counting any of them.
+    pub async fn deployment_limit(
+        &mut self,
+        key: String,
+        limit: i64,
+        seconds: i64,
+        count: bool,
+        enforce: bool,
+    ) -> Result<Option<i64>> {
+        let now = utopia_database::datetime::Timestamp::now().unix();
+        let result = super::hooks::init::abuse::verdict(self.0.state.timelimit(), key, limit, seconds, count, now)
+            .await
+            .map_err(|_| crate::Error::new(crate::ErrorType::GeneralUnknown))?;
+        if !result.limited {
+            return Ok(None);
+        }
+        if enforce {
+            self.retry_after((result.reset - now).max(0) as u64);
+            self.0.response_headers.push(("X-RateLimit-Limit", result.limit.to_string()));
+            self.0.response_headers.push(("X-RateLimit-Remaining", "0".into()));
+            self.0.response_headers.push(("X-RateLimit-Reset", result.reset.to_string()));
+        }
+        Ok(Some(result.reset))
+    }
+
+    /// Advertise how long to wait before retrying a busy upload.
+    pub fn retry_after(&mut self, seconds: u64) {
+        self.0.response_headers.push(("Retry-After", seconds.to_string()));
+    }
+
     /// Mark the request immediately before its first side effect so PHP cannot
     /// replay it, even if the operation later fails. See [`Context::commit`].
     pub fn commit(&mut self) {
@@ -372,6 +402,10 @@ impl<'a> ActionContext<'a> {
 
     pub async fn auth_device(&mut self) -> Result<Option<Device>> {
         self.0.auth_device().await
+    }
+
+    pub fn is_cli(&self) -> bool {
+        self.0.request.header_or_empty("x-sdk-language") == "cli"
     }
 
     /// Effective request scopes for jobs that continue under the caller's grant.
