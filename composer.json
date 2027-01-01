@@ -71,7 +71,6 @@
             "Utopia\\UserAgent\\": "packages/user-agent/src",
             "Utopia\\Validator\\": "packages/validators/src",
             "Utopia\\VCS\\": "packages/vcs/src",
-            "Utopia\\Video\\": "packages/video/src",
             "Utopia\\WebSocket\\": "packages/websocket/src"
         },
         "files": [
@@ -129,7 +128,6 @@
             "Utopia\\UserAgent\\Tests\\": "packages/user-agent/tests",
             "Utopia\\Validator\\Tests\\": "packages/validators/tests",
             "Utopia\\VCS\\Tests\\": "packages/vcs/tests",
-            "Utopia\\Video\\Tests\\": "packages/video/tests",
             "Utopia\\WebSocket\\Tests\\": "packages/websocket/tests"
         }
     },
@@ -251,7 +249,6 @@
         "utopia-php/user-agent": "*",
         "utopia-php/validators": "*",
         "utopia-php/vcs": "*",
-        "utopia-php/video": "*",
         "utopia-php/websocket": "*"
     }
 }
