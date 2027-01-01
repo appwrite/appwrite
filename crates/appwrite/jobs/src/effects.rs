@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use appwrite_compute::model::{DEPLOYMENT, payload};
@@ -159,7 +160,14 @@ impl<E: Extension> Effects for Appwrite<E> {
     async fn realtime(&self, project: &Project, row: &Document) -> Result<()> {
         let (pattern, params, events) = event_details(row)?;
         let readers = project.read_roles();
-        if let Some(target) = event::console_realtime_target(&pattern, &params, &project.id, &readers) {
+        let parent = project.document.string_or_empty("parentId");
+        let environment = project.document.string_or_empty("environmentId");
+        let scope = if parent.is_empty() || environment.is_empty() {
+            Cow::Borrowed(project.id.as_str())
+        } else {
+            Cow::Owned(format!("{parent}.environments.{environment}"))
+        };
+        if let Some(target) = event::console_realtime_target(&pattern, &params, &scope, &readers) {
             let value = php_std::Value::Array(row.array_copy()).to_json();
             let text = serde_json::value::to_raw_value(&value).map_err(|error| Error::internal(error.to_string()))?;
             if let Some(message) = target.message(None, &events, &text)
