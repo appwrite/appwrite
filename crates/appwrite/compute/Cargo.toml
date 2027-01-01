@@ -19,6 +19,8 @@ api = [
     "dep:bytes",
     "dep:futures-util",
     "dep:hex",
+    "dep:md-5",
+    "dep:utopia-system",
     "dep:serde",
     "dep:sha2",
     "dep:tracing",
@@ -40,6 +42,8 @@ async-trait = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 hex = { workspace = true, optional = true }
+md-5 = { workspace = true, optional = true }
+utopia-system = { workspace = true, optional = true }
 php-std.workspace = true
 serde = { workspace = true, optional = true }
 serde_json.workspace = true

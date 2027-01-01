@@ -13,10 +13,13 @@ pub enum Unported {
     ExecutionForm,
     /// A legacy deployment, a build to cancel or a provider to notify.
     DeploymentCleanup,
+    /// Deployment storage or Jobs unavailable.
+    DeploymentAccess,
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 3] = [Unported::ScheduleRuns, Unported::ExecutionForm, Unported::DeploymentCleanup];
+pub const ALL: [Unported; 4] =
+    [Unported::ScheduleRuns, Unported::ExecutionForm, Unported::DeploymentCleanup, Unported::DeploymentAccess];
 
 impl Reason for Unported {
     fn name(self) -> &'static str {
@@ -24,6 +27,7 @@ impl Reason for Unported {
             Unported::ScheduleRuns => "scheduleRuns",
             Unported::ExecutionForm => "executionForm",
             Unported::DeploymentCleanup => "deploymentCleanup",
+            Unported::DeploymentAccess => "deploymentAccess",
         }
     }
 
@@ -31,6 +35,7 @@ impl Reason for Unported {
         match self {
             Unported::ExecutionForm => "Only JSON creates, synchronous or immediate, are served here.",
             Unported::DeploymentCleanup => "PHP handles legacy deployments, build cancellation and provider reports.",
+            Unported::DeploymentAccess => "PHP handles uploads without build storage or Jobs access.",
             Unported::ScheduleRuns => "Functions in a response format before 1.4.0 are not served here yet.",
         }
     }
@@ -43,6 +48,6 @@ mod tests {
     #[test]
     fn the_reasons_are_a_fixed_set_of_names() {
         let names: Vec<&str> = ALL.into_iter().map(Reason::name).collect();
-        assert_eq!(names, ["scheduleRuns", "executionForm", "deploymentCleanup"]);
+        assert_eq!(names, ["scheduleRuns", "executionForm", "deploymentCleanup", "deploymentAccess"]);
     }
 }
