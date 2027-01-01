@@ -223,7 +223,7 @@ pub(crate) fn query_has_join(query: &utopia_query::Query) -> bool {
 
 /// Apply the bulk write's query restriction before storing a dedicated transaction operation.
 pub(crate) fn reject_staged_joins(api: Api, operation: &str, has_join: impl FnOnce() -> bool) -> Result<()> {
-    if api == Api::Documents && has_join() {
+    if matches!(api, Api::Documents | Api::Vectors) && has_join() {
         return Err(Error::with_message(
             ErrorType::GeneralQueryInvalid,
             format!("Join queries are not supported for bulk {operation}"),
