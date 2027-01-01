@@ -266,13 +266,31 @@ class Builds extends Action
         if (!\in_array($status, ['waiting', 'processing', 'failed'], true)) {
             throw new \Exception('Unexpected deployment status');
         }
-        $claim = static fn () => Deployments::transitionBuild($dbForProject, $deployment, new Document([
-            'buildStartedAt' => $startTime,
-            'status' => 'processing',
-        ]));
-        $deployment = $status === 'failed'
-            ? $locks->withLock(Deployments::lock($project->getSequence(), $deploymentId), 30, $claim, 10.0)
-            : $claim();
+        $claimStarted = false;
+        $claim = static function () use (&$claimStarted, $dbForProject, $deployment, $startTime): ?Document {
+            $claimStarted = true;
+            return Deployments::transitionBuild($dbForProject, $deployment, new Document([
+                'buildStartedAt' => $startTime,
+                'status' => 'processing',
+            ]));
+        };
+        try {
+            $deployment = $status === 'failed'
+                ? $locks->withLock(Deployments::lock($project->getSequence(), $deploymentId), 30, $claim, 10.0)
+                : $claim();
+        } catch (\Throwable $error) {
+            if (!$claimStarted && ($delivery->getMaxAttempts() === null || $delivery->isLastAttempt())) {
+                // Only close the unchanged failure. No build ran during the lock wait.
+                $failed = Deployments::transitionBuild($dbForProject, $deployment, new Document([
+                    'buildEndedAt' => DateTime::now(),
+                    'buildDuration' => 0,
+                ]));
+                if ($failed !== null) {
+                    $this->sendUsage($resource, $failed, $project, $usage, $publisherForUsage);
+                }
+            }
+            throw $error;
+        }
         if ($deployment === null) {
             $current = $dbForProject->getDocument('deployments', $deploymentId);
             if ($current->getAttribute('status') !== 'canceled') {

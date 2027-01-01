@@ -41,6 +41,8 @@ final class BuildsTest extends TestCase
     #[TestWith(['failed', 1, 'lock'])]
     #[TestWith(['failed', 0, 'callback'])]
     #[TestWith(['failed', 1, 'release'])]
+    #[TestWith(['failed', 1, 'claim-timeout'])]
+    #[TestWith(['failed', 0, 'claim-callback'])]
     #[TestWith(['failed', 1, 'different-build'])]
     #[TestWith(['failed', 1, 'unavailable'])]
     #[TestWith(['failed', 0, 'artifact'])]
@@ -148,7 +150,7 @@ final class BuildsTest extends TestCase
                         return new Response($code, body: new Stream('{}'));
                     }
                 }
-                if (\in_array($jobId, ['lock', 'callback', 'release'], true)) {
+                if (\in_array($jobId, ['lock', 'callback', 'release', 'claim-timeout', 'claim-callback'], true)) {
                     return new Response(400, body: new Stream('{}'));
                 }
                 if ($request->getMethod() === 'POST') {
@@ -184,12 +186,19 @@ final class BuildsTest extends TestCase
 
         $input = $deployment->getArrayCopy();
         $limit = match ($jobId) {
-            'retry' => 3,
+            'retry', 'claim-timeout' => 3,
+            'claim-callback' => 2,
             'unavailable', 'artifact', 'exit', 'checkout' => 5,
             null => $status === 'failed' ? 5 : null,
             default => null,
         };
         $locks = new FakeLocks(static function (string $key, int $ttl, callable $apply) use ($jobId, $deployment) {
+            if ($deployment->getAttribute('status') === 'failed' && \in_array($jobId, ['claim-timeout', 'claim-callback'], true)) {
+                if ($jobId === 'claim-callback') {
+                    $deployment->setAttribute('buildDuration', 7);
+                }
+                throw new \RuntimeException('Claim timeout');
+            }
             if ($jobId === 'callback') {
                 $deployment->setAttributes(['status' => 'failed', 'buildDuration' => 7]);
             }
@@ -262,6 +271,16 @@ final class BuildsTest extends TestCase
                     $this->assertNotNull($deployment->getAttribute('buildEndedAt'));
                 }
             } catch (\RuntimeException $error) {
+                if (\in_array($jobId, ['claim-timeout', 'claim-callback'], true)) {
+                    $this->assertSame('Claim timeout', $error->getMessage());
+                    $this->assertLessThan($limit, $i);
+                    if ($i + 1 < $limit) {
+                        $this->assertNull($deployment->getAttribute('buildDuration'));
+                        $this->assertNull($deployment->getAttribute('buildEndedAt'));
+                        $this->assertSame([], $metrics);
+                    }
+                    continue;
+                }
                 $this->assertSame('release', $jobId);
                 $this->assertSame('Release failed', $error->getMessage());
                 $this->assertSame('failed', $function->getAttribute('latestDeploymentStatus'));
@@ -269,7 +288,14 @@ final class BuildsTest extends TestCase
                 $this->assertSame(['failure'], $commitStates);
             }
         }
-        if ($jobId === 'callback') {
+        if ($jobId === 'claim-timeout') {
+            $this->assertNotNull($deployment->getAttribute('buildEndedAt'));
+            $this->assertSame(0, $deployment->getAttribute('buildDuration'));
+            $this->assertSame(1, $metrics[METRIC_BUILDS_FAILED]);
+            $this->assertSame(0, $metrics[METRIC_BUILDS_COMPUTE]);
+            $this->assertSame(0, $metrics[METRIC_BUILDS_MB_SECONDS]);
+        }
+        if ($jobId === 'callback' || $jobId === 'claim-callback') {
             $this->assertSame(7, $deployment->getAttribute('buildDuration'));
         }
         if ($status === 'canceled') {
