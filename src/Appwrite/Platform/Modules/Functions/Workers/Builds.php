@@ -578,24 +578,28 @@ class Builds extends Action
             // Serialize with Jobs when possible. A lock outage must not leave
             // a refused build waiting forever. Never repeat a started write.
             $entered = false;
-            $fail = static function () use (&$entered, &$deployment, &$publishUsage, $dbForProject, $attempt, $updates, $final): bool {
+            $changed = false;
+            $releaseError = null;
+            $fail = static function () use (&$entered, &$changed, &$deployment, &$publishUsage, $dbForProject, $attempt, $updates, $final): void {
                 $entered = true;
                 $failed = Deployments::transitionBuild($dbForProject, $attempt, new Document($updates));
-                if ($failed === null) {
-                    return false;
+                if ($failed !== null) {
+                    $deployment = $failed;
+                    $publishUsage = $final;
+                    $changed = true;
                 }
-
-                $deployment = $failed;
-                $publishUsage = $final;
-                return true;
             };
             try {
-                $changed = $locks->withLock(Deployments::lock($project->getSequence(), $deploymentId), 30, $fail, 10.0);
+                $locks->withLock(Deployments::lock($project->getSequence(), $deploymentId), 30, $fail, 10.0);
             } catch (\Throwable $error) {
-                if ($entered) {
+                if (!$entered) {
+                    $fail();
+                } elseif ($changed) {
+                    // Announce the committed failure before reporting a release error.
+                    $releaseError = $error;
+                } else {
                     throw $error;
                 }
-                $changed = $fail();
             }
             if (!$changed) {
                 return;
@@ -613,6 +617,10 @@ class Builds extends Action
                 ->trigger();
 
             $this->runGitAction('failed', $providerAdapter, $providerCommitHash, $owner, $repositoryName, $project, $resource, $deployment->getId(), $dbForProject, $dbForPlatform, $queueForRealtime, $platform, true);
+
+            if ($releaseError !== null) {
+                throw $releaseError;
+            }
 
             // Let the worker harness record internal errors via the span and logger.
             if (! $isUserFacing) {

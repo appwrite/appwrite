@@ -198,6 +198,16 @@ final class BuildsTest extends TestCase
             }
             return $result;
         });
+        $realtime = $this->createStub(Realtime::class);
+        $notifications = [];
+        $realtime->method('setPayload')->willReturnCallback(static function (array $payload) use (&$currentStatus, $realtime) {
+            $currentStatus = $payload['status'] ?? null;
+            return $realtime;
+        });
+        $realtime->method('trigger')->willReturnCallback(static function () use (&$currentStatus, &$notifications): bool {
+            $notifications[] = $currentStatus;
+            return true;
+        });
         $run = fn (int $attempt) => (new Builds())->action(
             (new Message([
                 'attempts' => $attempt,
@@ -214,7 +224,7 @@ final class BuildsTest extends TestCase
             ]))->setMaxAttempts($limit),
             $project,
             $dbForPlatform,
-            $this->createStub(Realtime::class),
+            $realtime,
             new Context(),
             $usage,
             $vcsFactory,
@@ -250,6 +260,9 @@ final class BuildsTest extends TestCase
             } catch (\RuntimeException $error) {
                 $this->assertSame('release', $jobId);
                 $this->assertSame('Release failed', $error->getMessage());
+                $this->assertSame('failed', $function->getAttribute('latestDeploymentStatus'));
+                $this->assertSame(['processing', 'failed'], $notifications);
+                $this->assertSame(['failure'], $commitStates);
             }
         }
         if ($jobId === 'callback') {
