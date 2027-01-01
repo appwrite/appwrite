@@ -618,12 +618,87 @@ pub fn request_object_metadata(request: &Request) -> Map<String, Json> {
     metadata
 }
 
-pub fn doc_metadata(file: &Document) -> Map<String, Json> {
+// A bucket can become S3-compatible after a native upload.
+fn plain_format(file: &Document) -> bool {
+    file.string_or_empty(file_attr::OPENSSL_CIPHER).is_empty()
+        && matches!(file.string_or_empty(file_attr::ALGORITHM).as_str(), "" | "none")
+}
+
+pub async fn is_raw(device: &dyn Device, file: &Document) -> S3Result<bool> {
+    if plain_format(file) {
+        return Ok(true);
+    }
+
+    // Earlier S3 overwrites kept the format fields but wrote a new path.
+    // Native uploads use the file ID. Key rotation can change the path,
+    // but keeps an envelope. Compression can offset encryption overhead.
+    let path = file.string_or_empty(file_attr::PATH);
+    let Some((stem, _)) = path.rsplit('/').next().and_then(|name| name.rsplit_once('.')) else {
+        return Ok(false);
+    };
+    if stem.is_empty() || file.id().is_empty() || stem == file.id() {
+        return Ok(false);
+    }
+    if !file.string_or_empty(file_attr::OPENSSL_CIPHER).is_empty() && stored_metadata(file).contains_key("encryption") {
+        return Ok(false);
+    }
+
+    // A missing Content-Length can appear as zero on S3.
+    let size = int_attr(file, file_attr::SIZE_ORIGINAL, -1);
+    Ok(size > 0 && device.file_size(&path).await? == size as u64)
+}
+
+pub async fn copy_bytes(
+    context: &Context,
+    device: &Arc<dyn Device>,
+    file: &Document,
+    range: Option<(i64, i64)>,
+    raw: bool,
+) -> S3Result<Bytes> {
+    if raw {
+        let path = file.string_or_empty(file_attr::PATH);
+        let (offset, length) = range.map_or((0, None), |(start, end)| (start as u64, Some((end - start + 1) as u64)));
+        return Ok(device.read(&path, offset, length, None, None).await?.bytes().await?);
+    }
+
+    let expected = range.map_or_else(|| int_attr(file, file_attr::SIZE_ORIGINAL, 0), |(start, end)| end - start + 1);
+    let bytes = match appwrite_storage::original(context, device.clone(), file, range).await? {
+        appwrite_storage::Contents::Whole(bytes) => bytes,
+        appwrite_storage::Contents::Streamed { first, mut rest, .. } => {
+            let mut data = first.to_vec();
+            while let Some(chunk) = rest.recv().await {
+                data.extend_from_slice(&chunk?);
+            }
+            Bytes::from(data)
+        }
+    };
+    if bytes.len() as i64 != expected {
+        return Err(S3Error::Internal("Unexpected copy source length.".into()));
+    }
+    Ok(bytes)
+}
+
+// S3 writes plain bytes even when replacing a native upload.
+fn reset_storage_format(attrs: &mut Document) {
+    attrs.put(file_attr::ALGORITHM, Value::from("none"));
+    attrs.put(file_attr::OPENSSL_VERSION, Value::Null);
+    attrs.put(file_attr::OPENSSL_CIPHER, Value::Null);
+    attrs.put(file_attr::OPENSSL_TAG, Value::Null);
+    attrs.put(file_attr::OPENSSL_IV, Value::Null);
+}
+
+fn stored_metadata(file: &Document) -> Map<String, Json> {
     match file.json(file_attr::METADATA) {
         Some(Json::Object(map)) => map,
         Some(Json::String(s)) => serde_json::from_str(&s).unwrap_or_default(),
         _ => Map::new(),
     }
+}
+
+pub fn doc_metadata(file: &Document) -> Map<String, Json> {
+    let mut metadata = stored_metadata(file);
+    metadata.remove("encryption");
+    metadata
 }
 
 pub fn object_lock_key(project_id: &str, bucket_id: &str, key: &str) -> String {
@@ -826,13 +901,11 @@ pub async fn copy_object_locked(
     let needs_sniffing = !allowed_extensions(bucket).is_empty()
         && formats::signature_mimes(&path_extension(&target_name).to_ascii_lowercase()).is_some();
 
-    let can_server_copy = |src: &Document| -> (String, String, i64, String, bool) {
+    let can_server_copy = |src: &Document, source_raw: bool| -> (String, String, i64, String, bool) {
         let source_path = src.string_or_empty(file_attr::PATH);
         let source_ct = src.string(file_attr::MIME_TYPE).unwrap_or_else(|| "application/octet-stream".to_owned());
         let source_size = int_attr(src, file_attr::SIZE_ORIGINAL, -1);
         let source_etag = src.string_or_empty(file_attr::SIGNATURE);
-        let source_raw = src.string_or_empty(file_attr::OPENSSL_CIPHER).is_empty()
-            && matches!(src.string_or_empty(file_attr::ALGORITHM).as_str(), "" | "none");
         let ct_known_without_body = {
             let normalized = source_ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
             let ext = path_extension(&target_name).to_ascii_lowercase();
@@ -853,7 +926,8 @@ pub async fn copy_object_locked(
             })?;
             validate_copy_size(context, bucket, &existing)?;
             let metadata = if replace_metadata { request_metadata } else { doc_metadata(&existing) };
-            let (source_path, source_ct, source_size, source_etag, eligible) = can_server_copy(&existing);
+            let raw = is_raw(device.as_ref(), &existing).await?;
+            let (source_path, source_ct, source_size, source_etag, eligible) = can_server_copy(&existing, raw);
             if eligible {
                 let size_usize = source_size as usize;
                 validate_antivirus(bucket, device.as_ref(), size_usize)?;
@@ -885,7 +959,7 @@ pub async fn copy_object_locked(
                 return Ok((file, "update"));
             }
 
-            let source_bytes = device.read(&source_path, 0, None, None, None).await?.bytes().await?;
+            let source_bytes = copy_bytes(context, device, &existing, None, raw).await?;
             let file =
                 put_object(context, db, device, bucket, key, Some(&existing), source_bytes, None, &source_ct, metadata)
                     .await?;
@@ -895,7 +969,8 @@ pub async fn copy_object_locked(
     }
 
     let metadata = if replace_metadata { request_metadata } else { doc_metadata(source_file) };
-    let (source_path, source_ct, source_size, source_etag, eligible) = can_server_copy(source_file);
+    let raw = is_raw(device.as_ref(), source_file).await?;
+    let (source_path, source_ct, source_size, source_etag, eligible) = can_server_copy(source_file, raw);
 
     if eligible {
         let size_usize = source_size as usize;
@@ -942,7 +1017,7 @@ pub async fn copy_object_locked(
         .await;
     }
 
-    let source_bytes = device.read(&source_path, 0, None, None, None).await?.bytes().await?;
+    let source_bytes = copy_bytes(context, device, source_file, None, raw).await?;
     put_object_locked(context, db, device, bucket, key, source_bytes, None, &source_ct, metadata).await
 }
 
@@ -1056,6 +1131,7 @@ async fn commit_object_document(
         attrs.put(file_attr::SIZE_ACTUAL, Value::Int(size_actual));
         attrs.put(file_attr::SEARCH, Value::from(search.as_str()));
         attrs.put(file_attr::METADATA, meta_val);
+        reset_storage_format(&mut attrs);
         db.authorization().skip(db.update_document(&collection, file_id, attrs)).await
     } else {
         let mut doc = Document::empty();
@@ -1152,6 +1228,7 @@ async fn create_object_document(
             update.put(file_attr::CHUNKS_UPLOADED, Value::Int(chunks_total));
             update.put(file_attr::SEARCH, Value::from(search.as_str()));
             update.put(file_attr::METADATA, meta_val);
+            reset_storage_format(&mut update);
             Ok(db.authorization().skip(db.update_document(&collection, file_id, update)).await?)
         }
         Err(err) => Err(err.into()),
