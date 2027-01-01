@@ -176,6 +176,11 @@ impl Stages {
         Ok(Self { schedule, enforced: mode == "enabled" })
     }
 
+    /// The runtime's reported lifecycle stage at the given time.
+    pub fn stage(&self, runtime: &str, at: Timestamp) -> &'static str {
+        self.schedule.get(runtime).map_or("supported", |lifecycle| lifecycle.stage(at))
+    }
+
     /// Whether a new function or site may use a version at `at` (`RuntimeStages::selectable()`).
     pub fn selectable(&self, runtime: &str, at: Timestamp) -> bool {
         !self.enforced || self.schedule.get(runtime).is_none_or(|lifecycle| lifecycle.stage(at) == "supported")
