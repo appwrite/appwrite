@@ -339,7 +339,10 @@ pub async fn template(
             "referenceType": template.kind,
             "referenceValue": template.reference,
         });
-        let reference = Reference { kind: &template.kind, value: &template.reference };
+        let reference = match kind {
+            Resource::Site => Reference { kind: "branch", value: "" },
+            Resource::Function => Reference { kind: &template.kind, value: &template.reference },
+        };
         return connected(context, kind, resource, reference, activate, Some(message), timeout).await;
     }
 
