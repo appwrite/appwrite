@@ -185,6 +185,29 @@ pub struct Backends {
     pub pools: HashMap<String, Connections>,
 }
 
+impl Databases {
+    /// Open the platform, project and product pools for a read-only worker.
+    /// The caller supplies its cache and registers any edition-specific filters.
+    pub async fn for_worker(config: &Config, cache: Arc<Cache>, telemetry: &dyn Telemetry) -> Result<Self, BootError> {
+        let (pools, products) = State::database_pools(config, telemetry).await?;
+        let engines = connection_engines(&pools).await;
+        let hostnames =
+            if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
+        let databases = Self::new(
+            pools,
+            cache,
+            &config.platform_namespace,
+            &config.filters_path,
+            config.shared_tables.clone(),
+            config.statement_timeout,
+        )
+        .with_hostnames(hostnames)
+        .with_engines(engines);
+        let _ = databases.products.set(products);
+        Ok(databases)
+    }
+}
+
 impl State {
     /// Open the acting project's database for a request or its shutdown hooks.
     pub fn request_database(
@@ -212,15 +235,10 @@ impl State {
             .add(1, &[("step", utopia_telemetry::Value::from(step))]);
     }
 
-    /// Connects to Redis and the databases and loads static data.
-    pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
-        // The API signs tokens, so it does not start without a signing key.
-        crate::config::signing_keys(&utopia_system::env_raw)?;
-        assets::verify(&config.asset(""))?;
-        let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
-        let telemetry = crate::telemetry::from_config(&config);
-        let shadow = Shadow::from_env()?;
-
+    async fn database_pools(
+        config: &Config,
+        telemetry: &dyn Telemetry,
+    ) -> Result<(HashMap<String, Connections>, HashMap<String, Product>), BootError> {
         // Database pools, de-duplicated by server so that `console` and
         // `database_db_main` share connections on single-server installs.
         let mut by_server: HashMap<String, Connections> = HashMap::new();
@@ -240,7 +258,7 @@ impl State {
                 None => {
                     // The first database is the console's.
                     let name = if console.is_none() { "console".to_owned() } else { format!("database_{}", dsn.name) };
-                    let c = connect(dsn, &name, engine, config.db_pool_size, &*telemetry).await?;
+                    let c = connect(dsn, &name, engine, config.db_pool_size, telemetry).await?;
                     by_server.insert(server, c.clone());
                     c
                 }
@@ -261,7 +279,7 @@ impl State {
                 products.insert(
                     name.clone(),
                     Product {
-                        connections: lazy(dsn, &name, engine, config.db_pool_size, &*telemetry)?,
+                        connections: lazy(dsn, &name, engine, config.db_pool_size, telemetry)?,
                         schema: (engine == Backend::Mongo && !dsn.database.is_empty()).then(|| dsn.database.clone()),
                         shared_tables: product.shared_tables.contains(&name),
                         schemaless: product.name == "documentsdb",
@@ -271,6 +289,20 @@ impl State {
             }
         }
         pools.insert("console".to_owned(), console);
+
+        Ok((pools, products))
+    }
+
+    /// Connects to Redis and the databases and loads static data.
+    pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
+        // The API signs tokens, so it does not start without a signing key.
+        crate::config::signing_keys(&utopia_system::env_raw)?;
+        assets::verify(&config.asset(""))?;
+        let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
+        let telemetry = crate::telemetry::from_config(&config);
+        let shadow = Shadow::from_env()?;
+
+        let (pools, products) = Self::database_pools(&config, &*telemetry).await?;
 
         let mut dedicated = None;
         let mut cache_health = None;
