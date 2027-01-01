@@ -454,7 +454,8 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Enter the right address and your password. We will send a new verification link there.':
     'הזינו את הכתובת הנכונה ואת הסיסמה שלכם. נשלח אליה קישור אימות חדש.',
   'Wrong email?': 'האימייל שגוי?',
-  'This account has no email address yet.': 'לחשבון הזה עדיין אין כתובת אימייל.',
+  'This account has no email address yet.':
+    'לחשבון הזה עדיין אין כתובת אימייל.',
   'Add your email': 'הוסיפו את האימייל שלכם',
   'Add email': 'הוספת אימייל',
   'Your account has no email address yet. Enter one and choose a password. We will send a verification link there.':
@@ -1517,6 +1518,16 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'ההתחברות היחידה (SSO) של הארגון שלכם לא מוגדרת נכון. פנו למנהל המערכת.',
   'This sign-in was started in another browser or took too long. Start again.':
     'ההתחברות הזו התחילה בדפדפן אחר או נמשכה זמן רב מדי. התחילו מחדש.',
+  "Your identity provider signs with a certificate that isn't saved in Appwrite. Ask your administrator to update the signing certificate.":
+    'ספק הזהויות חותם באישור שאינו שמור ב-Appwrite. בקשו ממנהל המערכת לעדכן את אישור החתימה.',
+  'Your identity provider is set up with a different Appwrite entity ID. Ask your administrator to check it.':
+    'ספק הזהויות מוגדר עם מזהה ישות אחר של Appwrite. בקשו ממנהל המערכת לבדוק אותו.',
+  "Your identity provider's entity ID isn't the one saved in Appwrite. Ask your administrator to check it.":
+    'מזהה הישות של ספק הזהויות אינו זה השמור ב-Appwrite. בקשו ממנהל המערכת לבדוק אותו.',
+  "Your identity provider doesn't sign its assertions. Ask your administrator to turn on signed assertions.":
+    'ספק הזהויות אינו חותם על ההצהרות שלו. בקשו ממנהל המערכת להפעיל הצהרות חתומות.',
+  'Your identity provider encrypts its assertions, which Appwrite does not support. Ask your administrator to turn encryption off.':
+    'ספק הזהויות מצפין את ההצהרות שלו, ו-Appwrite אינו תומך בכך. בקשו ממנהל המערכת לכבות את ההצפנה.',
   'Single sign-on could not finish. Start again, or contact your administrator if it keeps happening.':
     'ההתחברות היחידה (SSO) לא הושלמה. התחילו מחדש, ואם זה חוזר על עצמו, פנו למנהל המערכת.',
   'This identity provider is not available.': 'ספק הזהויות הזה אינו זמין.',
@@ -1530,34 +1541,27 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'ספק הזהויות שלכם החזיר אימייל שאינו בדומיין שהארגון שלכם אימת. התחברו עם חשבון האימייל שלכם בעבודה.',
   "Your identity provider didn't share your email address. Ask your administrator to release the email to Appwrite.":
     'ספק הזהויות שלכם לא שיתף את כתובת האימייל שלכם. בקשו ממנהל המערכת לאפשר את שיתוף האימייל עם Appwrite.',
-  'Why are you deleting your account?':
-    'למה אתם מוחקים את החשבון?',
+  'Why are you deleting your account?': 'למה אתם מוחקים את החשבון?',
   'This permanently deletes your account. It cannot be undone.':
     'פעולה זו מוחקת את החשבון שלכם לצמיתות. לא ניתן לבטל אותה.',
   'Your profile, sessions, and sign-in methods are deleted.':
     'הפרופיל, הסשנים ושיטות ההתחברות שלכם יימחקו.',
-  'You lose access to your organization.':
-    'תאבדו את הגישה לארגון שלכם.',
+  'You lose access to your organization.': 'תאבדו את הגישה לארגון שלכם.',
   'You lose access to {count} organizations.':
     'תאבדו את הגישה ל-{count} ארגונים.',
-  'Deleted accounts cannot be recovered.':
-    'לא ניתן לשחזר חשבונות שנמחקו.',
-  'Checking your organizations...':
-    'בודקים את הארגונים שלכם...',
-  'Organizations you\'re the only owner of':
-    'ארגונים שאתם הבעלים היחידים שלהם',
+  'Deleted accounts cannot be recovered.': 'לא ניתן לשחזר חשבונות שנמחקו.',
+  'Checking your organizations...': 'בודקים את הארגונים שלכם...',
+  "Organizations you're the only owner of": 'ארגונים שאתם הבעלים היחידים שלהם',
   'Deleting your account does not delete them. They stay behind without an owner, and no one can manage them or their billing. Delete them first, or make another member an owner.':
     'מחיקת החשבון לא מוחקת אותם. הם יישארו ללא בעלים, ואף אחד לא יוכל לנהל אותם או את החיוב שלהם. מחקו אותם קודם, או הפכו חבר אחר לבעלים.',
   'Keeps billing after your account is deleted.':
     'החיוב ימשיך גם אחרי מחיקת החשבון.',
-  'Downgrade':
-    'שנמוך',
+  Downgrade: 'שנמוך',
   'Downgrade or delete paid organizations first':
     'שנמכו או מחקו קודם את הארגונים בתשלום',
-  'You\'re the only owner of organizations on a paid plan. After your account is gone they would keep billing, with no one able to sign in and stop it.':
+  "You're the only owner of organizations on a paid plan. After your account is gone they would keep billing, with no one able to sign in and stop it.":
     'אתם הבעלים היחידים של ארגונים בתוכנית בתשלום. אחרי מחיקת החשבון החיוב שלהם ימשיך, ואף אחד לא יוכל להתחבר ולעצור אותו.',
-  "Couldn't check your organizations":
-    'לא הצלחנו לבדוק את הארגונים שלכם',
+  "Couldn't check your organizations": 'לא הצלחנו לבדוק את הארגונים שלכם',
   'Your account can only be deleted once we know no paid organization is left without an owner.':
     'אפשר למחוק את החשבון רק אחרי שנוודא שאף ארגון בתשלום לא נשאר בלי בעלים.',
   // Appwrite Beep header phone

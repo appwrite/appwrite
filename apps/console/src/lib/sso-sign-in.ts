@@ -52,6 +52,16 @@ export const SSO_FAILURE_MESSAGES = {
     "Your identity provider didn't share your email address. Ask your administrator to release the email to Appwrite.",
   stateInvalid:
     'This sign-in was started in another browser or took too long. Start again.',
+  certificate:
+    "Your identity provider signs with a certificate that isn't saved in Appwrite. Ask your administrator to update the signing certificate.",
+  audience:
+    'Your identity provider is set up with a different Appwrite entity ID. Ask your administrator to check it.',
+  issuer:
+    "Your identity provider's entity ID isn't the one saved in Appwrite. Ask your administrator to check it.",
+  unsigned:
+    "Your identity provider doesn't sign its assertions. Ask your administrator to turn on signed assertions.",
+  encrypted:
+    'Your identity provider encrypts its assertions, which Appwrite does not support. Ask your administrator to turn encryption off.',
   generic:
     'Single sign-on could not finish. Start again, or contact your administrator if it keeps happening.',
 } as const
@@ -60,11 +70,27 @@ export const SSO_FAILURE_MESSAGES = {
  * Server messages shown as they are: Cloud's refusals (`SingleSignOn::refusal`)
  * are already written for the person signing in.
  */
+const NOT_WORKING =
+  'Single sign-on for your organization is not working right now. Contact your administrator.'
 const KNOWN_SERVER_MESSAGES = [
   'This identity provider is not available.',
   'Single sign-on could not finish. Start again from the sign-in page.',
-  'Single sign-on for your organization is not working right now. Contact your administrator.',
+  NOT_WORKING,
 ] as const
+
+/** Cloud's SAML refusals an administrator can fix, in the Console's own words. */
+const SAML_REASONS: Record<string, string> = {
+  "The SAML signature is not valid: it was not made with the identity provider's certificate.":
+    SSO_FAILURE_MESSAGES.certificate,
+  'The Assertion is intended for a different audience.':
+    SSO_FAILURE_MESSAGES.audience,
+  'The SAML response was issued by a different identity provider.':
+    SSO_FAILURE_MESSAGES.issuer,
+  'The Assertion was issued by a different identity provider.':
+    SSO_FAILURE_MESSAGES.issuer,
+  'The Assertion must be signed.': SSO_FAILURE_MESSAGES.unsigned,
+  'Encrypted assertions are not supported.': SSO_FAILURE_MESSAGES.encrypted,
+}
 
 function parseFailure(
   error: unknown,
@@ -99,6 +125,12 @@ export function ssoFailureMessage(error: unknown): string | null {
 
   const known = KNOWN_SERVER_MESSAGES.find((text) => text === message)
   if (known) return known
+
+  const reason = `${NOT_WORKING} Reason: `
+  if (message.startsWith(reason)) {
+    const text = message.slice(reason.length)
+    return Object.hasOwn(SAML_REASONS, text) ? SAML_REASONS[text] : NOT_WORKING
+  }
 
   if (type === 'user_blocked') return CONSOLE_ACCOUNT_ACCESS_BLOCKED.message
   if (type === 'user_oauth2_state_invalid') {

@@ -130,12 +130,15 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'インド政府の税務規則に従い、GST登録事業者からは有効な請求先住所と物品サービス税識別番号（GSTIN）をご提供いただく必要があります。正確な税額計算と請求書発行のため、正確で最新の情報をご入力ください。',
   'Add a billing address': '請求先住所を追加',
   'Billing address saved': '請求先住所を保存しました',
-  'Enter a valid 15-character GSTIN.': '有効な 15 文字の GSTIN を入力してください。',
-  'Enter a GSTIN to buy for a business.': '事業者として購入するには GSTIN を入力してください。',
+  'Enter a valid 15-character GSTIN.':
+    '有効な 15 文字の GSTIN を入力してください。',
+  'Enter a GSTIN to buy for a business.':
+    '事業者として購入するには GSTIN を入力してください。',
   GSTIN: 'GSTIN',
   'Invoices use the billing address of the primary card.':
     '請求書にはメインカードの請求先住所が使われます。',
-  'Postal code can be at most 10 characters.': '郵便番号は 10 文字以内で入力してください。',
+  'Postal code can be at most 10 characters.':
+    '郵便番号は 10 文字以内で入力してください。',
   'Billing alerts': '請求アラート',
   'Billing and payment management only.': '請求と支払いの管理のみ。',
   'Brief summary of your issue': '問題の簡単な概要',
@@ -814,8 +817,10 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Your billing address has been updated': '請求先住所を更新しました',
   'Your current plan includes up to': '現在のプランには次まで含まれます',
   'Your feedback': 'フィードバック',
-  'Could you add a bit more detail? A sentence on what went wrong helps us fix it.': 'もう少し詳しく教えていただけますか？何が問題だったかを一文書いていただけると改善に役立ちます。',
-  'How likely are you to recommend Appwrite to someone else?': 'Appwrite を他の人に勧める可能性はどのくらいありますか？',
+  'Could you add a bit more detail? A sentence on what went wrong helps us fix it.':
+    'もう少し詳しく教えていただけますか？何が問題だったかを一文書いていただけると改善に役立ちます。',
+  'How likely are you to recommend Appwrite to someone else?':
+    'Appwrite を他の人に勧める可能性はどのくらいありますか？',
   'Not likely': '可能性は低い',
   'Very likely': '可能性は非常に高い',
   'Your plan changes immediately.': 'プランはすぐに変更されます。',
@@ -907,8 +912,7 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     '開始するには最初の DNS レコードを追加してください',
   'Add your first app to share it with other organizations.':
     '他の組織と共有するには、最初のアプリを追加してください。',
-  'All resources except team management.':
-    'チーム管理を除くすべてのリソース。',
+  'All resources except team management.': 'チーム管理を除くすべてのリソース。',
   'Full control over all aspects including team management.':
     'チーム管理を含むすべての項目を完全に管理できます。',
   'All resources except team management and billing writes.':
@@ -1311,8 +1315,7 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'プレミアム機能へのアクセスを失い、無料プランの上限を超える組織メンバーは削除されます。',
   'Start another app or a separate environment.':
     '新しいアプリや別の環境を作成できます。',
-  'Need more projects?':
-    'さらにプロジェクトが必要ですか？',
+  'Need more projects?': 'さらにプロジェクトが必要ですか？',
   "You've used all the projects your plan includes.":
     'プランに含まれるプロジェクトをすべて使用しています。',
   "You've reached the limit for projects on your plan":
@@ -1456,7 +1459,8 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'ネームサーバーが Appwrite を指していません',
   'Registrant verification pending': '登録者の確認待ち',
   'Registrant verification overdue': '登録者の確認期限切れ',
-  "Verify the registrant's email address": '登録者のメールアドレスを確認してください',
+  "Verify the registrant's email address":
+    '登録者のメールアドレスを確認してください',
   'A verification link was sent to {email}. Open it by {date}, or the domain can be suspended.':
     '{email} に確認リンクを送信しました。{date} までに開かない場合、ドメインが停止されることがあります。',
   'A verification link was sent to {email} and was due by {date}. The domain can be suspended until the link is opened.':
@@ -1905,8 +1909,34 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'アドオンが有効になるまで、ID プロバイダー経由でサインインするユーザーはおらず、SSO の必須化も適用されません。ドメインと ID プロバイダーの削除、および SSO の必須化をオフにすることは引き続き可能です。',
   'Single sign-on is paused': 'シングルサインオンは一時停止中です',
   Later: '後で',
-  'SAML is coming soon':
-    'SAML は近日公開です',
+  'Failed to load SAML identity providers':
+    'SAML ID プロバイダーの読み込みに失敗しました',
+  'No SAML identity providers yet': 'SAML ID プロバイダーはまだありません',
+  'Add SAML identity provider': 'SAML ID プロバイダーを追加',
+  'Update SAML identity provider': 'SAML ID プロバイダーを更新',
+  'Change how people sign in through this identity provider.':
+    'この ID プロバイダーでのサインイン方法を変更します。',
+  'Create a SAML 2.0 application at your identity provider, add the ACS URL there, then fill in its details. You get the entity ID to add there once you save.':
+    'ID プロバイダーで SAML 2.0 アプリケーションを作成し、そこに ACS URL を追加してから、詳細を入力してください。そこに追加するエンティティ ID は、保存後に表示されます。',
+  'Finish at your identity provider': 'ID プロバイダー側で設定を完了',
+  "People can't sign in without an email address. Send it as the NameID or in an attribute named email.":
+    'サインインにはメールアドレスが必要です。NameID または email という名前の属性で送信してください。',
+  'Add these to the SAML application at your identity provider. You can find them again when you update this identity provider.':
+    'これらを ID プロバイダーの SAML アプリケーションに追加してください。この ID プロバイダーの更新画面でいつでも確認できます。',
+  'Appwrite entity ID': 'Appwrite のエンティティ ID',
+  'This is also the URL of the Appwrite metadata.':
+    'Appwrite のメタデータの URL でもあります。',
+  'ACS URL': 'ACS URL',
+  'Metadata URL': 'メタデータ URL',
+  'Enter the metadata URL, or set all three fields manually.':
+    'メタデータ URL を入力するか、3 つの項目をすべて手動で設定してください。',
+  'Set the fields manually': '項目を手動で設定',
+  'Set all three when your identity provider has no metadata URL. They are not used while a metadata URL is set.':
+    'ID プロバイダーにメタデータ URL がない場合は、3 つすべてを設定してください。メタデータ URL が設定されている間は使用されません。',
+  'Identity provider entity ID': 'ID プロバイダーのエンティティ ID',
+  'Single sign-on URL': 'シングルサインオン URL',
+  'Signing certificate': '署名証明書',
+  'SAML is coming soon': 'SAML は近日公開です',
   'Get notified when SAML identity providers can be connected.':
     'SAML の ID プロバイダーを接続できるようになったらお知らせします。',
   'Identity providers that sign people in with SAML 2.0, such as Okta or Microsoft Entra ID.':
@@ -1934,27 +1964,39 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     '{current} 件を使用中ですが、選択したプランの上限は {limit} 件です。続行するには {excess} 件を削除してください。',
   'Additional synthetic checks': '追加の Synthetic チェック',
   'Additional on-call responders': '追加のオンコール対応者',
-  'Apps cannot authorize users until the OAuth2 server is enabled in the Server settings.': 'サーバー設定で OAuth2 サーバーを有効にするまで、アプリはユーザーを認可できません。',
+  'Apps cannot authorize users until the OAuth2 server is enabled in the Server settings.':
+    'サーバー設定で OAuth2 サーバーを有効にするまで、アプリはユーザーを認可できません。',
   'OAuth2 server is disabled': 'OAuth2 サーバーは無効です',
-  'Enter a valid URL, for example https://example.com': '有効な URL を入力してください（例: https://example.com）',
-  "Delete this app's OAuth secrets before switching to a public client.": 'パブリッククライアントに切り替える前に、このアプリの OAuth シークレットを削除してください。',
-  'Use https, http on localhost, or a reverse-domain scheme like com.example.app:/callback': 'https、localhost の http、または com.example.app:/callback のような逆ドメイン形式のスキームを使用してください',
-  'Redirect URIs cannot contain a fragment (#)': 'リダイレクト URI にフラグメント (#) は含められません',
+  'Enter a valid URL, for example https://example.com':
+    '有効な URL を入力してください（例: https://example.com）',
+  "Delete this app's OAuth secrets before switching to a public client.":
+    'パブリッククライアントに切り替える前に、このアプリの OAuth シークレットを削除してください。',
+  'Use https, http on localhost, or a reverse-domain scheme like com.example.app:/callback':
+    'https、localhost の http、または com.example.app:/callback のような逆ドメイン形式のスキームを使用してください',
+  'Redirect URIs cannot contain a fragment (#)':
+    'リダイレクト URI にフラグメント (#) は含められません',
   'Enter a valid URL': '有効な URL を入力してください',
   'Edit app': 'アプリを編集',
   'Back to marketplace': 'Marketplace に戻る',
   'More about the app for your users.': 'ユーザー向けのアプリの詳細です。',
   'Optional description of the app': 'アプリの説明（任意）',
-  'Links and contacts for compliance and support.': 'コンプライアンスとサポートのためのリンクと連絡先です。',
-  'Where this app is installed and the scopes each installation granted. Removing an installation revokes its access tokens.': 'このアプリのインストール先と、各インストールで付与されたスコープです。インストールを削除すると、そのアクセストークンは失効します。',
-  'Installations appear here once someone installs this app.': '誰かがこのアプリをインストールすると、ここに表示されます。',
-  'The app loses access immediately and its installation tokens stop working. It can be installed again later.': 'アプリは直ちにアクセスを失い、インストールトークンは使えなくなります。後で再インストールできます。',
+  'Links and contacts for compliance and support.':
+    'コンプライアンスとサポートのためのリンクと連絡先です。',
+  'Where this app is installed and the scopes each installation granted. Removing an installation revokes its access tokens.':
+    'このアプリのインストール先と、各インストールで付与されたスコープです。インストールを削除すると、そのアクセストークンは失効します。',
+  'Installations appear here once someone installs this app.':
+    '誰かがこのアプリをインストールすると、ここに表示されます。',
+  'The app loses access immediately and its installation tokens stop working. It can be installed again later.':
+    'アプリは直ちにアクセスを失い、インストールトークンは使えなくなります。後で再インストールできます。',
   'Search scopes': 'スコープを検索',
-  'The app is created in your current organization. Switch organizations to create it in another one.': 'アプリは現在の組織に作成されます。別の組織に作成するには、組織を切り替えてください。',
-  'Store this secret in your deployment environment before continuing.': '続行する前に、このシークレットをデプロイ環境に保存してください。',
+  'The app is created in your current organization. Switch organizations to create it in another one.':
+    'アプリは現在の組織に作成されます。別の組織に作成するには、組織を切り替えてください。',
+  'Store this secret in your deployment environment before continuing.':
+    '続行する前に、このシークレットをデプロイ環境に保存してください。',
   'App installed': 'アプリをインストールしました',
   'Failed to install app': 'アプリのインストールに失敗しました',
-  'Values have a maximum length of {count} characters': '値の最大長は {count} 文字です',
+  'Values have a maximum length of {count} characters':
+    '値の最大長は {count} 文字です',
   'This email is already added': 'このメールアドレスは既に追加されています',
   'This value is already added': 'この値は既に追加されています',
   Organization: '組織',
@@ -1968,34 +2010,28 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     '続行する前に、削除される内容を確認してください。',
   'Tell us what made you leave. The Appwrite team reads every answer.':
     '削除の理由をお聞かせください。いただいた回答はすべて Appwrite チームが確認します。',
-  'Confirm deletion':
-    '削除の確認',
-  'Step {current} of {total}':
-    'ステップ {current} / {total}',
+  'Confirm deletion': '削除の確認',
+  'Step {current} of {total}': 'ステップ {current} / {total}',
   'Why are you deleting this organization?':
     'この組織を削除する理由は何ですか？',
   'This permanently deletes the organization and everything in it. It cannot be undone.':
     '組織とその中のすべてが完全に削除されます。この操作は元に戻せません。',
-  'Downgrade instead?':
-    '代わりにダウングレードしますか？',
-  'Switch to the Free plan to stop paying and keep your projects. If you\'re over the Free plan limits, the downgrade walks you through what to remove.':
+  'Downgrade instead?': '代わりにダウングレードしますか？',
+  "Switch to the Free plan to stop paying and keep your projects. If you're over the Free plan limits, the downgrade walks you through what to remove.":
     'Free プランに切り替えると、プロジェクトを残したまま支払いを停止できます。Free プランの上限を超えている場合は、ダウングレードの手順で削除が必要なものをご案内します。',
   '1 project is deleted, with all its databases, files, functions, sites, and users.':
     '1 件のプロジェクトが、そのデータベース、ファイル、関数、サイト、ユーザーとともに削除されます。',
   '{count} projects are deleted, with all their databases, files, functions, sites, and users.':
     '{count} 件のプロジェクトが、そのデータベース、ファイル、関数、サイト、ユーザーとともにすべて削除されます。',
-  '+{count} more':
-    '他 {count} 件',
+  '+{count} more': '他 {count} 件',
   'All {count} members, including you, lose access.':
     'あなたを含む {count} 人のメンバー全員がアクセスできなくなります。',
   'You lose access to this organization.':
     'この組織にアクセスできなくなります。',
   'The {plan} plan ends and billing for this organization stops.':
     '{plan} プランが終了し、この組織への請求が停止します。',
-  'What could we have done better?':
-    '改善できた点があれば教えてください。',
-  'Checking projects...':
-    'プロジェクトを確認しています...',
+  'What could we have done better?': '改善できた点があれば教えてください。',
+  'Checking projects...': 'プロジェクトを確認しています...',
   "Couldn't load this organization's projects":
     'この組織のプロジェクトを読み込めませんでした',
   'Check which projects are deleted before you continue.':
@@ -2016,19 +2052,26 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Usage could not be loaded.': '使用量を読み込めませんでした。',
   // Upgrade checkout
   'Buying for a business': '法人として購入',
-  'Add your tax ID to every invoice for this organization.': 'この組織のすべての請求書に税務 ID を記載します。',
+  'Add your tax ID to every invoice for this organization.':
+    'この組織のすべての請求書に税務 ID を記載します。',
   'VAT, GST, EIN or ABN number': 'VAT、GST、EIN、ABN の番号',
   '{plan} plan': '{plan} プラン',
-  'Credits and taxes are applied when your card is added.': 'クレジットと税金は、カードを追加すると適用されます。',
+  'Credits and taxes are applied when your card is added.':
+    'クレジットと税金は、カードを追加すると適用されます。',
   'Due today': '本日のお支払い',
-  'Then {amount} / month, plus usage beyond your plan': '以降は月額 {amount}、プランを超えた使用量は別途',
-  'Renews monthly. Change or cancel your plan any time.': '毎月更新されます。プランはいつでも変更・キャンセルできます。',
-  'Usage beyond the included amounts is billed at the end of each cycle.': '含まれる量を超えた使用量は、各請求サイクルの終わりに請求されます。',
+  'Then {amount} / month, plus usage beyond your plan':
+    '以降は月額 {amount}、プランを超えた使用量は別途',
+  'Renews monthly. Change or cancel your plan any time.':
+    '毎月更新されます。プランはいつでも変更・キャンセルできます。',
+  'Usage beyond the included amounts is billed at the end of each cycle.':
+    '含まれる量を超えた使用量は、各請求サイクルの終わりに請求されます。',
   'Payment method not eligible': 'この支払い方法は利用できません',
   'Estimate unavailable': '見積もりを表示できません',
-  'Select a different payment method, or choose another plan.': '別の支払い方法を選択するか、別のプランを選んでください。',
+  'Select a different payment method, or choose another plan.':
+    '別の支払い方法を選択するか、別のプランを選んでください。',
   'Add coupon code': 'クーポンコードを追加',
-  'Stop usage charges past a monthly limit.': '月間の上限を超える使用料金を止めます。',
+  'Stop usage charges past a monthly limit.':
+    '月間の上限を超える使用料金を止めます。',
   'Monthly budget cap': '月間予算上限',
   'Saved cards': '保存済みのカード',
   'New card': '新しいカード',
@@ -2039,10 +2082,13 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Create free organization': '無料の組織を作成',
   'No longer available.': '現在は利用できません。',
   'Enter an organization name.': '組織名を入力してください。',
-  'Pick a card, or add a new one.': 'カードを選択するか、新しいカードを追加してください。',
-  'Payment authentication is required but the server did not return a client secret.': '支払いの認証が必要ですが、サーバーから client secret が返されませんでした。',
+  'Pick a card, or add a new one.':
+    'カードを選択するか、新しいカードを追加してください。',
+  'Payment authentication is required but the server did not return a client secret.':
+    '支払いの認証が必要ですが、サーバーから client secret が返されませんでした。',
   'Create organization · Pay {amount}': '組織を作成 · {amount} を支払う',
-  'Upgrade to {plan} · Pay {amount}': '{plan} にアップグレード · {amount} を支払う',
+  'Upgrade to {plan} · Pay {amount}':
+    '{plan} にアップグレード · {amount} を支払う',
   'Saving card...': 'カードを保存中...',
   'Creating organization...': '組織を作成中...',
   'Upgrading...': 'アップグレード中...',
@@ -2052,86 +2098,66 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Upgrade complete': 'アップグレード完了',
   'Organization created': '組織を作成しました',
   '{organization} is on {plan}': '{organization} は {plan} プランになりました',
-  'Billed to {card}. Invoices are in billing.': '{card} に請求されます。請求書は「請求」で確認できます。',
+  'Billed to {card}. Invoices are in billing.':
+    '{card} に請求されます。請求書は「請求」で確認できます。',
   'Invoices are in billing.': '請求書は「請求」で確認できます。',
   'Now included': 'プランに含まれるもの',
   'Go to organization': '組織へ移動',
 
   // Compliance page (/compliance)
-  'You aren\'t a member of any organization yet.':
+  "You aren't a member of any organization yet.":
     'まだどの組織にも所属していません。',
-  'Agreements and guides':
-    '契約とガイド',
+  'Agreements and guides': '契約とガイド',
   'Everything your legal and security teams usually ask for.':
     '法務チームやセキュリティチームから求められる資料をまとめています。',
-  'Sign it and send a copy to':
-    '署名のうえ、写しを次の宛先に送付してください:',
+  'Sign it and send a copy to': '署名のうえ、写しを次の宛先に送付してください:',
   'Need more for your security review?':
     'セキュリティレビューにさらに資料が必要ですか?',
-  'Explore Enterprise':
-    'Enterprise を見る',
-  'HIPAA on Appwrite':
-    'Appwrite と HIPAA',
+  'Explore Enterprise': 'Enterprise を見る',
+  'HIPAA on Appwrite': 'Appwrite と HIPAA',
   'Shared responsibilities and how to set up projects that store PHI.':
     '責任分担と、PHI を保存するプロジェクトの設定方法。',
-  'Read the guide':
-    'ガイドを読む',
+  'Read the guide': 'ガイドを読む',
   'How Appwrite processes personal data of EU residents on your behalf.':
     'Appwrite がお客様に代わって EU 居住者の個人データを処理する方法。',
   'How data is encrypted in transit and at rest.':
     '転送中および保存時のデータ暗号化の仕組み。',
   'Only organization owners can manage compliance.':
     'コンプライアンスを管理できるのは組織のオーナーのみです。',
-  'Ends with this billing cycle':
-    '今回の請求期間の終了とともに終了',
-  'Waiting for payment confirmation':
-    '支払いの確認待ち',
-  'Review payment':
-    '支払いを確認',
-  'Not on this plan':
-    '現在のプランでは利用不可',
-  'Requires a plan upgrade':
-    'プランのアップグレードが必要',
-  'Contact sales to add a BAA':
-    'BAA の追加は営業にお問い合わせください',
+  'Ends with this billing cycle': '今回の請求期間の終了とともに終了',
+  'Waiting for payment confirmation': '支払いの確認待ち',
+  'Review payment': '支払いを確認',
+  'Not on this plan': '現在のプランでは利用不可',
+  'Requires a plan upgrade': 'プランのアップグレードが必要',
+  'Contact sales to add a BAA': 'BAA の追加は営業にお問い合わせください',
   'What the audit covers and how to add the report to an organization.':
     '監査の対象範囲と、組織にレポートを追加する方法。',
-  'Paid add-on':
-    '有料アドオン',
-  'Priced and enabled by sales':
-    '料金設定と有効化は営業が担当',
-  'Request add-on':
-    'アドオンを依頼',
+  'Paid add-on': '有料アドオン',
+  'Priced and enabled by sales': '料金設定と有効化は営業が担当',
+  'Request add-on': 'アドオンを依頼',
   'Add a business associate agreement, single sign-on, or the SOC 2 report to any of your organizations, and get the documents your security review needs.':
     'どの組織にもビジネスアソシエイト契約、シングルサインオン、SOC 2 レポートを追加でき、セキュリティレビューに必要な書類も入手できます。',
   'Add the BAA to each organization that stores, processes, or transmits protected health information (PHI), single sign-on to sign your team in through your identity provider, and the SOC 2 report when your customers or auditors ask for it.':
     '保護対象保健情報 (PHI) を保存、処理、または送信する組織には BAA を、チームが自社の ID プロバイダー経由でサインインできるようにするにはシングルサインオンを、顧客や監査人から求められた場合は SOC 2 レポートを追加してください。',
-  'Each add-on is billed to its organization\'s subscription. You\'ll see the price before you confirm. Only organization owners can enable add-ons.':
+  "Each add-on is billed to its organization's subscription. You'll see the price before you confirm. Only organization owners can enable add-ons.":
     '各アドオンはその組織のサブスクリプションに請求されます。料金は確定前に表示されます。アドオンを有効にできるのは組織のオーナーのみです。',
   'Custom agreements, help with security questionnaires, and SLAs, with SOC 2, the BAA, and SSO included. Our team will walk you through Enterprise.':
     '個別契約、セキュリティ質問票への対応支援、SLA に加え、SOC 2、BAA、SSO も含まれます。Enterprise プランについては担当チームがご案内します。',
-  'Ready when your next billing cycle starts':
-    '次の請求期間の開始時に利用可能',
+  'Ready when your next billing cycle starts': '次の請求期間の開始時に利用可能',
   'Contact sales to add single sign-on':
     'シングルサインオンの追加は営業にお問い合わせください',
-  'Enable SSO':
-    'SSO を有効にする',
+  'Enable SSO': 'SSO を有効にする',
   'Copying your DNS records from your current provider, which keeps serving DNS until the transfer completes.':
     '現在のプロバイダーから DNS レコードをコピーしています。移管が完了するまで、DNS は引き続きそのプロバイダーが提供します。',
   'Usually takes up to 5 days. When it completes, nameservers switch to Appwrite.':
     '通常は最大 5 日かかります。完了すると、ネームサーバーが Appwrite に切り替わります。',
-  'Keep current provider':
-    '現在のプロバイダーを維持',
-  'Move DNS to Appwrite':
-    'DNS を Appwrite に移行',
-  'Review your DNS before the switch':
-    '切り替え前に DNS を確認してください',
+  'Keep current provider': '現在のプロバイダーを維持',
+  'Move DNS to Appwrite': 'DNS を Appwrite に移行',
+  'Review your DNS before the switch': '切り替え前に DNS を確認してください',
   'Some records point to services your current provider hosts and stop working after the switch. We switch once you confirm.':
     '一部のレコードは現在のプロバイダーが提供するサービスを指しており、切り替え後は機能しなくなります。確認が完了すると切り替えます。',
-  'Confirm records':
-    'レコードを確定',
-  "We couldn't copy your DNS records":
-    'DNS レコードをコピーできませんでした',
+  'Confirm records': 'レコードを確定',
+  "We couldn't copy your DNS records": 'DNS レコードをコピーできませんでした',
   "Your current nameservers didn't answer. Import a zone file or create your records. DNS won't switch to Appwrite until you add and confirm them.":
     '現在のネームサーバーから応答がありませんでした。ゾーンファイルをインポートするか、レコードを作成してください。レコードを追加して確定するまで、DNS は Appwrite に切り替わりません。',
   'Usually takes up to 5 days. DNS stays with your current provider.':
@@ -2140,14 +2166,12 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     '移管が完了しました。DNS の切り替えは保留中です。',
   'Your current provider still serves DNS, so nothing is down. Check your records, then switch. If DNSSEC is on, the switch also waits until it is off.':
     'DNS は引き続き現在のプロバイダーが提供しているため、停止は発生していません。レコードを確認してから切り替えてください。DNSSEC が有効な場合は、無効になるまで切り替えも保留されます。',
-  'Switch to Appwrite':
-    'Appwrite に切り替え',
+  'Switch to Appwrite': 'Appwrite に切り替え',
   'Transfer complete. DNS switch on hold until you add your records.':
     '移管が完了しました。レコードを追加するまで DNS の切り替えは保留されます。',
   "We couldn't copy your records, and switching without them would take your website and email offline. Your nameservers haven't changed.":
     'レコードをコピーできませんでした。レコードがないまま切り替えると、ウェブサイトとメールが停止します。ネームサーバーは変更されていません。',
-  'Switching DNS to Appwrite':
-    'DNS を Appwrite に切り替えています',
+  'Switching DNS to Appwrite': 'DNS を Appwrite に切り替えています',
   'This usually takes less than a minute. If DNSSEC was on, it can take a day or two, and your current provider serves DNS until then.':
     '通常は 1 分以内に完了します。DNSSEC が有効だった場合は 1〜2 日かかることがあり、それまでは現在のプロバイダーが DNS を提供します。',
   'Transfer complete. DNS switch failed.':
@@ -2162,34 +2186,28 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'DNS は現在のプロバイダーでホストされています',
   'Your website and email keep working as they are. Records are managed at your current provider.':
     'ウェブサイトとメールはこれまでどおり動作します。レコードは現在のプロバイダーで管理されます。',
-  'Domain transfer failed':
-    'ドメインの移管に失敗しました',
+  'Domain transfer failed': 'ドメインの移管に失敗しました',
   'Nothing changed. Your domain, website and email are still with your current registrar.':
     '変更はありません。ドメイン、ウェブサイト、メールは現在のレジストラのままです。',
   'DNS stays with your current provider':
     'DNS は現在のプロバイダーのままになります',
-  'DNS will be served by Appwrite':
-    'DNS は Appwrite が提供します',
-  'Records to update':
-    '更新が必要なレコード',
+  'DNS will be served by Appwrite': 'DNS は Appwrite が提供します',
+  'Records to update': '更新が必要なレコード',
   "These point to your DNS provider's own services, not to your server. Enter your server's address, or delete the ones you don't need.":
     'これらはお使いのサーバーではなく、DNS プロバイダー独自のサービスを指しています。サーバーのアドレスを入力するか、不要なレコードを削除してください。',
-  'DNS after transfer':
-    '移管後の DNS',
+  'DNS after transfer': '移管後の DNS',
   'Where your records are served from once the transfer completes.':
     '移管の完了後にレコードを提供する場所です。',
   'We copy your DNS records and switch nameservers when the transfer completes. You can review the records first.':
     'DNS レコードをコピーし、移管の完了時にネームサーバーを切り替えます。事前にレコードを確認できます。',
-  'Keep my current DNS provider':
-    '現在の DNS プロバイダーを維持する',
+  'Keep my current DNS provider': '現在の DNS プロバイダーを維持する',
   'Only the registration moves. Your nameservers and records stay as they are. If your current registrar also hosts your DNS, move it to another provider first, as it may stop when the domain leaves.':
     '登録のみが移管されます。ネームサーバーとレコードは変わりません。現在のレジストラが DNS もホストしている場合は、ドメインの移管後に停止する可能性があるため、先に別のプロバイダーへ移してください。',
   "The transfer started, but we couldn't save your DNS choice. Set it on the domain page.":
     '移管は開始されましたが、DNS の選択を保存できませんでした。ドメインページで設定してください。',
   "Looks like your previous provider's forwarding, which doesn't move with your domain":
     '以前のプロバイダーの転送機能のようです。転送はドメインと一緒には移行されません',
-  'Confirm your DNS records':
-    'DNS レコードを確定してください',
+  'Confirm your DNS records': 'DNS レコードを確定してください',
   'Check that your records are complete. DNS switches to Appwrite when the transfer completes, once you confirm.':
     'レコードがすべて揃っていることを確認してください。確定すると、移管の完了時に DNS が Appwrite に切り替わります。',
   'Switch to annual': '年払いに切り替える',

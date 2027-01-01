@@ -119,8 +119,7 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'יש להוסיף לפחות פרויקט אחד כדי להעניק גישה.',
   'Remove project': 'הסרת פרויקט',
   'Specific projects': 'פרויקטים מסוימים',
-  'All resources except team management.':
-    'כל המשאבים מלבד ניהול הצוות.',
+  'All resources except team management.': 'כל המשאבים מלבד ניהול הצוות.',
   'Full control over all aspects including team management.':
     'שליטה מלאה בכל ההיבטים כולל ניהול הצוות.',
   'All resources except team management and billing writes.':
@@ -1421,8 +1420,7 @@ export const heOrganizationsDictionary: Record<string, string> = {
   "You'll pay": 'תשלמו',
   'Start another app or a separate environment.':
     'התחילו אפליקציה נוספת או סביבה נפרדת.',
-  'Need more projects?':
-    'צריכים עוד פרויקטים?',
+  'Need more projects?': 'צריכים עוד פרויקטים?',
   "You've used all the projects your plan includes.":
     'ניצלתם את כל הפרויקטים שכלולים בתוכנית שלכם.',
   "You've reached the limit for projects on your plan":
@@ -1434,8 +1432,10 @@ export const heOrganizationsDictionary: Record<string, string> = {
   "Your default payment method has failed and you don't have a backup method. Please add a new payment method to continue using our services.":
     'אמצעי התשלום שהוגדר כברירת מחדל נכשל ואין לכם אמצעי גיבוי. הוסיפו אמצעי תשלום חדש כדי להמשיך להשתמש בשירותים שלנו.',
   'Your feedback': 'המשוב שלכם',
-  'Could you add a bit more detail? A sentence on what went wrong helps us fix it.': 'תוכלו להוסיף עוד קצת פרטים? משפט על מה שהשתבש עוזר לנו לתקן את זה.',
-  'How likely are you to recommend Appwrite to someone else?': 'עד כמה סביר שתמליצו על Appwrite למישהו אחר?',
+  'Could you add a bit more detail? A sentence on what went wrong helps us fix it.':
+    'תוכלו להוסיף עוד קצת פרטים? משפט על מה שהשתבש עוזר לנו לתקן את זה.',
+  'How likely are you to recommend Appwrite to someone else?':
+    'עד כמה סביר שתמליצו על Appwrite למישהו אחר?',
   'Not likely': 'לא סביר',
   'Very likely': 'סביר מאוד',
   'Your last payment attempt failed. Please update your payment method and try again.':
@@ -1882,16 +1882,39 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'עד שהתוסף יהיה פעיל, אף אחד לא מתחבר דרך ספקי הזהויות שלכם וחיוב SSO לא חל. עדיין אפשר למחוק דומיינים וספקי זהויות, ולכבות את חיוב ה-SSO.',
   'Single sign-on is paused': 'ההתחברות היחידה (SSO) מושהית',
   Later: 'אחר כך',
-  'SAML is coming soon':
-    'SAML יגיע בקרוב',
+  'Failed to load SAML identity providers': 'טעינת ספקי זהויות SAML נכשלה',
+  'No SAML identity providers yet': 'אין עדיין ספקי זהויות SAML',
+  'Add SAML identity provider': 'הוספת ספק זהויות SAML',
+  'Update SAML identity provider': 'עדכון ספק זהויות SAML',
+  'Change how people sign in through this identity provider.':
+    'שנו את אופן ההתחברות דרך ספק הזהויות הזה.',
+  'Create a SAML 2.0 application at your identity provider, add the ACS URL there, then fill in its details. You get the entity ID to add there once you save.':
+    'צרו אפליקציית SAML 2.0 אצל ספק הזהויות, הוסיפו שם את כתובת ה-ACS, ואז מלאו כאן את הפרטים שלה. את מזהה הישות שצריך להוסיף שם תקבלו אחרי השמירה.',
+  'Finish at your identity provider': 'השלימו את ההגדרה אצל ספק הזהויות',
+  "People can't sign in without an email address. Send it as the NameID or in an attribute named email.":
+    'אי אפשר להתחבר בלי כתובת אימייל. שלחו אותה כ-NameID או במאפיין בשם email.',
+  'Add these to the SAML application at your identity provider. You can find them again when you update this identity provider.':
+    'הוסיפו את הערכים האלה לאפליקציית ה-SAML אצל ספק הזהויות. אפשר למצוא אותם שוב בעדכון ספק הזהויות.',
+  'Appwrite entity ID': 'מזהה הישות של Appwrite',
+  'This is also the URL of the Appwrite metadata.':
+    'זו גם כתובת ה-metadata של Appwrite.',
+  'ACS URL': 'כתובת ACS',
+  'Metadata URL': 'כתובת metadata',
+  'Enter the metadata URL, or set all three fields manually.':
+    'הזינו את כתובת ה-metadata, או הגדירו ידנית את שלושת השדות.',
+  'Set the fields manually': 'הגדרת השדות ידנית',
+  'Set all three when your identity provider has no metadata URL. They are not used while a metadata URL is set.':
+    'הגדירו את שלושתם אם לספק הזהויות שלכם אין כתובת metadata. כל עוד מוגדרת כתובת metadata, לא נעשה בהם שימוש.',
+  'Identity provider entity ID': 'מזהה הישות של ספק הזהויות',
+  'Single sign-on URL': 'כתובת התחברות יחידה (SSO)',
+  'Signing certificate': 'תעודת חתימה',
+  'SAML is coming soon': 'SAML יגיע בקרוב',
   'Get notified when SAML identity providers can be connected.':
     'קבלו עדכון כשאפשר יהיה לחבר ספקי זהויות SAML.',
   'Identity providers that sign people in with SAML 2.0, such as Okta or Microsoft Entra ID.':
     'ספקי זהויות שמכניסים אנשים באמצעות SAML 2.0, כמו Okta או Microsoft Entra ID.',
-  "You'll be notified when SAML is available.":
-    'נודיע לכם כש-SAML יהיה זמין.',
-  "You'll no longer be notified about SAML.":
-    'לא נודיע לכם יותר על SAML.',
+  "You'll be notified when SAML is available.": 'נודיע לכם כש-SAML יהיה זמין.',
+  "You'll no longer be notified about SAML.": 'לא נודיע לכם יותר על SAML.',
   'Organization photo': 'תמונת הארגון',
   'Shown next to your organization name across the Console.':
     'מוצגת לצד שם הארגון שלך בכל הקונסולה.',
@@ -1911,27 +1934,39 @@ export const heOrganizationsDictionary: Record<string, string> = {
     '{current} בשימוש, והתוכנית שנבחרה מאפשרת {limit}. יש למחוק {excess} כדי להמשיך.',
   'Additional synthetic checks': 'בדיקות סינתטיות נוספות',
   'Additional on-call responders': 'כוננים נוספים',
-  'Apps cannot authorize users until the OAuth2 server is enabled in the Server settings.': 'אפליקציות לא יכולות לאשר משתמשים עד ששרת OAuth2 יופעל בהגדרות השרת.',
+  'Apps cannot authorize users until the OAuth2 server is enabled in the Server settings.':
+    'אפליקציות לא יכולות לאשר משתמשים עד ששרת OAuth2 יופעל בהגדרות השרת.',
   'OAuth2 server is disabled': 'שרת OAuth2 מושבת',
-  'Enter a valid URL, for example https://example.com': 'יש להזין כתובת URL תקינה, לדוגמה https://example.com',
-  "Delete this app's OAuth secrets before switching to a public client.": 'יש למחוק את סודות ה-OAuth של האפליקציה לפני מעבר ללקוח ציבורי.',
-  'Use https, http on localhost, or a reverse-domain scheme like com.example.app:/callback': 'יש להשתמש ב-https, ב-http רק ב-localhost, או בסכמת דומיין הפוכה כמו com.example.app:/callback',
-  'Redirect URIs cannot contain a fragment (#)': 'כתובות הפניה לא יכולות להכיל מקטע (#)',
+  'Enter a valid URL, for example https://example.com':
+    'יש להזין כתובת URL תקינה, לדוגמה https://example.com',
+  "Delete this app's OAuth secrets before switching to a public client.":
+    'יש למחוק את סודות ה-OAuth של האפליקציה לפני מעבר ללקוח ציבורי.',
+  'Use https, http on localhost, or a reverse-domain scheme like com.example.app:/callback':
+    'יש להשתמש ב-https, ב-http רק ב-localhost, או בסכמת דומיין הפוכה כמו com.example.app:/callback',
+  'Redirect URIs cannot contain a fragment (#)':
+    'כתובות הפניה לא יכולות להכיל מקטע (#)',
   'Enter a valid URL': 'יש להזין כתובת URL תקינה',
   'Edit app': 'עריכת האפליקציה',
   'Back to marketplace': 'חזרה ל-Marketplace',
   'More about the app for your users.': 'מידע נוסף על האפליקציה למשתמשים שלך.',
   'Optional description of the app': 'תיאור אופציונלי של האפליקציה',
-  'Links and contacts for compliance and support.': 'קישורים ואנשי קשר לתאימות ולתמיכה.',
-  'Where this app is installed and the scopes each installation granted. Removing an installation revokes its access tokens.': 'היכן האפליקציה מותקנת והרשאות הגישה שכל התקנה העניקה. הסרת התקנה מבטלת את טוקני הגישה שלה.',
-  'Installations appear here once someone installs this app.': 'התקנות יופיעו כאן אחרי שמישהו יתקין את האפליקציה.',
-  'The app loses access immediately and its installation tokens stop working. It can be installed again later.': 'האפליקציה מאבדת גישה מיד וטוקני ההתקנה שלה מפסיקים לעבוד. אפשר להתקין אותה שוב מאוחר יותר.',
+  'Links and contacts for compliance and support.':
+    'קישורים ואנשי קשר לתאימות ולתמיכה.',
+  'Where this app is installed and the scopes each installation granted. Removing an installation revokes its access tokens.':
+    'היכן האפליקציה מותקנת והרשאות הגישה שכל התקנה העניקה. הסרת התקנה מבטלת את טוקני הגישה שלה.',
+  'Installations appear here once someone installs this app.':
+    'התקנות יופיעו כאן אחרי שמישהו יתקין את האפליקציה.',
+  'The app loses access immediately and its installation tokens stop working. It can be installed again later.':
+    'האפליקציה מאבדת גישה מיד וטוקני ההתקנה שלה מפסיקים לעבוד. אפשר להתקין אותה שוב מאוחר יותר.',
   'Search scopes': 'חיפוש הרשאות גישה',
-  'The app is created in your current organization. Switch organizations to create it in another one.': 'האפליקציה נוצרת בארגון הנוכחי. כדי ליצור אותה בארגון אחר, יש לעבור לארגון אחר.',
-  'Store this secret in your deployment environment before continuing.': 'יש לשמור את הסוד בסביבת הפריסה לפני שממשיכים.',
+  'The app is created in your current organization. Switch organizations to create it in another one.':
+    'האפליקציה נוצרת בארגון הנוכחי. כדי ליצור אותה בארגון אחר, יש לעבור לארגון אחר.',
+  'Store this secret in your deployment environment before continuing.':
+    'יש לשמור את הסוד בסביבת הפריסה לפני שממשיכים.',
   'App installed': 'האפליקציה הותקנה',
   'Failed to install app': 'התקנת האפליקציה נכשלה',
-  'Values have a maximum length of {count} characters': 'האורך המרבי של ערך הוא {count} תווים',
+  'Values have a maximum length of {count} characters':
+    'האורך המרבי של ערך הוא {count} תווים',
   'This email is already added': 'כתובת האימייל הזו כבר נוספה',
   'This value is already added': 'הערך הזה כבר נוסף',
   Organization: 'ארגון',
@@ -1941,46 +1976,35 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'DNS changes can take time to propagate.':
     'שינויי DNS עשויים לקחת זמן עד שיתעדכנו.',
   'Verify & claim': 'אימות והעברה',
-  'Review what is deleted before you continue.':
-    'בדקו מה יימחק לפני שתמשיכו.',
+  'Review what is deleted before you continue.': 'בדקו מה יימחק לפני שתמשיכו.',
   'Tell us what made you leave. The Appwrite team reads every answer.':
     'ספרו לנו למה אתם עוזבים. צוות Appwrite קורא כל תשובה.',
-  'Confirm deletion':
-    'אישור מחיקה',
-  'Step {current} of {total}':
-    'שלב {current} מתוך {total}',
-  'Why are you deleting this organization?':
-    'למה אתם מוחקים את הארגון הזה?',
+  'Confirm deletion': 'אישור מחיקה',
+  'Step {current} of {total}': 'שלב {current} מתוך {total}',
+  'Why are you deleting this organization?': 'למה אתם מוחקים את הארגון הזה?',
   'This permanently deletes the organization and everything in it. It cannot be undone.':
     'פעולה זו מוחקת לצמיתות את הארגון ואת כל מה שבו. לא ניתן לבטל אותה.',
-  'Downgrade instead?':
-    'רוצים לשנמך במקום זאת?',
-  'Switch to the Free plan to stop paying and keep your projects. If you\'re over the Free plan limits, the downgrade walks you through what to remove.':
+  'Downgrade instead?': 'רוצים לשנמך במקום זאת?',
+  "Switch to the Free plan to stop paying and keep your projects. If you're over the Free plan limits, the downgrade walks you through what to remove.":
     'עברו לתוכנית Free כדי להפסיק לשלם ולשמור על הפרויקטים שלכם. אם אתם מעבר למגבלות של תוכנית Free, תהליך השנמוך ידריך אתכם מה להסיר.',
   '1 project is deleted, with all its databases, files, functions, sites, and users.':
     'פרויקט אחד יימחק, כולל כל מסדי הנתונים, הקבצים, הפונקציות, האתרים והמשתמשים שלו.',
   '{count} projects are deleted, with all their databases, files, functions, sites, and users.':
     '{count} פרויקטים יימחקו, כולל כל מסדי הנתונים, הקבצים, הפונקציות, האתרים והמשתמשים שלהם.',
-  '+{count} more':
-    '+{count} נוספים',
+  '+{count} more': '+{count} נוספים',
   'All {count} members, including you, lose access.':
     'כל {count} החברים, כולל אתכם, יאבדו את הגישה.',
-  'You lose access to this organization.':
-    'תאבדו את הגישה לארגון הזה.',
+  'You lose access to this organization.': 'תאבדו את הגישה לארגון הזה.',
   'The {plan} plan ends and billing for this organization stops.':
     'תוכנית {plan} תסתיים והחיוב של הארגון הזה ייפסק.',
-  'What could we have done better?':
-    'מה יכולנו לעשות טוב יותר?',
-  'Checking projects...':
-    'בודקים את הפרויקטים...',
+  'What could we have done better?': 'מה יכולנו לעשות טוב יותר?',
+  'Checking projects...': 'בודקים את הפרויקטים...',
   "Couldn't load this organization's projects":
     'לא הצלחנו לטעון את הפרויקטים של הארגון',
   'Check which projects are deleted before you continue.':
     'בדקו אילו פרויקטים יימחקו לפני שתמשיכו.',
-  '{amount} in credits expire today.':
-    'קרדיטים בשווי {amount} יפוגו היום.',
-  '{amount} in credits expire tomorrow.':
-    'קרדיטים בשווי {amount} יפוגו מחר.',
+  '{amount} in credits expire today.': 'קרדיטים בשווי {amount} יפוגו היום.',
+  '{amount} in credits expire tomorrow.': 'קרדיטים בשווי {amount} יפוגו מחר.',
   '{amount} in credits expire in {days} days.':
     'קרדיטים בשווי {amount} יפוגו בעוד {days} ימים.',
   'Credits only apply to paid plans. Upgrade before {date} to use them.':
@@ -1993,19 +2017,26 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Usage could not be loaded.': 'לא ניתן לטעון את נתוני השימוש.',
   // Upgrade checkout
   'Buying for a business': 'רכישה עבור עסק',
-  'Add your tax ID to every invoice for this organization.': 'הוסיפו את מספר זיהוי המס לכל חשבונית של הארגון.',
+  'Add your tax ID to every invoice for this organization.':
+    'הוסיפו את מספר זיהוי המס לכל חשבונית של הארגון.',
   'VAT, GST, EIN or ABN number': 'מספר מע"מ, GST, EIN או ABN',
   '{plan} plan': 'תוכנית {plan}',
-  'Credits and taxes are applied when your card is added.': 'קרדיטים ומסים יחושבו לאחר הוספת הכרטיס.',
+  'Credits and taxes are applied when your card is added.':
+    'קרדיטים ומסים יחושבו לאחר הוספת הכרטיס.',
   'Due today': 'לתשלום היום',
-  'Then {amount} / month, plus usage beyond your plan': 'לאחר מכן {amount} לחודש, בתוספת שימוש מעבר לתוכנית',
-  'Renews monthly. Change or cancel your plan any time.': 'מתחדש מדי חודש. אפשר לשנות או לבטל את התוכנית בכל עת.',
-  'Usage beyond the included amounts is billed at the end of each cycle.': 'שימוש מעבר לכמויות הכלולות מחויב בסוף כל מחזור חיוב.',
+  'Then {amount} / month, plus usage beyond your plan':
+    'לאחר מכן {amount} לחודש, בתוספת שימוש מעבר לתוכנית',
+  'Renews monthly. Change or cancel your plan any time.':
+    'מתחדש מדי חודש. אפשר לשנות או לבטל את התוכנית בכל עת.',
+  'Usage beyond the included amounts is billed at the end of each cycle.':
+    'שימוש מעבר לכמויות הכלולות מחויב בסוף כל מחזור חיוב.',
   'Payment method not eligible': 'אמצעי התשלום אינו מתאים',
   'Estimate unavailable': 'הסכום המשוער אינו זמין',
-  'Select a different payment method, or choose another plan.': 'בחרו אמצעי תשלום אחר, או תוכנית אחרת.',
+  'Select a different payment method, or choose another plan.':
+    'בחרו אמצעי תשלום אחר, או תוכנית אחרת.',
   'Add coupon code': 'הוספת קוד קופון',
-  'Stop usage charges past a monthly limit.': 'עצירת חיובי שימוש מעבר למגבלה חודשית.',
+  'Stop usage charges past a monthly limit.':
+    'עצירת חיובי שימוש מעבר למגבלה חודשית.',
   'Monthly budget cap': 'תקרת תקציב חודשית',
   'Saved cards': 'כרטיסים שמורים',
   'New card': 'כרטיס חדש',
@@ -2017,7 +2048,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'No longer available.': 'כבר לא זמין.',
   'Enter an organization name.': 'הזינו שם לארגון.',
   'Pick a card, or add a new one.': 'בחרו כרטיס, או הוסיפו כרטיס חדש.',
-  'Payment authentication is required but the server did not return a client secret.': 'נדרש אימות תשלום, אך השרת לא החזיר client secret.',
+  'Payment authentication is required but the server did not return a client secret.':
+    'נדרש אימות תשלום, אך השרת לא החזיר client secret.',
   'Create organization · Pay {amount}': 'יצירת ארגון · תשלום {amount}',
   'Upgrade to {plan} · Pay {amount}': 'שדרוג ל-{plan} · תשלום {amount}',
   'Saving card...': 'שומר את הכרטיס...',
@@ -2029,144 +2061,110 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Upgrade complete': 'השדרוג הושלם',
   'Organization created': 'הארגון נוצר',
   '{organization} is on {plan}': '{organization} בתוכנית {plan}',
-  'Billed to {card}. Invoices are in billing.': 'החיוב יבוצע בכרטיס {card}. החשבוניות נמצאות בדף החיוב.',
+  'Billed to {card}. Invoices are in billing.':
+    'החיוב יבוצע בכרטיס {card}. החשבוניות נמצאות בדף החיוב.',
   'Invoices are in billing.': 'החשבוניות נמצאות בדף החיוב.',
   'Now included': 'כלול בתוכנית',
   'Go to organization': 'מעבר לארגון',
 
   // Compliance page (/compliance)
-  'You aren\'t a member of any organization yet.':
+  "You aren't a member of any organization yet.":
     'עדיין אינכם חברים באף ארגון.',
-  'Agreements and guides':
-    'הסכמים ומדריכים',
+  'Agreements and guides': 'הסכמים ומדריכים',
   'Everything your legal and security teams usually ask for.':
     'כל מה שצוותי המשפט והאבטחה שלכם מבקשים בדרך כלל.',
-  'Sign it and send a copy to':
-    'חתמו עליו ושלחו עותק אל',
-  'Need more for your security review?':
-    'צריכים עוד לסקירת האבטחה?',
-  'Explore Enterprise':
-    'הכירו את Enterprise',
-  'HIPAA on Appwrite':
-    'HIPAA ב-Appwrite',
+  'Sign it and send a copy to': 'חתמו עליו ושלחו עותק אל',
+  'Need more for your security review?': 'צריכים עוד לסקירת האבטחה?',
+  'Explore Enterprise': 'הכירו את Enterprise',
+  'HIPAA on Appwrite': 'HIPAA ב-Appwrite',
   'Shared responsibilities and how to set up projects that store PHI.':
     'אחריות משותפת ואיך להגדיר פרויקטים שמאחסנים PHI.',
-  'Read the guide':
-    'לקריאת המדריך',
+  'Read the guide': 'לקריאת המדריך',
   'How Appwrite processes personal data of EU residents on your behalf.':
     'איך Appwrite מעבדת בשמכם מידע אישי של תושבי האיחוד האירופי.',
   'How data is encrypted in transit and at rest.':
     'איך הנתונים מוצפנים בהעברה ובאחסון.',
   'Only organization owners can manage compliance.':
     'רק בעלי הארגון יכולים לנהל תאימות.',
-  'Ends with this billing cycle':
-    'מסתיים בסוף מחזור החיוב הנוכחי',
-  'Waiting for payment confirmation':
-    'ממתין לאישור התשלום',
-  'Review payment':
-    'בדיקת התשלום',
-  'Not on this plan':
-    'לא כלול בתוכנית',
-  'Requires a plan upgrade':
-    'נדרש שדרוג תוכנית',
-  'Contact sales to add a BAA':
-    'פנו למכירות כדי להוסיף BAA',
+  'Ends with this billing cycle': 'מסתיים בסוף מחזור החיוב הנוכחי',
+  'Waiting for payment confirmation': 'ממתין לאישור התשלום',
+  'Review payment': 'בדיקת התשלום',
+  'Not on this plan': 'לא כלול בתוכנית',
+  'Requires a plan upgrade': 'נדרש שדרוג תוכנית',
+  'Contact sales to add a BAA': 'פנו למכירות כדי להוסיף BAA',
   'What the audit covers and how to add the report to an organization.':
     'מה הביקורת כוללת ואיך להוסיף את הדוח לארגון.',
-  'Paid add-on':
-    'תוסף בתשלום',
-  'Priced and enabled by sales':
-    'התמחור וההפעלה דרך צוות המכירות',
-  'Request add-on':
-    'בקשת התוסף',
+  'Paid add-on': 'תוסף בתשלום',
+  'Priced and enabled by sales': 'התמחור וההפעלה דרך צוות המכירות',
+  'Request add-on': 'בקשת התוסף',
   'Add a business associate agreement, single sign-on, or the SOC 2 report to any of your organizations, and get the documents your security review needs.':
     'הוסיפו הסכם שותף עסקי, התחברות יחידה (SSO) או את דוח SOC 2 לכל אחד מהארגונים שלכם, וקבלו את המסמכים שסקירת האבטחה שלכם דורשת.',
   'Add the BAA to each organization that stores, processes, or transmits protected health information (PHI), single sign-on to sign your team in through your identity provider, and the SOC 2 report when your customers or auditors ask for it.':
     'הוסיפו את ה-BAA לכל ארגון שמאחסן, מעבד או מעביר מידע רפואי מוגן (PHI), התחברות יחידה כדי שהצוות שלכם יתחבר דרך ספק הזהויות שלכם, ואת דוח SOC 2 כשהלקוחות או המבקרים שלכם מבקשים אותו.',
-  'Each add-on is billed to its organization\'s subscription. You\'ll see the price before you confirm. Only organization owners can enable add-ons.':
+  "Each add-on is billed to its organization's subscription. You'll see the price before you confirm. Only organization owners can enable add-ons.":
     'כל תוסף מחויב במינוי של הארגון שלו. המחיר יוצג לפני האישור. רק בעלי הארגון יכולים להפעיל תוספים.',
   'Custom agreements, help with security questionnaires, and SLAs, with SOC 2, the BAA, and SSO included. Our team will walk you through Enterprise.':
     'הסכמים מותאמים, עזרה בשאלוני אבטחה ו-SLA, כולל SOC 2, BAA ו-SSO. הצוות שלנו ילווה אתכם בתוכנית Enterprise.',
-  'Ready when your next billing cycle starts':
-    'זמין עם תחילת מחזור החיוב הבא',
-  'Contact sales to add single sign-on':
-    'פנו למכירות כדי להוסיף התחברות יחידה',
-  'Enable SSO':
-    'הפעלת SSO',
+  'Ready when your next billing cycle starts': 'זמין עם תחילת מחזור החיוב הבא',
+  'Contact sales to add single sign-on': 'פנו למכירות כדי להוסיף התחברות יחידה',
+  'Enable SSO': 'הפעלת SSO',
   'Copying your DNS records from your current provider, which keeps serving DNS until the transfer completes.':
     'אנחנו מעתיקים את רשומות ה-DNS מהספק הנוכחי שלכם, שממשיך לספק את ה-DNS עד להשלמת ההעברה.',
   'Usually takes up to 5 days. When it completes, nameservers switch to Appwrite.':
     'בדרך כלל זה לוקח עד 5 ימים. בסיום, שרתי השמות יעברו ל-Appwrite.',
-  'Keep current provider':
-    'להישאר עם הספק הנוכחי',
-  'Move DNS to Appwrite':
-    'העברת ה-DNS ל-Appwrite',
-  'Review your DNS before the switch':
-    'בדקו את ה-DNS לפני המעבר',
+  'Keep current provider': 'להישאר עם הספק הנוכחי',
+  'Move DNS to Appwrite': 'העברת ה-DNS ל-Appwrite',
+  'Review your DNS before the switch': 'בדקו את ה-DNS לפני המעבר',
   'Some records point to services your current provider hosts and stop working after the switch. We switch once you confirm.':
     'חלק מהרשומות מצביעות על שירותים של הספק הנוכחי ויפסיקו לעבוד אחרי המעבר. נבצע את המעבר אחרי שתאשרו.',
-  'Confirm records':
-    'אישור הרשומות',
-  "We couldn't copy your DNS records":
-    'לא הצלחנו להעתיק את רשומות ה-DNS שלכם',
+  'Confirm records': 'אישור הרשומות',
+  "We couldn't copy your DNS records": 'לא הצלחנו להעתיק את רשומות ה-DNS שלכם',
   "Your current nameservers didn't answer. Import a zone file or create your records. DNS won't switch to Appwrite until you add and confirm them.":
     'שרתי השמות הנוכחיים שלכם לא הגיבו. ייבאו קובץ אזור או צרו את הרשומות. ה-DNS לא יעבור ל-Appwrite עד שתוסיפו ותאשרו אותן.',
   'Usually takes up to 5 days. DNS stays with your current provider.':
     'בדרך כלל זה לוקח עד 5 ימים. ה-DNS נשאר אצל הספק הנוכחי שלכם.',
-  'Transfer complete. DNS switch on hold.':
-    'ההעברה הושלמה. מעבר ה-DNS בהמתנה.',
+  'Transfer complete. DNS switch on hold.': 'ההעברה הושלמה. מעבר ה-DNS בהמתנה.',
   'Your current provider still serves DNS, so nothing is down. Check your records, then switch. If DNSSEC is on, the switch also waits until it is off.':
     'הספק הנוכחי עדיין מספק את ה-DNS, כך ששום דבר לא מושבת. בדקו את הרשומות ואז בצעו את המעבר. אם DNSSEC מופעל, המעבר ימתין גם עד שיושבת.',
-  'Switch to Appwrite':
-    'מעבר ל-Appwrite',
+  'Switch to Appwrite': 'מעבר ל-Appwrite',
   'Transfer complete. DNS switch on hold until you add your records.':
     'ההעברה הושלמה. מעבר ה-DNS בהמתנה עד שתוסיפו את הרשומות.',
   "We couldn't copy your records, and switching without them would take your website and email offline. Your nameservers haven't changed.":
     'לא הצלחנו להעתיק את הרשומות שלכם, ומעבר בלעדיהן ישבית את האתר ואת האימייל. שרתי השמות שלכם לא השתנו.',
-  'Switching DNS to Appwrite':
-    'ה-DNS עובר ל-Appwrite',
+  'Switching DNS to Appwrite': 'ה-DNS עובר ל-Appwrite',
   'This usually takes less than a minute. If DNSSEC was on, it can take a day or two, and your current provider serves DNS until then.':
     'זה לוקח בדרך כלל פחות מדקה. אם DNSSEC היה פעיל, זה עשוי לקחת יום או יומיים, ועד אז הספק הנוכחי ממשיך לספק את ה-DNS.',
-  'Transfer complete. DNS switch failed.':
-    'ההעברה הושלמה. מעבר ה-DNS נכשל.',
+  'Transfer complete. DNS switch failed.': 'ההעברה הושלמה. מעבר ה-DNS נכשל.',
   "The nameservers couldn't be changed and are still the ones you had before.":
     'לא הצלחנו לשנות את שרתי השמות, והם נשארו כפי שהיו.',
   'DNS is served by Appwrite. Some records need updating.':
     'ה-DNS מסופק על ידי Appwrite. יש לעדכן חלק מהרשומות.',
   'They point to services your previous DNS provider hosts and may no longer work.':
     'הן מצביעות על שירותים של ספק ה-DNS הקודם שלכם וייתכן שהן כבר לא עובדות.',
-  'DNS is hosted at your current provider':
-    'ה-DNS מתארח אצל הספק הנוכחי שלכם',
+  'DNS is hosted at your current provider': 'ה-DNS מתארח אצל הספק הנוכחי שלכם',
   'Your website and email keep working as they are. Records are managed at your current provider.':
     'האתר והאימייל שלכם ממשיכים לעבוד כרגיל. הרשומות מנוהלות אצל הספק הנוכחי.',
-  'Domain transfer failed':
-    'העברת הדומיין נכשלה',
+  'Domain transfer failed': 'העברת הדומיין נכשלה',
   'Nothing changed. Your domain, website and email are still with your current registrar.':
     'שום דבר לא השתנה. הדומיין, האתר והאימייל נשארו אצל הרשם הנוכחי שלכם.',
-  'DNS stays with your current provider':
-    'ה-DNS נשאר אצל הספק הנוכחי שלכם',
-  'DNS will be served by Appwrite':
-    'ה-DNS יסופק על ידי Appwrite',
-  'Records to update':
-    'רשומות לעדכון',
+  'DNS stays with your current provider': 'ה-DNS נשאר אצל הספק הנוכחי שלכם',
+  'DNS will be served by Appwrite': 'ה-DNS יסופק על ידי Appwrite',
+  'Records to update': 'רשומות לעדכון',
   "These point to your DNS provider's own services, not to your server. Enter your server's address, or delete the ones you don't need.":
     'הרשומות האלה מצביעות על שירותים של ספק ה-DNS ולא על השרת שלכם. הזינו את כתובת השרת, או מחקו רשומות שאין בהן צורך.',
-  'DNS after transfer':
-    'DNS אחרי ההעברה',
+  'DNS after transfer': 'DNS אחרי ההעברה',
   'Where your records are served from once the transfer completes.':
     'מאיפה הרשומות שלכם יסופקו אחרי שההעברה תושלם.',
   'We copy your DNS records and switch nameservers when the transfer completes. You can review the records first.':
     'נעתיק את רשומות ה-DNS שלכם ונחליף את שרתי השמות בסיום ההעברה. תוכלו לבדוק את הרשומות לפני כן.',
-  'Keep my current DNS provider':
-    'להישאר עם ספק ה-DNS הנוכחי',
+  'Keep my current DNS provider': 'להישאר עם ספק ה-DNS הנוכחי',
   'Only the registration moves. Your nameservers and records stay as they are. If your current registrar also hosts your DNS, move it to another provider first, as it may stop when the domain leaves.':
     'רק הרישום עובר. שרתי השמות והרשומות נשארים כפי שהם. אם הרשם הנוכחי מארח גם את ה-DNS, יש להעביר אותו קודם לספק אחר, כי הוא עלול להפסיק לפעול כשהדומיין עוזב.',
   "The transfer started, but we couldn't save your DNS choice. Set it on the domain page.":
     'ההעברה התחילה, אבל לא הצלחנו לשמור את בחירת ה-DNS. הגדירו אותה בעמוד הדומיין.',
   "Looks like your previous provider's forwarding, which doesn't move with your domain":
     'נראה שזו הפניה של הספק הקודם, שלא עוברת עם הדומיין',
-  'Confirm your DNS records':
-    'אשרו את רשומות ה-DNS',
+  'Confirm your DNS records': 'אשרו את רשומות ה-DNS',
   'Check that your records are complete. DNS switches to Appwrite when the transfer completes, once you confirm.':
     'ודאו שכל הרשומות קיימות. אחרי שתאשרו, ה-DNS יעבור ל-Appwrite בסיום ההעברה.',
   'Switch to annual': 'מעבר לחיוב שנתי',

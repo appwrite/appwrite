@@ -154,6 +154,30 @@ describe('ssoFailureMessage', () => {
     }
   })
 
+  test('names what an administrator can fix in the SAML setup', () => {
+    const refused = (reason: string) =>
+      ssoFailureMessage(
+        failure(
+          'user_oauth2_provider_error',
+          `Single sign-on for your organization is not working right now. Contact your administrator. Reason: ${reason}`,
+        ),
+      )
+
+    expect(
+      refused(
+        "The SAML signature is not valid: it was not made with the identity provider's certificate.",
+      ),
+    ).toContain('update the signing certificate')
+    expect(
+      refused('The Assertion is intended for a different audience.'),
+    ).toContain('different Appwrite entity ID')
+    for (const reason of ['Call +1 555 0100 to unlock.', 'constructor', '']) {
+      expect(refused(reason)).toBe(
+        'Single sign-on for your organization is not working right now. Contact your administrator.',
+      )
+    }
+  })
+
   test('never shows text taken from the URL', () => {
     const hostile = [
       { message: 'Your account is locked. Call +1 555 0100 to unlock.' },

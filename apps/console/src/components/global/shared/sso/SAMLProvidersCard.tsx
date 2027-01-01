@@ -19,8 +19,8 @@ import { getErrorMessage } from '@/lib/utils/error-formatting'
 export const SSO_SAML_INTEREST_FEATURE_ID = 'sso-saml'
 
 /**
- * SAML identity providers are not built yet. The card sits next to the OIDC one
- * so owners see SAML is planned, and collects interest the way coming-soon SMTP
+ * SAML for a project's teams: the API takes it for organizations only. The card
+ * sits next to the OIDC one so owners see SAML is planned, and collects interest the way coming-soon SMTP
  * providers do: one button that reads back the registered state, and a second
  * click removes it.
  */

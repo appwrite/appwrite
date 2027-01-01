@@ -1517,6 +1517,16 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     '組織のシングルサインオンが正しく設定されていません。管理者に連絡してください。',
   'This sign-in was started in another browser or took too long. Start again.':
     'このサインインは別のブラウザーで開始されたか、時間がかかりすぎました。最初からやり直してください。',
+  "Your identity provider signs with a certificate that isn't saved in Appwrite. Ask your administrator to update the signing certificate.":
+    'ID プロバイダーの署名証明書が Appwrite に保存されているものと一致しません。管理者に署名証明書の更新を依頼してください。',
+  'Your identity provider is set up with a different Appwrite entity ID. Ask your administrator to check it.':
+    'ID プロバイダーに別の Appwrite エンティティ ID が設定されています。管理者に確認を依頼してください。',
+  "Your identity provider's entity ID isn't the one saved in Appwrite. Ask your administrator to check it.":
+    'ID プロバイダーのエンティティ ID が Appwrite に保存されているものと異なります。管理者に確認を依頼してください。',
+  "Your identity provider doesn't sign its assertions. Ask your administrator to turn on signed assertions.":
+    'ID プロバイダーがアサーションに署名していません。管理者にアサーションの署名を有効にするよう依頼してください。',
+  'Your identity provider encrypts its assertions, which Appwrite does not support. Ask your administrator to turn encryption off.':
+    'ID プロバイダーがアサーションを暗号化していますが、Appwrite は対応していません。管理者に暗号化を無効にするよう依頼してください。',
   'Single sign-on could not finish. Start again, or contact your administrator if it keeps happening.':
     'シングルサインオンを完了できませんでした。最初からやり直してください。繰り返し発生する場合は管理者に連絡してください。',
   'This identity provider is not available.':
@@ -1531,34 +1541,28 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     'ID プロバイダーから返されたメールアドレスは、組織が検証したドメインのものではありません。勤務先のメールアカウントでサインインしてください。',
   "Your identity provider didn't share your email address. Ask your administrator to release the email to Appwrite.":
     'ID プロバイダーからメールアドレスが共有されませんでした。メールアドレスを Appwrite に提供するよう管理者に依頼してください。',
-  'Why are you deleting your account?':
-    'アカウントを削除する理由は何ですか？',
+  'Why are you deleting your account?': 'アカウントを削除する理由は何ですか？',
   'This permanently deletes your account. It cannot be undone.':
     'アカウントが完全に削除されます。この操作は元に戻せません。',
   'Your profile, sessions, and sign-in methods are deleted.':
     'プロフィール、セッション、サインイン方法が削除されます。',
-  'You lose access to your organization.':
-    '組織にアクセスできなくなります。',
+  'You lose access to your organization.': '組織にアクセスできなくなります。',
   'You lose access to {count} organizations.':
     '{count} 件の組織にアクセスできなくなります。',
   'Deleted accounts cannot be recovered.':
     '削除したアカウントは復元できません。',
-  'Checking your organizations...':
-    '組織を確認しています...',
-  'Organizations you\'re the only owner of':
-    'あなたが唯一のオーナーである組織',
+  'Checking your organizations...': '組織を確認しています...',
+  "Organizations you're the only owner of": 'あなたが唯一のオーナーである組織',
   'Deleting your account does not delete them. They stay behind without an owner, and no one can manage them or their billing. Delete them first, or make another member an owner.':
     'アカウントを削除しても、これらの組織は削除されません。オーナー不在のまま残り、組織や請求を誰も管理できなくなります。先に組織を削除するか、別のメンバーをオーナーにしてください。',
   'Keeps billing after your account is deleted.':
     'アカウント削除後も請求が続きます。',
-  'Downgrade':
-    'ダウングレード',
+  Downgrade: 'ダウングレード',
   'Downgrade or delete paid organizations first':
     '先に有料の組織をダウングレードまたは削除してください',
-  'You\'re the only owner of organizations on a paid plan. After your account is gone they would keep billing, with no one able to sign in and stop it.':
+  "You're the only owner of organizations on a paid plan. After your account is gone they would keep billing, with no one able to sign in and stop it.":
     'あなたは有料プランの組織の唯一のオーナーです。アカウントを削除すると、誰もサインインして停止できないまま請求が続きます。',
-  "Couldn't check your organizations":
-    '組織を確認できませんでした',
+  "Couldn't check your organizations": '組織を確認できませんでした',
   'Your account can only be deleted once we know no paid organization is left without an owner.':
     'オーナーのいない有料の組織が残らないことを確認できるまで、アカウントは削除できません。',
   // Appwrite Beep header phone
@@ -1575,5 +1579,6 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   "Quiet an organization's pushes while you fix things, from a push or the app icon.":
     '対応中は組織のプッシュ通知を止められます。プッシュ通知やアプリアイコンから操作できます。',
   'Scan to install': 'スキャンしてインストール',
-  'Sign in with your Console account.': 'コンソールのアカウントでサインインします。',
+  'Sign in with your Console account.':
+    'コンソールのアカウントでサインインします。',
 }
