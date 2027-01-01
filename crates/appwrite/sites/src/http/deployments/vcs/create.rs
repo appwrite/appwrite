@@ -8,7 +8,7 @@ use crate::{GROUPS, LABELS};
 
 params! { Params {
     site_id: param!("siteId", ProjectUid, "Site ID."),
-    reference_type: param!("type", ReferenceType("VCSReferenceType", &["branch", "commit"]), "Type of reference passed. Allowed values are: branch, commit"),
+    reference_type: param!("type", ReferenceType("VCSReferenceType", &["branch", "commit", "tag"]), "Type of reference passed. Allowed values are: branch, commit"),
     reference: param!("reference", VcsReference, "VCS reference to create deployment from. Depending on type this can be: branch name, commit hash"),
     activate: param!("activate", Activate, "Automatically activate the deployment when it is finished building."),
 } }
