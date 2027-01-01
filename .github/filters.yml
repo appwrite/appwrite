@@ -419,6 +419,14 @@ worker-functions:
   - 'crates/appwrite/runtimes/**'
   - 'crates/utopia/{async,auth,cache,circuit-breaker,client,config,database,dsn,lock,php-std,pools,queue,span,system,telemetry,validators}/**'
 
+worker-jobs:
+  - 'apps/worker-jobs/**'
+  - 'crates/appwrite/**'
+  - 'crates/utopia/**'
+  - 'app/config/**'
+  - 'app/assets/security/10k-common-passwords'
+  - 'Cargo.toml'
+  - 'rust-toolchain.toml'
 worker-mails:
   - 'Cargo.toml'
   - 'rust-toolchain.toml'

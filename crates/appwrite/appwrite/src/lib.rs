@@ -76,6 +76,9 @@ pub use task_stats_resources;
 #[cfg(feature = "worker-functions")]
 pub use worker_functions;
 
+#[cfg(feature = "worker-jobs")]
+pub use appwrite_jobs as worker_jobs;
+
 /// Utopia libraries, each enabled by the corresponding `utopia-*` feature.
 pub mod utopia {
     #[cfg(feature = "utopia-abuse")]

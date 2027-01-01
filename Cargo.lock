@@ -154,6 +154,7 @@ dependencies = [
  "appwrite-databases",
  "appwrite-functions",
  "appwrite-health",
+ "appwrite-jobs",
  "appwrite-locale",
  "appwrite-messaging",
  "appwrite-migrations",
@@ -325,6 +326,7 @@ dependencies = [
  "sha2 0.10.9",
  "tracing",
  "utopia-async",
+ "utopia-cache",
  "utopia-clickhouse",
  "utopia-database",
  "utopia-http",
@@ -500,6 +502,34 @@ dependencies = [
  "utopia-system",
  "utopia-validators",
  "x509-parser",
+]
+
+[[package]]
+name = "appwrite-jobs"
+version = "0.1.0"
+dependencies = [
+ "appwrite-compute",
+ "appwrite-core",
+ "appwrite-executor",
+ "appwrite-runtimes",
+ "appwrite-worker",
+ "async-trait",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
+ "utopia-cache",
+ "utopia-config",
+ "utopia-database",
+ "utopia-detector",
+ "utopia-dsn",
+ "utopia-php-std",
+ "utopia-queue",
+ "utopia-span",
+ "utopia-storage",
+ "utopia-validators",
 ]
 
 [[package]]

@@ -45,6 +45,7 @@ task-schedule-functions = ["dep:task-schedule-functions"]
 task-schedule-messages = ["dep:task-schedule-messages"]
 task-stats-resources = ["dep:task-stats-resources"]
 worker-functions = ["dep:worker-functions"]
+worker-jobs = ["dep:appwrite-jobs"]
 utopia-abuse = ["dep:utopia-abuse"]
 utopia-async = ["dep:utopia-async"]
 utopia-auth = ["dep:utopia-auth"]
@@ -115,6 +116,7 @@ appwrite-core = { workspace = true, optional = true }
 appwrite-databases = { workspace = true, optional = true }
 appwrite-functions = { workspace = true, optional = true }
 appwrite-health = { workspace = true, optional = true }
+appwrite-jobs = { path = "../jobs", optional = true }
 appwrite-locale = { workspace = true, optional = true }
 appwrite-messaging = { workspace = true, optional = true }
 appwrite-migrations = { workspace = true, optional = true }

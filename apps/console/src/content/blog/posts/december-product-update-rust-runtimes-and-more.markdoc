@@ -1,0 +1,272 @@
+---
+layout: post
+title: "December product update: Rust, runtimes and more"
+description: "See what's new in Appwrite this December, including Utopia for Rust, Appwrite 2.8, .NET, Kotlin and Java runtimes, runtime logs, and more."
+date: 2027-01-01
+timeToRead: 9
+author: aishwari
+category: products
+featured: false
+unlisted: false
+cover: /images/blog/december-product-update-rust-runtimes-and-more/cover.avif
+faqs:
+  - question: What did Appwrite release in December 2026?
+    answer: Appwrite open-sourced Utopia for Rust, released Appwrite 2.8 for
+      self-hosting, and wrapped up Appwrite Init 5.0. December also brought .NET,
+      Kotlin, and Java runtimes for Functions, runtime logs, Origin support for
+      Sites and Functions, post-quantum passkeys, and an Autohive integration.
+  - question: What is Utopia for Rust?
+    answer: Utopia for Rust is a collection of 41 open-source Rust crates that
+      power Appwrite's new Rust server. Each crate can be used independently in
+      any Rust project.
+  - question: Which new runtimes does Appwrite Functions support?
+    answer: Appwrite Cloud now supports .NET 10 and .NET 11, Kotlin 2.3 and
+      Kotlin 2.5, and Java 25 (LTS) and Java 27 for Appwrite Functions.
+  - question: Can I upgrade directly to Appwrite 2.8?
+    answer: Yes, if you are on Appwrite 1.9.6 or later. Back up your instance and
+      review the breaking changes before upgrading. We recommend upgrading all
+      self-hosted 2.8 installations to 2.8.2, which includes security fixes.
+  - question: Do I need to change my code for runtime logs?
+    answer: If your code reads the logs or errors fields of a function execution,
+      switch to the Logs API. As of December 28, 2026, runtime logs replace the
+      output previously stored alongside function executions and site requests.
+---
+December was a big month for Appwrite. We wrapped up Appwrite Init 5.0, brought some of our newest products to self-hosted deployments, and continued our move from PHP to Rust with the release of Utopia for Rust.
+
+We also expanded language support for Appwrite Functions, introduced runtime logs across Functions, Sites, and dedicated databases, and strengthened security across the platform with post-quantum passkeys and runtime updates.
+
+Here's everything we shipped in our December product update.
+
+# Introducing Utopia for Rust
+
+![Introducing Utopia for Rust](/images/blog/december-product-update-rust-runtimes-and-more/utopia-for-rust.avif)
+
+Following [our November announcement about moving Appwrite from PHP to Rust](/blog/post/november-product-update-rust-mcp1-and-more), we've open-sourced the building blocks behind that move.
+
+Utopia for Rust is a collection of 41 open-source Rust crates that power Appwrite's new Rust server. Each crate can be used independently in any Rust project.
+
+The libraries cover:
+
+- HTTP routing, request handling, and validation
+- Authentication and database operations
+- Caching, queues, and storage
+- Image processing, email, and telemetry
+
+All 41 crates are available on [crates.io](https://crates.io/), and you can find documentation and examples at [utopia-rs.dev](https://utopia-rs.dev/).
+
+We're already running the new Rust server in production on Appwrite Cloud. In measurements taken during the migration in December, we saw:
+
+| Performance metric | Result |
+| --- | --- |
+| CPU time per request across the API fleet | 39% less |
+| Memory used by a typical worker | About 60 times less |
+| Median latency on the measured routes | At least 3 times lower |
+
+For existing Appwrite developers, the API, SDKs, and data remain unchanged.
+
+- [Read the Utopia for Rust announcement](/blog/post/introducing-utopia-for-rust)
+- [Explore Utopia for Rust](https://utopia-rs.dev/)
+
+# Appwrite Init 5.0
+
+From November 30 to December 5, we introduced six new products and a major update to TablesDB. Here's a quick recap.
+
+| Release | What's new |
+| --- | --- |
+| [Appwrite Analytics](/blog/post/introducing-appwrite-analytics) | Cookie-free analytics for websites, apps, and AI agents, with insights into traffic, events, and AI crawlers. |
+| [Appwrite Videos](/blog/post/introducing-appwrite-videos) | Adaptive video streaming from Storage, with HLS, DASH, and CMAF support. |
+| [Appwrite Zero](/blog/post/introducing-appwrite-zero) | Create a real Cloud project with a single command, before creating an account. |
+| [Appwrite Beep](/blog/post/introducing-appwrite-beep) | An iOS and Android app for alerts, monitoring, and project usage. |
+| [Appwrite Monitors](/blog/post/introducing-appwrite-monitors) | Monitor resource usage, set up alerts and escalations, and run endpoint checks on paid Cloud plans. |
+| [Appwrite Reviews](/blog/post/introducing-appwrite-reviews) | AI-powered pull request reviews with repository-wide context and actionable findings. |
+| [TablesDB joins and aggregations](/blog/post/announcing-tablesdb-joins-and-aggregations) | Join tables, perform server-side aggregations, and build queries using a new query builder across Appwrite SDKs. |
+
+Joins and aggregations are available on Appwrite Cloud and self-hosted Appwrite 2.6.0 and later for TablesDB running on SQL databases. Queries continue to respect existing permissions.
+
+We've covered each of these releases, along with the product walkthroughs, in our [Appwrite Init 5.0 recap](/blog/post/appwrite-init-5-recap).
+
+# Appwrite 2.8 is now available for self-hosting
+
+![Appwrite 2.8 is now available for self-hosting](/images/blog/december-product-update-rust-runtimes-and-more/appwrite-2-8.avif)
+
+On December 10, we released Appwrite 2.8, bringing three of our Init 5.0 launches to self-hosted deployments.
+
+- **Appwrite Monitors:** Configure usage monitors, notifications, and escalations for your resources.
+- **Appwrite Reviews:** Review pull requests using your preferred AI model, including models running on your own infrastructure.
+- **Appwrite Videos:** Turn uploaded videos into adaptive streams with captions, thumbnails, and an embeddable player.
+
+Appwrite 2.8 also introduces the first Rust components to self-hosted Appwrite, including background workers for email delivery and execution logs, and a native extension that handles tasks such as image transformations, query parsing, and password hashing.
+
+Other improvements in this release include:
+
+- Account switching and around 20 additional OAuth2 providers
+- Streaming responses for Functions and Sites
+- More efficient file storage encryption
+- Signed webhooks and safer defaults for new installations
+
+Appwrite 2.8 supports direct upgrades from 1.9.6 or later. Before upgrading, back up your instance and review the breaking changes, particularly the stricter defaults for authentication and origin checks.
+
+Security patches 2.8.1 and [2.8.2](/changelog/entry/2026-12-24-1) followed later in December. The latter addresses database permission checks, secret masking in build logs, and other access fixes. We recommend upgrading all self-hosted 2.8 installations to 2.8.2.
+
+- [Read the Appwrite 2.8 announcement](/blog/post/appwrite-2-8-self-hosted)
+- [View the self-hosting upgrade guide](/docs/advanced/self-hosting/production/updates)
+- [View the 2.8.0 release notes](https://github.com/appwrite/appwrite/releases/tag/2.8.0)
+
+# .NET runtimes for Appwrite Functions
+
+![.NET runtimes for Appwrite Functions](/images/blog/december-product-update-rust-runtimes-and-more/dotnet-runtimes.avif)
+
+Appwrite Cloud now supports .NET 10 and .NET 11 runtimes for [Appwrite Functions](/products/functions), making it possible to build serverless functions in C# and reuse the libraries, models, and validation logic your team already works with.
+
+The new runtimes include:
+
+- .NET 10 with C# 14 and .NET 11 with C# 15
+- NuGet package dependencies
+- Appwrite .NET SDK access with an ephemeral API key for each execution
+- Deployment through the Appwrite CLI, Git, or manual uploads
+
+Both runtimes are available on Appwrite Cloud across every function specification. Select your preferred .NET version when creating a function to get started.
+
+[Read more about .NET runtimes](/blog/post/announcing-dotnet-runtime)
+
+# Kotlin runtimes for Appwrite Functions
+
+![Kotlin runtimes for Appwrite Functions](/images/blog/december-product-update-rust-runtimes-and-more/kotlin-runtimes.avif)
+
+We also introduced Kotlin 2.3 and Kotlin 2.5 runtimes for Appwrite Functions. Developers building Android applications or Kotlin services can now use the same language to write their serverless functions.
+
+Both runtimes run on Java 25 and support:
+
+- Gradle dependencies from Maven Central
+- Coroutines in the function entrypoint
+- Appwrite Kotlin SDK access with ephemeral API keys
+- All Cloud function specifications and existing deployment methods
+
+[Read more about Kotlin runtimes](/blog/post/announcing-kotlin-runtime)
+
+# Java runtimes for Appwrite Functions
+
+![Java runtimes for Appwrite Functions](/images/blog/december-product-update-rust-runtimes-and-more/java-runtimes.avif)
+
+Appwrite Cloud now supports Java 25 (LTS) and Java 27 for serverless functions. If you're working with Java services, you can reuse existing business logic and libraries without introducing a new language to your backend.
+
+The new runtimes support Maven Central dependencies through Gradle, Appwrite SDK access with ephemeral API keys, and deployment using the CLI, Git, or manual uploads.
+
+To get started, select Java 25 or Java 27 when creating a function in the Appwrite Console.
+
+- [Read more about Java runtimes](/blog/post/announcing-java-runtime)
+- [Explore all Appwrite Functions runtimes](/docs/products/functions/runtimes)
+
+# Runtime logs for Appwrite Functions, Sites, and dedicated databases
+
+![Runtime logs for Appwrite Functions, Sites, and dedicated databases](/images/blog/december-product-update-rust-runtimes-and-more/runtime-logs.avif)
+
+Debugging an application shouldn't mean opening individual executions to find out what went wrong.
+
+Runtime logs bring stdout and stderr output from Functions, Sites, and dedicated databases directly into the Appwrite Console.
+
+Here's what you can do with runtime logs:
+
+- Explore logs from each function or site using its dedicated Logs tab.
+- View logs across your entire project under Observe.
+- Switch between build and runtime output within a deployment.
+- Filter messages by level, stream, and time, or search for specific text.
+- Follow logs as they arrive and download them for further investigation.
+- Investigate spikes using log volume charts and retrieve logs programmatically through the Logs API.
+
+Structured JSON logs are also parsed automatically, so information such as log levels and fields is easier to inspect.
+
+**Important change:** As of December 28, 2026, runtime logs replace the output previously stored alongside function executions and site requests. Other execution and request details, including their status and duration, remain available.
+
+If your code reads the logs or errors fields of a function execution, switch to the Logs API.
+
+Runtime logs are enabled for all Appwrite Cloud projects. Database engine logs are available for dedicated databases, rather than databases on the shared pool.
+
+- [Read the runtime logs announcement](/blog/post/announcing-runtime-logs)
+- [Explore the runtime logs documentation](/docs/products/functions/logs)
+
+# Deploy Appwrite Sites and Functions from Origin
+
+![Deploy Appwrite Sites and Functions from Origin](/images/blog/december-product-update-rust-runtimes-and-more/origin-support.avif)
+
+Appwrite Cloud now supports Origin as a Git provider for [Appwrite Sites](/docs/products/sites) and Functions. You can connect your Origin repositories to Appwrite and deploy directly from your existing Git workflow.
+
+With Origin support, you can:
+
+- Trigger builds and activate deployments when changes are pushed to your production branch.
+- Generate private Site previews from non-production branches for members of your Appwrite organization.
+- See build statuses through check runs and receive build summaries on pull requests.
+- Configure branch and path filters, build commands, and environment variables.
+
+You can also connect Origin alongside other Git providers in the same Appwrite project.
+
+To connect your repository, head to **Project settings > Git configuration** in the Appwrite Console and select Origin.
+
+[Read more about Origin support](/blog/post/announcing-cursor-origin-support)
+
+# Appwrite's move to post-quantum encryption
+
+![Appwrite's move to post-quantum encryption](/images/blog/december-product-update-rust-runtimes-and-more/post-quantum-encryption.avif)
+
+As research into quantum computing and cryptography continues, we shared an update on how Appwrite is preparing for the move to post-quantum cryptography.
+
+Post-quantum key exchange is already enabled by default across all Appwrite Cloud regions and on self-hosted Appwrite instances using the bundled Traefik proxy.
+
+We're continuing to bring the rest of the platform in line with post-quantum cryptography guidance and working with infrastructure partners to extend protection.
+
+[Read more about Appwrite's approach to post-quantum encryption](/blog/post/ai-advances-post-quantum-encryption)
+
+# Post-quantum passkeys in Appwrite Auth
+
+![Post-quantum passkeys in Appwrite Auth](/images/blog/december-product-update-rust-runtimes-and-more/post-quantum-passkeys.avif)
+
+[Appwrite Auth](/products/auth) now supports ML-DSA, the post-quantum digital signature standard defined by [NIST in FIPS 204](https://csrc.nist.gov/pubs/fips/204/final), bringing quantum-resistant signatures to newly registered passkeys on compatible devices and password managers.
+
+The update includes:
+
+- Support for ML-DSA-44, ML-DSA-65, and ML-DSA-87
+- Preference for post-quantum passkeys during registration, with automatic fallback to classical passkeys on unsupported devices
+- Continued compatibility with existing passkeys
+- No changes to existing integration code or settings
+
+Post-quantum passkeys are available across all Appwrite Cloud regions and are planned for a subsequent self-hosted release.
+
+[Read more about post-quantum passkeys](/blog/post/announcing-post-quantum-passkeys)
+
+# Connect Appwrite to Autohive AI agents
+
+![Connect Appwrite to Autohive AI agents](/images/blog/december-product-update-rust-runtimes-and-more/autohive-integration.avif)
+
+The Appwrite integration is now available in the Autohive Marketplace. Your team can connect Autohive agents to Appwrite Cloud projects through our hosted MCP server.
+
+The integration allows agents to look up users, database rows, and function executions, search Appwrite documentation, and make changes when authorized.
+
+Teams can configure which projects an agent can reach, make connections read-only, or require human approval before write operations. Changes and their reasons appear in the project's Activity tab.
+
+The connection uses OAuth, so there's no API key to create or share. To get started, connect your Cloud account in Autohive and add Appwrite to your agent.
+
+- [Read the integration announcement](/blog/post/announcing-appwrite-autohive-integration)
+- [Find Appwrite in the Autohive Marketplace](https://www.autohive.com/marketplace/integrations/appwrite-74091303)
+
+# Your Appwrite Rewind 2026
+
+![Your Appwrite Rewind 2026](/images/blog/december-product-update-rust-runtimes-and-more/appwrite-rewind-2026.avif)
+
+We couldn't wrap up the year without celebrating everything you've built with us.
+
+Appwrite Rewind 2026 is a personalized look back at your year of building. Thank you to everyone who shared their Rewind and took part in our hoodie giveaway.
+
+If you haven't seen yours yet, [check out your Appwrite Rewind](/rewind).
+
+# What's next
+
+Whether you're starting a new project in 2027 or continuing to build an existing one, head over to [Appwrite Cloud](/sign-up) to try out the latest releases.
+
+Thank you for building with us throughout 2026. We can't wait to see what you build next!
+
+# Resources
+
+- [Appwrite documentation](/docs)
+- [Appwrite Discord community](/discord)
+- [Appwrite GitHub repository](https://github.com/appwrite/appwrite)
+- [Appwrite changelog](/changelog)

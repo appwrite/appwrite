@@ -72,6 +72,7 @@ jobs:
           - task-stats-resources
           - worker-executions
           - worker-functions
+          - worker-jobs
           - worker-mails
           - worker-alerts
           - worker-maintenance
@@ -164,6 +165,7 @@ jobs:
           - task-stats-resources
           - worker-executions
           - worker-functions
+          - worker-jobs
           - worker-mails
           - worker-alerts
           - worker-maintenance
