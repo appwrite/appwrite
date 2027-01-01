@@ -397,6 +397,7 @@ async fn project_collections(db: &Database) {
         Attribute::boolean("enabled"),
         Attribute::boolean("live"),
         Attribute::string("runtime", 128),
+        Attribute::string("version", 16),
         Attribute::string("deploymentId", 64),
         Attribute::string("deploymentInternalId", 64),
         Attribute::string("execute", 128).array(true),
@@ -411,21 +412,17 @@ async fn project_collections(db: &Database) {
         filtered("vars", "subQueryVariables"),
         filtered("varsProject", "subQueryProjectVariables"),
     ];
-    let deployments = vec![
-        Attribute::string("resourceId", 64),
-        Attribute::string("resourceInternalId", 64),
-        Attribute::string("resourceType", 64),
-        Attribute::string("type", 64),
-        Attribute::string("entrypoint", 256),
-        Attribute::integer("sourceSize"),
-        Attribute::integer("buildSize"),
-        Attribute::integer("totalSize"),
-        Attribute::integer("buildDuration"),
-        Attribute::boolean("activate"),
-        Attribute::string("status", 32),
-        Attribute::string("buildLogs", 16384),
-        Attribute::string("search", 16384),
-    ];
+    let config: Json =
+        serde_json::from_slice(include_bytes!("../../../../../app/config/collections/projects.json")).unwrap();
+    let deployments = config["deployments"]["attributes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|attribute| {
+            let Value::Array(values) = Value::from_json(attribute) else { panic!("{attribute}") };
+            Attribute::from_array(&values).unwrap()
+        })
+        .collect();
     let variables = vec![
         Attribute::string("resourceType", 64),
         Attribute::string("resourceId", 64),
