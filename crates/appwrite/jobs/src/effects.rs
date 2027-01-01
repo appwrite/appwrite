@@ -177,7 +177,7 @@ impl<E: Extension> Effects for Appwrite<E> {
             // The queue event uses the PHP deployment model's nullable fields.
             fields.remove("buildId");
             for (name, value) in fields {
-                if matches!(row.get(name), Some(utopia_database::Value::Null)) {
+                if matches!(row.raw(name), Some(utopia_database::Value::Null)) {
                     *value = Value::Null;
                 }
             }
