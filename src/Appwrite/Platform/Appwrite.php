@@ -13,7 +13,6 @@ use Appwrite\Platform\Modules\GraphQL;
 use Appwrite\Platform\Modules\Health;
 use Appwrite\Platform\Modules\Migrations;
 use Appwrite\Platform\Modules\Mock;
-use Appwrite\Platform\Modules\Notifications;
 use Appwrite\Platform\Modules\Organization;
 use Appwrite\Platform\Modules\Project;
 use Appwrite\Platform\Modules\Projects;
@@ -37,7 +36,6 @@ class Appwrite extends Platform
         $this->addModule(new GraphQL\Module());
         $this->addModule(new Health\Module());
         $this->addModule(new Mock\Module());
-        $this->addModule(new Notifications\Module());
         $this->addModule(new Sites\Module());
         $this->addModule(new Console\Module());
         $this->addModule(new Proxy\Module());
