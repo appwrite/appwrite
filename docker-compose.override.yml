@@ -772,6 +772,8 @@ services:
         || PathRegexp(`^/v1/vcs/(github|gitlab|gitea|bitbucket|origin|entire)/authorize$`)
         || PathPrefix(`/v1/vcs/installations`)
         || PathPrefix(`/v1/vcs/github/installations/`)
+        || Path(`/v1/presences`)
+        || PathPrefix(`/v1/presences/`)
         || PathPrefix(`/v1/tokens/`)
         || PathPrefix(`/v1/videos`)
         || PathPrefix(`/v1/webhooks`)
