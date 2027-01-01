@@ -1,4 +1,5 @@
 use appwrite_compute::deployment_sources::{self, Resource};
+use appwrite_compute::deployments;
 use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
 use appwrite_core::{Result, params};
@@ -53,7 +54,8 @@ pub const ROUTE: Route = appwrite_core::route!(
 );
 
 async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let timeout = deployments::budget(context).await?.timeout;
     let db = context.db()?;
     let resource = crate::http::find_function(&db, &params.function_id).await?;
-    deployment_sources::duplicate(context, Resource::Function, &resource, &params.deployment_id).await
+    deployment_sources::duplicate(context, Resource::Function, &resource, &params.deployment_id, timeout).await
 }

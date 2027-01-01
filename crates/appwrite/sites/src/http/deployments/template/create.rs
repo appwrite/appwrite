@@ -1,6 +1,7 @@
 use appwrite_compute::deployment_sources::{
     self, Activate, ReferenceType, Resource, Template, TemplateDirectory, TemplateText,
 };
+use appwrite_compute::deployments;
 use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
 use appwrite_core::{Result, params};
@@ -38,6 +39,7 @@ pub const ROUTE: Route = appwrite_core::route!(
 );
 
 async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let timeout = deployments::budget(context).await?.timeout;
     let db = context.db()?;
     let resource = crate::http::site(&db, &params.site_id).await?;
     let template = Template {
@@ -47,5 +49,5 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
         kind: params.reference_type,
         reference: params.reference,
     };
-    deployment_sources::template(context, Resource::Site, &resource, template, params.activate).await
+    deployment_sources::template(context, Resource::Site, &resource, template, params.activate, timeout).await
 }

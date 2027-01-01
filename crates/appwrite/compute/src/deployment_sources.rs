@@ -3,11 +3,11 @@
 mod rules;
 
 use appwrite_core::database::documents::Attributes;
+use appwrite_core::database::unique_id;
 use appwrite_core::device::{self, Code};
 use appwrite_core::platform::params::{Input, Parameter};
 use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::{Error, ErrorType, Result};
-use appwrite_core::{config::env_int, database::unique_id};
 use serde_json::{Value as Json, json};
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Query, Value, value};
@@ -177,10 +177,6 @@ fn filled(text: &str) -> bool {
     !matches!(text, "" | "0")
 }
 
-fn timeout() -> i64 {
-    env_int("_APP_COMPUTE_BUILD_TIMEOUT", 900)
-}
-
 fn new(kind: Resource, resource: &Document, activate: bool) -> Result<Document> {
     let mut deployment = Document::from_pairs([
         ("$id", unique_id().as_str().into()),
@@ -199,6 +195,7 @@ pub async fn duplicate(
     kind: Resource,
     resource: &Document,
     deployment_id: &str,
+    timeout: i64,
 ) -> Result<Response> {
     let mut deployment = context.db()?.get_document("deployments", deployment_id, Vec::new(), false).await?;
     if deployment.is_empty()
@@ -262,7 +259,7 @@ pub async fn duplicate(
 
     let repository = Repository { owner: &owner, name: &name };
     let deployment = if has_source {
-        deployments::submit(context, resource, deployment, timeout(), None).await?
+        deployments::submit(context, resource, deployment, timeout, None).await?
     } else if original_installation.is_empty() {
         let reference = deployment.string_or_empty("providerBranch");
         let directory = deployment.string_or_empty("providerRootDirectory");
@@ -270,7 +267,7 @@ pub async fn duplicate(
             context,
             resource,
             deployment,
-            timeout(),
+            timeout,
             Some(public_source(repository, &reference, &directory)),
         )
         .await?
@@ -279,7 +276,7 @@ pub async fn duplicate(
             duplicate_installation(context, resource, &deployment, &original_installation, &repository).await?;
         let adapter = vcs::adapter(context, &installation).await?;
         set_installation(&mut deployment, &installation);
-        from_provider(context, resource, deployment, adapter.as_ref(), repository, true).await?
+        from_provider(context, resource, deployment, adapter.as_ref(), repository, true, timeout).await?
     };
     if kind == Resource::Site {
         deployments::preview(context, resource, &deployment, false).await?;
@@ -332,6 +329,7 @@ pub async fn template(
     resource: &Document,
     template: Template,
     activate: bool,
+    timeout: i64,
 ) -> Result<Response> {
     if filled(&resource.string_or_empty("providerRepositoryId")) {
         let message = json!({
@@ -341,7 +339,8 @@ pub async fn template(
             "referenceType": template.kind,
             "referenceValue": template.reference,
         });
-        return connected(context, kind, resource, &template.kind, &template.reference, activate, Some(message)).await;
+        let reference = Reference { kind: &template.kind, value: &template.reference };
+        return connected(context, kind, resource, reference, activate, Some(message), timeout).await;
     }
 
     let repository = Repository { owner: &template.owner, name: &template.repository };
@@ -367,7 +366,7 @@ pub async fn template(
         rules::backfill(context, kind, resource, &deployment).await?;
     }
     let source = public_source(repository, &reference, &template.directory);
-    let deployment = deployments::submit(context, resource, deployment, timeout(), Some(source)).await?;
+    let deployment = deployments::submit(context, resource, deployment, timeout, Some(source)).await?;
     if kind == Resource::Function {
         rules::backfill(context, kind, resource, &deployment).await?;
     }
@@ -389,15 +388,21 @@ async fn template_ref(context: &ActionContext<'_>, template: &Template) -> Strin
     template.reference.clone()
 }
 
+pub struct Reference<'a> {
+    pub kind: &'a str,
+    pub value: &'a str,
+}
+
 pub async fn connected(
     context: &mut ActionContext<'_>,
     kind: Resource,
     resource: &Document,
-    reference_type: &str,
-    reference: &str,
+    reference: Reference<'_>,
     activate: bool,
     template: Option<Json>,
+    timeout: i64,
 ) -> Result<Response> {
+    let Reference { kind: reference_type, value: reference } = reference;
     let platform = context.platform_db()?;
     let installation =
         platform.get_document("installations", &resource.string_or_empty("installationId"), Vec::new(), false).await?;
@@ -485,8 +490,16 @@ pub async fn connected(
         context.enqueue_required(&context.config().queue_builds, &message).await?;
         deployment
     } else {
-        from_provider(context, resource, deployment, adapter.as_ref(), Repository { owner: &owner, name: &name }, false)
-            .await?
+        from_provider(
+            context,
+            resource,
+            deployment,
+            adapter.as_ref(),
+            Repository { owner: &owner, name: &name },
+            false,
+            timeout,
+        )
+        .await?
     };
     accepted(context, kind, resource, &deployment)
 }
@@ -498,6 +511,7 @@ async fn from_provider(
     adapter: &dyn Git,
     repository: Repository<'_>,
     duplicate: bool,
+    timeout: i64,
 ) -> Result<Document> {
     let archive_error = |error| match error {
         utopia_vcs::Error::RepositoryNotFound(_) if duplicate => Error::new(ErrorType::ProviderRepositoryNotFound),
@@ -527,7 +541,7 @@ async fn from_provider(
             context,
             resource,
             deployment,
-            timeout(),
+            timeout,
             Some(json!({
                 "url": url, "subdir": directory, "headers": headers,
             })),
@@ -545,7 +559,7 @@ async fn from_provider(
             context,
             resource,
             deployment,
-            timeout(),
+            timeout,
             Some(json!({
                 "clone": url, "ref": reference, "subdir": directory, "headers": headers,
             })),
@@ -555,7 +569,7 @@ async fn from_provider(
 
     deployment.put("status", "waiting".into());
     let deployment = deployments::upload(context, resource, deployment).await?;
-    let message = build_message(context, resource, &deployment, json!([]), Some(timeout()));
+    let message = build_message(context, resource, &deployment, json!([]), Some(timeout));
     if let Err(error) = context.enqueue_required(&context.config().queue_builds, &message).await {
         failed(
             context,
