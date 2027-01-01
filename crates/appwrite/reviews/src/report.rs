@@ -63,8 +63,8 @@ struct Category {
 
 #[derive(Serialize)]
 pub(crate) struct CategoryList {
-    categories: Vec<Category>,
     total: usize,
+    categories: Vec<Category>,
 }
 
 impl CategoryList {
@@ -136,8 +136,8 @@ struct Performance {
 
 #[derive(Serialize)]
 pub(crate) struct AuthorList {
-    authors: Vec<Author>,
     total: usize,
+    authors: Vec<Author>,
 }
 
 impl AuthorList {

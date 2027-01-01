@@ -12,7 +12,7 @@ use appwrite_core::platform::{ActionContext, Labels, Limit, Part, Route};
 use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
 use appwrite_core::{Error, ErrorType, Result};
 
-use crate::http::account::sessions::oauth2::{app_id, app_secret, decrypt_secret, secret_text};
+use crate::http::account::sessions::oauth2::{app_id, app_secret, decrypt_secret, secret_text, unreadable_secret};
 use crate::oauth2::{self, Provider, config};
 use crate::unported::Unported;
 use crate::{ACCOUNT, audit, base};
@@ -59,8 +59,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let Some(session) = user.sessions.iter().find(|session| Some(&session.id) == session_id.as_ref()) else {
         return Err(Error::new(ErrorType::UserSessionNotFound));
     };
-    let mut stored = session.document.clone();
-    stored.put("expire", Timestamp::now().add_seconds(base::max_duration(context)).into());
+    let mut updates = Document::default();
+    updates.put("expire", Timestamp::now().add_seconds(base::max_duration(context)).into());
 
     // The provider's access token is refreshed with its refresh token. Only flows that ask for
     // offline access have one.
@@ -72,7 +72,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     }
     if refreshes {
         let app_id = app_id(context.project(), &provider);
-        let secret = secret_text(&decrypt_secret(&app_secret(context.project(), &provider)))?;
+        let secret = decrypt_secret(&app_secret(context.project(), &provider)).ok_or_else(unreadable_secret)?;
+        let secret = secret_text(&secret)?;
         let Some(mut adapter) = oauth2::adapter(&provider, &app_id, &secret, "", Map::new(), &[]) else {
             return Err(context.refuse(Unported::OAuth2Provider));
         };
@@ -80,12 +81,17 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         // not store.
         match appwrite_core::shadow::dry_run() {
             Some(run) => run.skipped("oauth2-refresh"),
-            None => refresh(context, adapter.as_mut(), session, &refresh_token, &mut stored).await?,
+            None => refresh(context, adapter.as_mut(), session, &refresh_token, &mut updates).await?,
         }
     }
 
+    let mut stored = session.document.clone();
+    stored.set_many(updates.attributes())?;
+
     let db = context.db()?;
-    let stored = db.update_document("sessions", &session.id, stored).await?;
+    context.commit();
+    // Only the changed fields, so a change made since the session was read is kept.
+    db.update_document("sessions", &session.id, updates).await?;
     db.purge_cached_document("users", &user.id).await?;
 
     // The account switching device holding the session lives as long as its newest session.
@@ -111,22 +117,23 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     Ok(response)
 }
 
-/// The provider's tokens refreshed with `refresh_token` into `stored`, and the identity's photo
+/// The provider's tokens refreshed with `refresh_token` into `updates`, and the identity's photo
 /// with them.
 async fn refresh(
     context: &mut ActionContext<'_>,
     adapter: &mut dyn Provider,
     session: &Session,
     refresh_token: &str,
-    stored: &mut Document,
+    updates: &mut Document,
 ) -> Result<()> {
+    context.commit();
     adapter.refresh_tokens(refresh_token).await.map_err(Error::from)?;
     let access = adapter.access_token("").await.map_err(Error::from)?;
     let refresh = adapter.refresh_token("").await.map_err(Error::from)?;
     let expiry = adapter.access_token_expiry("").await.map_err(Error::from)?;
-    stored.put("providerAccessToken", Value::from(access.as_str()));
-    stored.put("providerRefreshToken", Value::from(refresh.as_str()));
-    stored.put("providerAccessTokenExpiry", Timestamp::now().add_seconds(expiry).into());
+    updates.put("providerAccessToken", Value::from(access.as_str()));
+    updates.put("providerRefreshToken", Value::from(refresh.as_str()));
+    updates.put("providerAccessTokenExpiry", Timestamp::now().add_seconds(expiry).into());
 
     // The photo refresh is best-effort: it never blocks the token refresh.
     let db = context.db()?;
@@ -141,9 +148,9 @@ async fn refresh(
             .await?;
         if !identity.is_empty() {
             let photo = adapter.user_photo(&access).await.map_err(Error::from)?;
-            let mut updates = Document::default();
-            updates.put("photo", Value::from(photo.as_str()));
-            db.update_document("identities", identity.id(), updates).await?;
+            let mut changed = Document::default();
+            changed.put("photo", Value::from(photo.as_str()));
+            db.update_document("identities", identity.id(), changed).await?;
         }
         Ok(())
     }

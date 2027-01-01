@@ -10,13 +10,12 @@ use std::time::Duration;
 
 use utopia_dsn::Dsn;
 
-use crate::{AnyCodec, Cache, Error, Memory, None as NoCache, Result};
 #[cfg(feature = "redis")]
-use crate::{Compat, Redis};
+use crate::Redis;
+use crate::{Cache, Error, Memory, None as NoCache, Result};
 
-/// Connects a [`Cache`] from a DSN string, writing shared entries with `writer`
-/// wrapped in [`Compat`] so Igbinary, MessagePack, and JSON entries written by
-/// PHP or Rust remain mutually readable.
+/// Connects a [`Cache`] from a DSN string. Shared entries are MessagePack
+/// ([`crate::MessagePack`]), which PHP and Rust both read and write.
 ///
 /// Supported schemes:
 /// - Empty string or `none://...` → [`crate::None`] (caching disabled)
@@ -26,8 +25,19 @@ use crate::{Compat, Redis};
 ///   `connectTimeout` and `readTimeout` query parameters (seconds).
 ///
 /// Error messages never echo DSN credentials.
+pub async fn connect(dsn: &str) -> Result<Cache> {
+    open(dsn, None).await
+}
+
+/// Like [`connect`], with a separate circuit breaker for each Redis adapter.
+/// Disabled and in-memory caches keep their usual behavior.
+#[cfg(feature = "redis")]
+pub async fn connect_with_breaker(dsn: &str, telemetry: Arc<dyn utopia_telemetry::Telemetry>) -> Result<Cache> {
+    open(dsn, Some(telemetry)).await
+}
+
 #[cfg_attr(not(feature = "redis"), allow(unused_variables))]
-pub async fn connect(dsn: &str, writer: AnyCodec) -> Result<Cache> {
+async fn open(dsn: &str, telemetry: Option<Arc<dyn utopia_telemetry::Telemetry>>) -> Result<Cache> {
     let trimmed = dsn.trim();
     if trimmed.is_empty() {
         return Ok(Cache::from_dyn(Arc::new(NoCache)));
@@ -41,7 +51,7 @@ pub async fn connect(dsn: &str, writer: AnyCodec) -> Result<Cache> {
         #[cfg(feature = "redis")]
         "redis" | "redis-multiplexing" => {
             let target = build_redis_target(&parsed)?;
-            connect_redis(&target, writer).await
+            connect_redis(&target, telemetry).await
         }
         other => Err(Error::InvalidArgument(format!("Unsupported cache DSN scheme '{other}'"))),
     }
@@ -126,7 +136,7 @@ fn parse_timeout_param(parsed: &Dsn, key: &str) -> Result<Option<Duration>> {
 }
 
 #[cfg(feature = "redis")]
-async fn connect_redis(target: &RedisTarget, writer: AnyCodec) -> Result<Cache> {
+async fn connect_redis(target: &RedisTarget, telemetry: Option<Arc<dyn utopia_telemetry::Telemetry>>) -> Result<Cache> {
     use redis::IntoConnectionInfo;
     use redis::aio::ConnectionManagerConfig;
     use redis::io::tcp::TcpSettings;
@@ -149,7 +159,13 @@ async fn connect_redis(target: &RedisTarget, writer: AnyCodec) -> Result<Cache> 
 
     let manager = client.get_connection_manager_with_config(cfg).await.map_err(|err| Error::Redis(err.to_string()))?;
 
-    Ok(Cache::from_dyn(Arc::new(Redis::with_codec(manager, Compat::new(writer)))))
+    let adapter = Redis::new(manager);
+    let Some(telemetry) = telemetry else {
+        return Ok(Cache::from_dyn(Arc::new(adapter)));
+    };
+    let cache = Cache::from_dyn(Arc::new(adapter.with_circuit_breaker("cache")));
+    cache.set_telemetry(telemetry);
+    Ok(cache)
 }
 
 #[cfg(test)]
@@ -166,7 +182,7 @@ mod tests {
     fn empty_and_none_dsn_return_disabled_cache() {
         block_on(async {
             for dsn in ["", "   ", "none://localhost"] {
-                let cache = connect(dsn, AnyCodec::Igbinary).await.unwrap();
+                let cache = connect(dsn).await.unwrap();
                 assert!(!cache.supports_versioning(), "dsn '{dsn}' should disable cache");
             }
         });
@@ -175,7 +191,7 @@ mod tests {
     #[test]
     fn memory_dsn_returns_working_versioned_cache() {
         block_on(async {
-            let cache = connect("memory://localhost", AnyCodec::Igbinary).await.unwrap();
+            let cache = connect("memory://localhost").await.unwrap();
             assert!(cache.supports_versioning());
             assert!(cache.save("k", &Value::from("v"), "", 0).await.unwrap());
             assert_eq!(cache.load("k", 60, "").await.unwrap(), Some(Value::from("v")));
@@ -190,7 +206,7 @@ mod tests {
                 ("rediss://user:supersecret@cache:6380", "rediss"),
                 ("rediss-multiplexing://user:supersecret@cache:6380", "rediss-multiplexing"),
             ] {
-                let err = connect(dsn, AnyCodec::Igbinary).await.err().expect("expected error");
+                let err = connect(dsn).await.err().expect("expected error");
                 assert!(matches!(err, Error::InvalidArgument(_)));
                 assert!(err.to_string().contains(expected_scheme));
                 assert!(!err.to_string().contains("supersecret"));

@@ -9,7 +9,9 @@ use Appwrite\Deletes\Targets;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\Retention;
 use Appwrite\Deployment\Retention\Reason;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Sealed;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Message\Usage;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
@@ -17,6 +19,7 @@ use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Execution\Store;
 use Appwrite\Extend\Exception;
+use Appwrite\Locking\Locks;
 use Appwrite\Logs\Logs;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Modules\Videos\Base as VideosBase;
@@ -141,7 +144,7 @@ class Deletes extends Action
         Bus $bus,
         Store $executionStore,
         Realtime $queueForRealtime,
-        callable $locks,
+        Locks $locks,
         Logs $logs,
         Uploads $uploads,
         UsageConnection $usageConnection,
@@ -238,19 +241,17 @@ class Deletes extends Action
             return [];
         }
 
-        $projects = $dbForPlatform->find('projects', [
+        $tenants = [];
+        $this->listByGroup('projects', [
             Query::equal('teamInternalId', [$document->getSequence()]),
             Query::equal('region', [System::getEnv('_APP_REGION', 'default')]),
             Query::select(['$sequence']),
-        ]);
-
-        $tenants = [];
-        foreach ($projects as $project) {
+        ], $dbForPlatform, function (Document $project) use (&$tenants): void {
             $tenant = (string) $project->getSequence();
             if ($tenant !== '') {
                 $tenants[] = $tenant;
             }
-        }
+        });
 
         return $tenants;
     }
@@ -282,7 +283,7 @@ class Deletes extends Action
         Bus $bus,
         Store $executionStore,
         Realtime $queueForRealtime,
-        ?callable $locks = null,
+        ?Locks $locks = null,
         ?Logs $logs = null,
         ?Uploads $uploads = null,
     ): void {
@@ -331,6 +332,10 @@ class Deletes extends Action
                         $this->deleteTeam($getProjectDB, $document, $project);
                         break;
                     case DELETE_TYPE_BUCKETS:
+                        if (!$project->getSequence() || $deleteMessage->project?->getId() !== $project->getId()
+                            || $deleteMessage->project->getSequence() !== $project->getSequence()) {
+                            throw new \RuntimeException('Bucket cleanup requires the original project');
+                        }
                         $this->deleteBucket($dbForPlatform, $getProjectDB, $deviceForFiles, $document, $project);
                         break;
                     case DELETE_TYPE_VIDEOS:
@@ -1324,17 +1329,19 @@ class Deletes extends Action
      */
     protected function deleteProjectsByTeam(Database $dbForPlatform, callable $getProjectDB, callable $getDatabasesDB, Telemetry $telemetry, Provider $certificates, Document $document, Bus $bus, ?Store $executionStore = null, ?Logs $logs = null): void
     {
-        // deleteProject() removes the project's keys, so neither its row nor a retry may decrypt the settings
+        // The settings are not needed to delete a project, and its keys may be gone, so they stay sealed
         $filters = [...APP_PROJECTS_SUBQUERIES, 'encrypt'];
-        $projects = $dbForPlatform->skipFilters(fn () => $dbForPlatform->find('projects', [
-            Query::equal('teamInternalId', [$document->getSequence()]),
-            Query::equal('region', [System::getEnv('_APP_REGION', 'default')])
-        ]), $filters);
+        // deleteProject() removes the row, so each query returns the next batch.
+        do {
+            $projects = $dbForPlatform->skipFilters(fn () => $dbForPlatform->find('projects', [
+                Query::equal('teamInternalId', [$document->getSequence()]),
+                Query::equal('region', [System::getEnv('_APP_REGION', 'default')]),
+            ]), $filters);
 
-        foreach ($projects as $project) {
-            $this->deleteProject($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $project, $bus, $executionStore, $logs);
-            $dbForPlatform->skipFilters(fn () => $dbForPlatform->deleteDocument('projects', $project->getId()), $filters);
-        }
+            foreach ($projects as $project) {
+                $this->deleteProject($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $project, $bus, $executionStore, $logs);
+            }
+        } while ($projects !== []);
 
         // The organization's escalations go with it.
         try {
@@ -1347,7 +1354,19 @@ class Deletes extends Action
         }
     }
 
+    /**
+     * In two steps, so an extending worker can add its own cleanup between them.
+     */
     protected function deleteProject(Database $dbForPlatform, callable $getProjectDB, callable $getDatabasesDB, Telemetry $telemetry, Provider $certificates, Document $document, Bus $bus, ?Store $executionStore = null, ?Logs $logs = null): void
+    {
+        $this->deleteProjectData($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $document, $bus, $executionStore, $logs);
+        $this->deleteProjectRecord($dbForPlatform, $document);
+    }
+
+    /**
+     * Everything but the project's row and its keys, which a retry needs if a step here fails.
+     */
+    protected function deleteProjectData(Database $dbForPlatform, callable $getProjectDB, callable $getDatabasesDB, Telemetry $telemetry, Provider $certificates, Document $document, Bus $bus, ?Store $executionStore = null, ?Logs $logs = null): void
     {
         $projectId = $document->getId();
 
@@ -1607,16 +1626,24 @@ class Deletes extends Action
             $dbForProject->setValidation(true);
         }
 
-        // Delete the project's data keys, every version, after the data: if the cleanup above throws, the keys stay with the data.
-        // A failed delete fails the job, so its retry removes the keys.
-        $dbForPlatform->deleteDocuments('projectKeys', [
-            Query::equal('projectInternalId', [$projectInternalId]),
-            Query::orderAsc(),
-        ]);
-
-        // Last, so an unreachable execution store fails the job without leaving the
-        // project's rules, keys and databases behind; a retry deletes the rows.
+        // The last of the data, so an unreachable execution store fails the job without leaving the
+        // project's rules, API keys and databases behind; a retry deletes the rows.
         $executionStore?->deleteProject($projectId);
+    }
+
+    /**
+     * The project's row, then every version of its keys. An organization's delete finds the project by its row when it
+     * retries, so the row goes after the data. A job that loads a row without its keys fails, so the keys go last.
+     */
+    protected function deleteProjectRecord(Database $dbForPlatform, Document $project): void
+    {
+        // By sequence: a new project may have its ID
+        $dbForPlatform->skipFilters(
+            fn () => $dbForPlatform->deleteDocuments('projects', [Query::equal('$sequence', [$project->getSequence()])]),
+            [...APP_PROJECTS_SUBQUERIES, 'encrypt']
+        );
+
+        new Keys($dbForPlatform, new Env())->delete($project);
     }
 
     private function deleteTeam(callable $getProjectDB, Document $document, Document $project): void
@@ -2542,14 +2569,85 @@ class Deletes extends Action
      */
     private function deleteBucket(Database $dbForPlatform, callable $getProjectDB, Device $deviceForFiles, Document $document, Document $project): void
     {
-        // Monitors scoped to the bucket go with it; their alert history stays.
-        (new Monitors($dbForPlatform))->deleteWatching($project, 'bucket', $document);
-
-        $dbForProject = $getProjectDB($project);
-
-        $dbForProject->deleteCollection('bucket_' . $document->getSequence());
-
-        $deviceForFiles->deletePath($document->getId());
+        $db = $getProjectDB($project);
+        $id = $document->getId();
+        $sequence = $document->getSequence();
+        if (!$sequence || $id === '' || strpbrk($id, '/\\') !== false || $id === '.' || $id === '..') {
+            throw new \RuntimeException('Invalid bucket cleanup target');
+        }
+        // A locking read goes to the primary and bypasses the document cache.
+        $current = function () use ($db, $id): ?string {
+            $bucket = $db->getDocument('buckets', $id, forUpdate: true);
+            return $bucket->isEmpty() ? null : ($bucket->getSequence() ?: throw new \RuntimeException('Missing bucket sequence'));
+        };
+        $cleanupMonitors = $db->getAuthorization()->skip(function () use ($db, $deviceForFiles, $id, $sequence, $current): bool {
+            $collection = 'bucket_' . $sequence;
+            $live = $db->withTransaction($current);
+            // Older workers dropped the collection before attempting storage cleanup.
+            if ($live === null) {
+                $deleted = $deviceForFiles->deletePath($id, function () use ($db, $current, &$live): bool {
+                    $live = $db->withTransaction($current);
+                    return $live === null;
+                });
+                if (!$deleted && $live === null && $deviceForFiles->exists($deviceForFiles->getPath($id))) {
+                    throw new \RuntimeException('Bucket directory cleanup failed');
+                }
+            }
+            if ($live === $sequence || !$db->collectionExists($collection)) {
+                // A retry after the collection drop may still owe this generation's monitors.
+                return $live !== $sequence;
+            }
+            if ($live !== null) {
+                $prefix = $deviceForFiles->getPath($id) . '/';
+                $size = min(100, max(1, $db->getMaxQueryValues()));
+                $cursor = null;
+                do {
+                    $queries = [Query::select(['$id', '$sequence', 'path']), Query::limit($size)];
+                    if ($cursor !== null) {
+                        $queries[] = Query::cursorAfter($cursor);
+                    }
+                    $page = $db->withTransaction(fn () => $db->find($collection, $queries));
+                    if (!$page) {
+                        break;
+                    }
+                    $paths = [];
+                    foreach ($page as $file) {
+                        $path = $file->getAttribute('path', '');
+                        if (!str_starts_with($path, $prefix) || str_contains($path, '/../')) {
+                            throw new \RuntimeException('File outside bucket directory');
+                        }
+                        $paths[$path] = true;
+                    }
+                    // S3 overwrites can store a path named after a different file ID.
+                    $owners = $db->withTransaction(function () use ($db, $current, $sequence, $paths, $size): array {
+                        $live = $current();
+                        if ($live === $sequence) {
+                            throw new \RuntimeException('Bucket restored during cleanup');
+                        }
+                        return $live === null ? [] : $db->find('bucket_' . $live, [
+                            Query::equal('path', array_keys($paths)), Query::select(['path']), Query::limit($size + 1),
+                        ]);
+                    });
+                    if (count($owners) > $size) {
+                        throw new \RuntimeException('Incomplete bucket path ownership check');
+                    }
+                    foreach ($owners as $owner) {
+                        unset($paths[$owner->getAttribute('path')]);
+                    }
+                    foreach ($paths as $path => $_) {
+                        if (!$deviceForFiles->delete($path) && $deviceForFiles->exists($path)) {
+                            throw new \RuntimeException('Bucket file cleanup failed');
+                        }
+                    }
+                    $cursor = end($page);
+                } while (count($page) === $size);
+            }
+            $db->deleteCollection($collection);
+            return true;
+        });
+        if ($cleanupMonitors) {
+            (new Monitors($dbForPlatform))->deleteWatching($project, 'bucket', $document);
+        }
     }
 
     /**
@@ -2568,6 +2666,16 @@ class Deletes extends Action
     {
         $dbForProject = $getProjectDB($project);
         $videoInternalId = $document->getSequence();
+
+        // Keys first, before any file: should the rest fail part way, what is
+        // left behind is encrypted media no licence can open any more. Only a
+        // protected video has keys, which keeps a project whose migration has
+        // not added the collection yet off it.
+        if ($document->getAttribute('protection', 'none') !== 'none') {
+            VideosBase::deleteMatchingDocuments($dbForProject, 'videosDrmKeys', [
+                Query::equal('videoInternalId', [$videoInternalId]),
+            ]);
+        }
 
         VideosBase::deleteMatchingDocuments($dbForProject, 'videosTimelines', [
             Query::equal('videoInternalId', [$videoInternalId]),
@@ -2873,7 +2981,7 @@ class Deletes extends Action
         ]);
     }
 
-    private function deleteExpiredUploads(Document $project, callable $getProjectDB, Device $deviceForFiles, ?callable $locks, ?Uploads $uploads): void
+    private function deleteExpiredUploads(Document $project, callable $getProjectDB, Device $deviceForFiles, ?Locks $locks, ?Uploads $uploads): void
     {
         $dbForProject = $getProjectDB($project);
         $expired = DateTime::addSeconds(new \DateTime(), -APP_STORAGE_UPLOAD_RETENTION);
@@ -2954,7 +3062,7 @@ class Deletes extends Action
 
                     try {
                         // Same key as the upload endpoint, so a resuming chunk and the cleanup never interleave.
-                        $locks('storage:file:' . $project->getId() . ':' . $bucket->getId() . ':' . $file->getId(), 600, $deleteUpload);
+                        $locks->withLock('storage:file:' . $project->getId() . ':' . $bucket->getId() . ':' . $file->getId(), 600, $deleteUpload);
                     } catch (LockContention) {
                         Console::info('Upload in progress, skipping cleanup: ' . $file->getId());
                     }

@@ -159,6 +159,60 @@ pub fn has_lost_connection_code(state: Option<&str>, driver_code: Option<i64>) -
     state.is_some_and(|s| POSTGRES_STATES.contains(&s)) || driver_code.is_some_and(|c| MYSQL_ERRORS.contains(&c))
 }
 
+/// MySQL and MariaDB error codes of a connection that was refused or closed
+/// (`ER_CON_COUNT_ERROR`, `ER_SERVER_SHUTDOWN`, `CR_CONNECTION_ERROR`,
+/// `CR_CONN_HOST_ERROR`), and the two a proxy in front of the server reports
+/// while it finds no server to hand the session to (`9001`, `9002`).
+pub const CONNECT_ERRORS: [i64; 6] = [1040, 1053, 2002, 2003, 9001, 9002];
+
+/// PostgreSQL SQLSTATEs of a connection that was refused or closed
+/// (`sqlclient_unable_to_establish_sqlconnection`, `connection_does_not_exist`,
+/// `sqlserver_rejected_establishment_of_sqlconnection`, `connection_failure`, which the
+/// driver also reports for a connection it could not open or found closed,
+/// `too_many_connections`, `cannot_connect_now`).
+pub const CONNECT_STATES: [&str; 6] = ["08001", "08003", "08004", "08006", "53300", "57P03"];
+
+/// Whether `error`, or an error it wraps, is a driver error
+/// ([`crate::Kind::Driver`]) of a connection that was refused or closed
+/// ([`CONNECT_ERRORS`], [`CONNECT_STATES`]). Some of these can also end a
+/// statement that was already sent, so this alone does not say that nothing
+/// was stored. Another kind's code of the same number does not count, and
+/// neither does an error that already says what happened to a commit
+/// ([`crate::Kind::Unconfirmed`]), on any level.
+///
+/// ```
+/// use utopia_database::connection::is_unreachable;
+/// use utopia_database::{Error, Kind};
+///
+/// let refused = || {
+///     Error::new(Kind::Driver, "SQLSTATE[HY000]: General error: 9001 Max connect timeout reached")
+///         .with_string_code(b"HY000")
+///         .with_driver_code(9001)
+/// };
+/// assert!(is_unreachable(&refused()));
+/// let duplicate = Error::new(Kind::Driver, "SQLSTATE[23000]: 1062 Duplicate entry")
+///     .with_string_code(b"23000")
+///     .with_driver_code(1062);
+/// assert!(!is_unreachable(&duplicate));
+/// assert!(!is_unreachable(&Error::new(Kind::Mongo, "socket error").with_code(9001)));
+/// let unconfirmed = Error::new(Kind::Unconfirmed, "Failed to commit").with_previous(refused());
+/// assert!(!is_unreachable(&unconfirmed));
+/// let closed = || Error::new(Kind::Driver, "server closed the connection unexpectedly").with_string_code(b"08006");
+/// assert!(is_unreachable(&closed()));
+/// assert!(!is_unreachable(&Error::new(Kind::Unconfirmed, "Failed to commit").with_previous(closed())));
+/// ```
+pub fn is_unreachable(error: &crate::Error) -> bool {
+    let chain = || std::iter::successors(Some(error), |error| error.previous());
+    if chain().any(|error| error.is_a(crate::Kind::Unconfirmed)) {
+        return false;
+    }
+    chain().any(|error| {
+        error.kind() == crate::Kind::Driver
+            && (error.driver_code().is_some_and(|code| CONNECT_ERRORS.contains(&code))
+                || error.state().is_some_and(|state| CONNECT_STATES.contains(&state)))
+    })
+}
+
 /// Whether `error` was caused by a lost connection:
 /// a driver error ([`crate::Kind::Driver`]) whose state ([`crate::Error::state`],
 /// `errorInfo[0]`) or driver code ([`crate::Error::driver_code`],

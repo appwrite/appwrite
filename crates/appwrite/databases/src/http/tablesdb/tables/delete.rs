@@ -1,14 +1,14 @@
 use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::{Audit, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use appwrite_core::platform::Group;
+use crate::http::schema;
+use crate::{Api, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("tableId", ProjectUid, "Table ID."),
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    table_id: param!("tableId", ProjectUid, "Table ID."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -28,5 +28,10 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "",
     params: Params,
     responses: &[(204, "none")],
-    serve: Php,
+    serve: Rust(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, table_id } = params;
+    schema::collections::delete(context, Api::Tables, &database_id, &table_id).await
+}

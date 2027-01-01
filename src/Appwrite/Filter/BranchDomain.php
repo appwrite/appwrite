@@ -23,30 +23,61 @@ class BranchDomain implements Filter
     public const RESOURCE_HASH_LENGTH = 16;
 
     /**
-     * Pre-process branch name to a valid domain name.
+     * Build the preview domain for a branch, e.g. branch-feature-login-1a2b3c4d5e6f7a8b.appwrite.network
+     *
+     * The full branch name is part of the hash. Without it, "feature/login" and
+     * "feature-login" would get the same domain.
      *
      * Input should be an array with:
      * - 'branch' (string): The branch name
      * - 'resourceId' (string): The resource ID (site or function)
      * - 'projectId' (string): The project ID
      * - 'sitesDomain' (string): The base sites domain
-     * - 'legacy' (bool, optional): Use the shorter, unseparated resource hash of rules created before it was widened
      *
-     * @throws \InvalidArgumentException When the result is not a valid hostname
+     * @throws \InvalidArgumentException When the domain is not a valid hostname
      */
     public function apply(mixed $input): mixed
     {
-        $branch = $input['branch'] ?? '';
-        $resourceId = $input['resourceId'] ?? '';
         $projectId = $input['projectId'] ?? '';
-        $sitesDomain = $input['sitesDomain'] ?? '';
-        $legacy = $input['legacy'] ?? false;
+        $resourceId = $input['resourceId'] ?? '';
+        $branch = $input['branch'] ?? '';
 
-        $branchPrefix = $this->generateBranchPrefix($branch);
-        $resourceProjectHash = $legacy
-            ? substr(hash('sha256', $resourceId . $projectId), 0, self::HASH_SUFFIX_LENGTH)
-            : substr(hash('sha256', $projectId . ':' . $resourceId), 0, self::RESOURCE_HASH_LENGTH);
-        $domain = \strtolower("branch-{$branchPrefix}-{$resourceProjectHash}.{$sitesDomain}");
+        return $this->domain($input, "{$projectId}:{$resourceId}:{$branch}", self::RESOURCE_HASH_LENGTH);
+    }
+
+    /**
+     * We changed how the hash is built twice. This returns the domains the two old
+     * formats would produce for a branch, so we can check if it already uses one.
+     *
+     * Don't use these for new preview rules.
+     *
+     * @param array<string, string> $input Same as for apply()
+     * @return list<string>
+     *
+     * @throws \InvalidArgumentException When a domain is not a valid hostname
+     */
+    public function oldDomains(array $input): array
+    {
+        $projectId = $input['projectId'] ?? '';
+        $resourceId = $input['resourceId'] ?? '';
+
+        return [
+            // First format: 7-character hash
+            $this->domain($input, $resourceId . $projectId, self::HASH_SUFFIX_LENGTH),
+            // Second format: 16-character hash, without the branch name
+            $this->domain($input, "{$projectId}:{$resourceId}", self::RESOURCE_HASH_LENGTH),
+        ];
+    }
+
+    /**
+     * @param array<string, string> $input
+     */
+    private function domain(array $input, string $key, int $length): string
+    {
+        $prefix = $this->generateBranchPrefix($input['branch'] ?? '');
+        $hash = substr(hash('sha256', $key), 0, $length);
+        $sitesDomain = $input['sitesDomain'] ?? '';
+        $domain = \strtolower("branch-{$prefix}-{$hash}.{$sitesDomain}");
 
         // The branch name is user input. Before it was sanitized, a "/" in it was
         // stored as part of the rule's domain, which no browser, edge or CDN can

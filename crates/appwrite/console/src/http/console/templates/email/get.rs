@@ -28,5 +28,5 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         return Err(ctx.refuse(MissingTemplate));
     };
 
-    Ok(ctx.ok(&template))
+    Ok(ctx.ok(&template.rendered(ctx.render())))
 }

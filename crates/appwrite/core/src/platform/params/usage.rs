@@ -1,14 +1,46 @@
 //! Readiness checks for the usage store, matching Appwrite's Usage Connection.
 
 use super::ActionContext;
+use crate::platform::State;
 use crate::{Error, ErrorType, Result};
 use serde_json::Value;
 use utopia_clickhouse::Client;
 
 impl ActionContext<'_> {
+    pub fn usage_path(&mut self, path: String) {
+        self.0.usage_path = Some(path);
+    }
+
+    /// Zeroes the storage gauge of a deleted resource. The hourly sweep skips it, so its last size
+    /// would count for another 24 hours.
+    pub async fn clear_storage(&self, service: &str, kind: &str, id: &str) {
+        let config = &self.0.state.config;
+        if !config.usage_stats {
+            return;
+        }
+        let message = serde_json::json!({
+            "project": self.project().message_payload(),
+            "gauges": [{
+                "metric": "storage",
+                "value": 0,
+                "service": service,
+                "resourceType": kind,
+                "resourceId": id,
+            }],
+        });
+        self.0.enqueue(&config.queue_stats_resources, &message).await;
+    }
+
     /// Use the same reserved tenant as PHP so that no project data is needed.
     pub async fn check_usage_health(&self) -> Result<()> {
-        let client = self.0.state.usage_health.as_ref().ok_or_else(not_ready)?;
+        self.0.state.check_usage_health().await
+    }
+}
+
+impl State {
+    /// Checks the usage store without reading any project's rows.
+    pub async fn check_usage_health(&self) -> Result<()> {
+        let client = self.usage_health.as_ref().ok_or_else(not_ready)?;
         // Give the whole probe one request deadline, including all three schema reads.
         utopia_async::timeout(utopia_clickhouse::DEFAULT_TIMEOUT, probe(client)).await.map_err(|_| not_ready())?
     }

@@ -1,10 +1,10 @@
 [package]
 name = "utopia-async"
 description = "Promises, timers and parallel work on an async engine behind one adapter (Tokio), with the tasks, sockets, files, processes and signals every crate uses through it."
-version = "0.1.1"
+version = "0.1.2"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository = "https://github.com/utopia-rs/async"
 publish.workspace = true
 
@@ -26,7 +26,7 @@ thiserror.workspace = true
 # `select!`/`join!` macros: they run on any engine. The `tokio` feature adds
 # the engine itself.
 tokio = { workspace = true, features = ["sync", "io-util", "macros"] }
-utopia-async-macros = { path = "macros", version = "0.1.0" }
+utopia-async-macros = { path = "macros", version = "0.1.1" }
 socket2 = { workspace = true, optional = true }
 http = { workspace = true, optional = true }
 hyper = { workspace = true, optional = true }

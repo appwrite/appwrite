@@ -86,6 +86,7 @@ pub async fn action(context: &mut ActionContext<'_>, _params: Params) -> Result<
     // Stored under the user lock the phone update takes, so a code is never issued for a
     // number that just changed. The SMS is queued once the token is committed.
     let db = context.db()?;
+    context.commit();
     let stored = Box::pin(db.with_transaction(|| {
         let db = db.clone();
         let token = token.clone();
@@ -103,8 +104,13 @@ pub async fn action(context: &mut ActionContext<'_>, _params: Params) -> Result<
     let Some(stored) = stored else {
         return Err(Error::new(ErrorType::UserPhoneNotFound));
     };
-    if let Some(sms) = sms {
-        context.enqueue(&context.config().queue_messaging, &sms).await;
+    if let Some(sms) = sms
+        && let Err(e) = context.enqueue_required(&context.config().queue_messaging, &sms).await
+    {
+        // A code that could not be sent is not kept.
+        db.delete_document("tokens", stored.id()).await?;
+        db.purge_cached_document("users", &user.id).await?;
+        return Err(e);
     }
     db.purge_cached_document("users", &user.id).await?;
     if send {

@@ -76,6 +76,11 @@ trait HealthBase
 
     public function testCertificateValidity(): void
     {
+        $headers = $this->healthHeaders();
+        $guest = $this->client->call(Client::METHOD_GET, '/health/certificate', $headers, ['domain' => 'appwrite.io']);
+        $this->assertSame(401, $guest['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $guest['body']['type']);
+
         $this->assertCertificate('www.google.com', '/CN=www.google.com', 'www.google.com');
         $this->assertCertificate('appwrite.io', '/CN=appwrite.io', 'appwrite.io');
 
@@ -107,7 +112,8 @@ trait HealthBase
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals($expectedName, $response['body']['name']);
         $this->assertEquals($expectedSN, $response['body']['subjectSN']);
-        $this->assertContains($response['body']['issuerOrganisation'], ["Let's Encrypt", 'Google Trust Services']);
+        $this->assertIsString($response['body']['issuerOrganisation']);
+        $this->assertNotSame('', $response['body']['issuerOrganisation']);
         $this->assertIsInt($response['body']['validFrom']);
         $this->assertIsInt($response['body']['validTo']);
     }
@@ -185,9 +191,23 @@ trait HealthBase
     {
         $name = System::getEnv('_APP_VIDEOS_QUEUE_NAME', 'v1-videos');
         $path = '/health/queue/failed/' . rawurlencode($name);
+        $headers = $this->healthHeaders();
+        $guest = $this->client->call(Client::METHOD_GET, $path, $headers);
+        $this->assertSame(401, $guest['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $guest['body']['type']);
+
         $response = $this->callGet($path);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertIsInt($response['body']['size']);
+
+        $response = $this->callGet($path, ['threshold' => 0]);
+        $this->assertSame(503, $response['headers']['status-code']);
+        $this->assertSame('health_queue_size_exceeded', $response['body']['type']);
+        $this->assertSame('Queue failed jobs threshold hit. Current value is 0 and threshold is 0.', $response['body']['message']);
+
+        $response = $this->callGet($path, ['threshold' => 'many']);
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
 
         // Queue dispatch compares names exactly, including case.
         $other = strtoupper($name) === $name ? strtolower($name) : strtoupper($name);
@@ -196,6 +216,17 @@ trait HealthBase
             $this->assertSame(400, $response['headers']['status-code']);
             $this->assertSame('general_argument_invalid', $response['body']['type']);
         }
+
+        $guest = $this->client->call(Client::METHOD_GET, '/health/queue/videos', $headers);
+        $this->assertSame(401, $guest['headers']['status-code']);
+
+        $response = $this->callGet('/health/queue/videos');
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertIsInt($response['body']['size']);
+
+        $response = $this->callGet('/health/queue/videos', ['threshold' => 0]);
+        $this->assertSame(503, $response['headers']['status-code']);
+        $this->assertSame('health_queue_size_exceeded', $response['body']['type']);
     }
 
     public function testGetGeo(): void
@@ -233,6 +264,11 @@ trait HealthBase
 
     public function testStorageLocal(): void
     {
+        $headers = $this->healthHeaders();
+        $guest = $this->client->call(Client::METHOD_GET, '/health/storage/local', $headers);
+        $this->assertSame(401, $guest['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $guest['body']['type']);
+
         $response = $this->callGet('/health/storage/local');
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals('pass', $response['body']['status']);

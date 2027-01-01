@@ -9,9 +9,12 @@
 - The Appwrite source's SDK client is `Sources\Appwrite\Client`, a subclass of the SDK client, and it never follows
   redirects: a 3xx response throws, except for `location` responses, which return the redirect target.
 - Requires `appwrite/appwrite` `^30.4.0` and no longer requires `utopia-php/dsn`, which nothing used.
+- Requires `utopia-php/database` `^10.6.3` and `utopia-php/query` `^0.8.0`.
 
 ### Added
 
+- `Sources\Appwrite::report()` takes a `timeout`. A report that runs out of time returns the counts it finished and names
+  the other requested resources under `incomplete`.
 - `NHost::getDatabaseHost()` returns the Postgres host the source connects to (Supabase returns its configured host),
   so a caller can check where it resolves before connecting.
 - `NHost::setDatabaseAddress()` connects to the database host on a given address (libpq `hostaddr`), so the
@@ -24,15 +27,23 @@
 - Appwrite to Appwrite migrations carry what sdk-for-php 30.4 can write: membership IDs, topic `qos` and `expiry`,
   the reply-to address of scheduled emails, the Android channel of scheduled pushes, the password-pwned,
   password-rotation and passkey policies, and project environments as the new `project-environment` resource.
+- `Destinations\Appwrite::setRuntimes()` names the runtime versions the destination no longer offers for functions and
+  for sites, each with the version to create them on instead. A function or site on one of them is created on its
+  replacement, so its deployments build there, and a warning names both versions. Unset, every version is sent as is.
 
 ### Fixed
 
+- The Appwrite source exports every bucket, function variable and site variable. It read only the first page of each
+  list, so a migration left out anything after the 25th, and the files in those buckets, and still reported success.
 - The Appwrite destination imports a bucket whose maximum file size its destination refuses with the destination's
   limit, and a function or site whose build or runtime specification its destination does not offer with the
   destination's default, instead of failing it and every file, variable and deployment that belongs to it. A project
   keeps both when its plan changes, so copying it across plans hit this. Each change is recorded as a warning naming
   what was asked for. Specifications are listed once per run, and a destination that cannot list them is sent the
   specification as before.
+- The Appwrite destination skips an index whose column is not in the table and records a warning naming both, instead of
+  failing the migration. A source can keep such an index after its column is gone. A column that fails to import still
+  fails the migration with its own error.
 - The Appwrite destination creates every site with its own framework. SvelteKit and Jaspr sites were created as `other`,
   which refuses the `ssr` adapter, so server-rendered ones failed with every variable and deployment that belongs to
   them, and static SvelteKit sites changed framework. A framework the SDK does not know now fails the site instead of

@@ -1,5 +1,10 @@
+import { priced } from './priced-text'
 import type { ComparisonTable } from './types'
 
+/**
+ * Keep every price in step with the cloud repo: overages in
+ * app/config/plans/usage.json, add-ons in plans/addons.json and plans.php.
+ */
 export const comparisonTables: ComparisonTable[] = [
         {
             title: 'Resources',
@@ -13,7 +18,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional API bandwidth',
                     free: '-',
-                    pro: '$15 per 100GB / month',
+                    pro: priced('{price} per 100GB / month', { USD: 15, GBP: 12, EUR: 14 }),
                     enterprise: 'Custom'
                 },
                 {
@@ -25,7 +30,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional storage',
                     free: '-',
-                    pro: '$2.8 per 100GB ',
+                    pro: priced('{price} per 100GB', { USD: 2.8, GBP: 2.19, EUR: 2.62 }),
                     enterprise: 'Custom'
                 },
                 {
@@ -55,7 +60,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional projects',
                     free: '-',
-                    pro: '$15',
+                    pro: priced('{price}', { USD: 15, GBP: 12, EUR: 14 }),
                     enterprise: 'Custom'
                 },
                 {
@@ -126,7 +131,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional users',
                     free: '-',
-                    pro: '$3 per 1,000 users',
+                    pro: priced('{price} per 1,000 users', { USD: 3 }),
                     enterprise: 'Custom'
                 },
                 {
@@ -144,7 +149,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'SSO',
                     free: '-',
-                    pro: 'Add-on, $150 / month per project',
+                    pro: priced('Add-on, {price} / month per project', { USD: 150, GBP: 118, EUR: 140 }),
                     enterprise: true
                 }
             ]
@@ -179,13 +184,13 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional reads',
                     free: '-',
-                    pro: '$0.060 per 100k reads',
+                    pro: priced('{price} per 100k reads', { USD: 0.06, GBP: 0.05, EUR: 0.06 }),
                     enterprise: 'Custom'
                 },
                 {
                     title: 'Additional writes',
                     free: '-',
-                    pro: '$0.10 per 100k writes',
+                    pro: priced('{price} per 100k writes', { USD: 0.1, GBP: 0.08, EUR: 0.09 }),
                     enterprise: 'Custom'
                 },
                 {
@@ -198,7 +203,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional Nomic embeddings',
                     free: '-',
-                    pro: '$0.10 per 1M tokens',
+                    pro: priced('{price} per 1M tokens', { USD: 0.1, GBP: 0.08, EUR: 0.09 }),
                     enterprise: 'Custom'
                 },
                 {
@@ -211,7 +216,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional MiniLM embeddings',
                     free: '-',
-                    pro: '$0.05 per 1M tokens',
+                    pro: priced('{price} per 1M tokens', { USD: 0.05, GBP: 0.04, EUR: 0.05 }),
                     enterprise: 'Custom'
                 },
                 {
@@ -248,14 +253,20 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional embedding tokens',
                     free: '-',
-                    pro: 'From $0.05/1M',
+                    pro: priced('From {price}/1M', { USD: 0.05, GBP: 0.04, EUR: 0.05 }),
                     enterprise: 'Custom',
-                    info: 'nomic-embed-text is $0.10 per 1M tokens and all-minilm is $0.05 per 1M tokens, billed per started million above the plan allowance.'
+                    info: {
+                        text: 'nomic-embed-text is {nomic} per 1M tokens and all-minilm is {minilm} per 1M tokens, billed per started million above the plan allowance.',
+                        prices: {
+                            nomic: { USD: 0.1, GBP: 0.08, EUR: 0.09 },
+                            minilm: { USD: 0.05, GBP: 0.04, EUR: 0.05 }
+                        }
+                    }
                 },
                 {
                     title: 'Dedicated databases',
                     free: '-',
-                    pro: 'From $10/mo',
+                    pro: priced('From {price}/mo', { USD: 10, GBP: 8, EUR: 9 }),
                     enterprise: 'Custom',
                     info: 'Fixed monthly compute tiers with reserved CPU, memory, and connections. See Database pricing for tier details and add-ons.'
                 }
@@ -285,7 +296,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional transformations',
                     free: '-',
-                    pro: '$5 per 1000 origin images',
+                    pro: priced('{price} per 1000 origin images', { USD: 5, GBP: 3.92, EUR: 4.68 }),
                     enterprise: 'Custom'
                 }
             ]
@@ -352,7 +363,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional GB-hours',
                     free: '-',
-                    pro: '$0.06 per GB-hour',
+                    pro: priced('{price} per GB-hour', { USD: 0.06, GBP: 0.05, EUR: 0.06 }),
                     enterprise: 'Custom'
                 },
                 {
@@ -364,7 +375,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional executions',
                     free: '-',
-                    pro: '$2 per 1m',
+                    pro: priced('{price} per 1m', { USD: 2, GBP: 1.57, EUR: 1.87 }),
                     enterprise: 'Custom'
                 },
                 {
@@ -395,7 +406,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional connections',
                     free: '-',
-                    pro: '$5 per 1,000',
+                    pro: priced('{price} per 1,000', { USD: 5, GBP: 3.92, EUR: 4.68 }),
                     enterprise: 'Custom'
                 },
                 {
@@ -407,7 +418,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional messages',
                     free: '-',
-                    pro: '$2.50 per 1m',
+                    pro: priced('{price} per 1m', { USD: 2.5, GBP: 1.96, EUR: 2.34 }),
                     enterprise: 'Custom'
                 },
                 {
@@ -508,7 +519,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional events',
                     free: '-',
-                    pro: '$3 per 100K events',
+                    pro: priced('{price} per 100K events', { USD: 3, GBP: 2.35, EUR: 2.81 }),
                     enterprise: 'Custom'
                 },
                 {
@@ -520,7 +531,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Data retention',
                     free: '30 days',
-                    pro: '90 days',
+                    pro: '2 years',
                     enterprise: 'Custom'
                 }
             ]
@@ -551,7 +562,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional synthetic checks',
                     free: '-',
-                    pro: '$2 per check / month',
+                    pro: priced('{price} per check / month', { USD: 2, GBP: 2, EUR: 2 }),
                     enterprise: 'Custom'
                 },
                 {
@@ -577,7 +588,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional on-call responders',
                     free: '-',
-                    pro: '$25 per responder / month',
+                    pro: priced('{price} per responder / month', { USD: 25, GBP: 20, EUR: 23 }),
                     enterprise: 'Custom'
                 },
                 {
@@ -601,7 +612,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional credits',
                     free: '-',
-                    pro: '$1 per 100 credits',
+                    pro: priced('{price} per 100 credits', { USD: 1, GBP: 0.78, EUR: 0.94 }),
                     enterprise: 'Custom'
                 }
             ]
@@ -618,7 +629,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Additional screenshots',
                     free: '-',
-                    pro: '$0.004 per screenshot',
+                    pro: priced('{price} per screenshot', { USD: 0.004, GBP: 0.003, EUR: 0.004 }),
                     enterprise: 'Custom'
                 }
             ]

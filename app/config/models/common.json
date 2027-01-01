@@ -1,0 +1,296 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "none": {
+            "title": "None",
+            "type": "null"
+        },
+        "any": {
+            "title": "Any",
+            "type": "object",
+            "additionalProperties": true
+        },
+        "error": {
+            "title": "Error",
+            "type": "object",
+            "properties": {
+                "message": {
+                    "description": "Error message.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Not found"]
+                },
+                "code": {
+                    "description": "Error code.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["404"]
+                },
+                "type": {
+                    "description": "Error type. You can learn more about all the error types at https://appwrite.io/docs/error-codes#errorTypes",
+                    "type": "string",
+                    "default": "unknown",
+                    "examples": ["not_found"]
+                },
+                "version": {
+                    "description": "Server version number.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1.0"]
+                }
+            },
+            "required": ["message", "code", "type", "version"]
+        },
+        "errorDev": {
+            "title": "Error",
+            "type": "object",
+            "x-appwrite": {
+                "public": false
+            },
+            "properties": {
+                "message": {
+                    "description": "Error message.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Not found"]
+                },
+                "code": {
+                    "description": "Error code.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["404"]
+                },
+                "type": {
+                    "description": "Error type. You can learn more about all the error types at https://appwrite.io/docs/error-codes#errorTypes",
+                    "type": "string",
+                    "default": "unknown",
+                    "examples": ["not_found"]
+                },
+                "version": {
+                    "description": "Server version number.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1.0"]
+                },
+                "file": {
+                    "description": "File path.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["/usr/code/vendor/utopia-php/framework/src/App.php"]
+                },
+                "line": {
+                    "description": "Line number.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [209]
+                },
+                "trace": {
+                    "description": "Error trace.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["message", "code", "type", "version", "file", "line", "trace"]
+        },
+        "log": {
+            "title": "Log",
+            "type": "object",
+            "properties": {
+                "event": {
+                    "description": "Event name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["account.sessions.create"]
+                },
+                "userId": {
+                    "description": "User ID of the actor recorded for this log. During impersonation, this is the original impersonator, not the impersonated target user.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["610fc2f985ee0"]
+                },
+                "userEmail": {
+                    "description": "User email of the actor recorded for this log. During impersonation, this is the original impersonator.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["john@appwrite.io"]
+                },
+                "userName": {
+                    "description": "User name of the actor recorded for this log. During impersonation, this is the original impersonator.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["John Doe"]
+                },
+                "mode": {
+                    "description": "API mode when event triggered.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["admin"]
+                },
+                "userType": {
+                    "description": "User type who triggered the audit log. Possible values: user, admin, guest, hidden, keyProject, keyAccount, keyOrganization.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["user"]
+                },
+                "ip": {
+                    "description": "IP session in use when the session was created.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["127.0.0.1"]
+                },
+                "time": {
+                    "description": "Log creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "osCode": {
+                    "description": "Operating system code name. View list of [available options](https://github.com/appwrite/appwrite/blob/master/docs/lists/os.json).",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Mac"]
+                },
+                "osName": {
+                    "description": "Operating system name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Mac"]
+                },
+                "osVersion": {
+                    "description": "Operating system version.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Mac"]
+                },
+                "clientType": {
+                    "description": "Client type.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["browser"]
+                },
+                "clientCode": {
+                    "description": "Client code name. View list of [available options](https://github.com/appwrite/appwrite/blob/master/docs/lists/clients.json).",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["CM"]
+                },
+                "clientName": {
+                    "description": "Client name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Chrome Mobile iOS"]
+                },
+                "clientVersion": {
+                    "description": "Client version.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["84.0"]
+                },
+                "clientEngine": {
+                    "description": "Client engine name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["WebKit"]
+                },
+                "clientEngineVersion": {
+                    "description": "Client engine name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["605.1.15"]
+                },
+                "deviceName": {
+                    "description": "Device name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["smartphone"]
+                },
+                "deviceBrand": {
+                    "description": "Device brand name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Google"]
+                },
+                "deviceModel": {
+                    "description": "Device model name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Nexus 5"]
+                },
+                "countryCode": {
+                    "description": "Country two-character ISO 3166-1 alpha code.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["US"]
+                },
+                "countryName": {
+                    "description": "Country name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["United States"]
+                }
+            },
+            "required": [
+                "event",
+                "userId",
+                "userEmail",
+                "userName",
+                "mode",
+                "userType",
+                "ip",
+                "time",
+                "osCode",
+                "osName",
+                "osVersion",
+                "clientType",
+                "clientCode",
+                "clientName",
+                "clientVersion",
+                "clientEngine",
+                "clientEngineVersion",
+                "deviceName",
+                "deviceBrand",
+                "deviceModel",
+                "countryCode",
+                "countryName"
+            ]
+        },
+        "logList": {
+            "title": "Logs List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of logs that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "logs": {
+                    "description": "List of logs.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/log"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "logs"]
+        },
+        "mock": {
+            "title": "Mock",
+            "type": "object",
+            "properties": {
+                "result": {
+                    "description": "Result message.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Success"]
+                }
+            },
+            "required": ["result"]
+        }
+    }
+}

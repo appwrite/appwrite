@@ -5,7 +5,6 @@ namespace Appwrite\Vcs;
 use Appwrite\Auth\OAuth2;
 use Appwrite\Auth\OAuth2\Exception as OAuth2Exception;
 use Appwrite\Extend\Exception;
-use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
@@ -16,6 +15,10 @@ class InstallationTokens
      * Seconds before its expiry from which a token is refreshed.
      */
     public const int EXPIRY_MARGIN = 300;
+
+    private const string RECONNECT = 'Failed to refresh OAuth2 access token. Please reconnect the installation.';
+
+    private const string SIGN_IN = 'Failed to refresh OAuth2 access token. Please sign in with GitHub again.';
 
     /**
      * Refreshes an installation's token, resolving the OAuth2 client for its provider.
@@ -42,26 +45,13 @@ class InstallationTokens
 
     public function refresh(Document $installation, Database $dbForPlatform, OAuth2 $oauth2, ?Document $identity = null): Document
     {
-        $accessToken = $installation->getAttribute('personalAccessToken');
-        $refreshToken = $installation->getAttribute('personalRefreshToken');
-        $accessTokenExpiry = $installation->getAttribute('personalAccessTokenExpiry');
+        $installation = $this->withIdentity($installation, $identity);
 
-        if ($identity !== null) {
-            $accessToken = $accessToken ?? $identity->getAttribute('providerAccessToken');
-            $refreshToken = $refreshToken ?? $identity->getAttribute('providerRefreshToken');
-            $accessTokenExpiry = $accessTokenExpiry ?? $identity->getAttribute('providerAccessTokenExpiry');
-        }
-
-        $installation = $installation
-            ->setAttribute('personalAccessToken', $accessToken)
-            ->setAttribute('personalRefreshToken', $refreshToken)
-            ->setAttribute('personalAccessTokenExpiry', $accessTokenExpiry);
-
-        if (!$this->isExpired($accessTokenExpiry)) {
+        if (!$this->isExpired($installation->getAttribute('personalAccessTokenExpiry'))) {
             return $installation;
         }
 
-        if (empty($refreshToken)) {
+        if (empty($installation->getAttribute('personalRefreshToken'))) {
             throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, 'This installation has no refresh token on file. Please reconnect it.');
         }
 
@@ -70,47 +60,29 @@ class InstallationTokens
         // prefix keeps these apart from the provider comment ids stored alongside them. Ideally
         // this moves to a generic lock collection.
         $lock = 'installation-' . $installation->getId();
-        $authorization = $dbForPlatform->getAuthorization();
-        $acquired = false;
-        $retries = 0;
+        $locks = new Locks($dbForPlatform);
+        $holder = $locks->acquire($lock);
 
-        while ($retries < 9) {
-            $retries++;
-
-            try {
-                $authorization->skip(fn () => $dbForPlatform->createDocument('vcsCommentLocks', new Document(['$id' => $lock])));
-                $acquired = true;
-                break;
-            } catch (\Throwable $err) {
-                if ($retries >= 9) {
-                    Console::warning('Error creating vcs installation lock for ' . $installation->getId() . ': ' . $err->getMessage());
-                }
-
-                \sleep(1);
-            }
-        }
-
-        if (!$acquired) {
+        if ($holder === null) {
             // The holder outlasted our wait. Reuse its token if it landed, never replay ours.
-            $current = $this->getCurrentInstallation($dbForPlatform, $installation);
-            if ($this->isUsable($current)) {
-                return $current;
-            }
-
-            throw new Exception(Exception::GENERAL_RESOURCE_LOCKED);
+            return $this->getUsableInstallation($dbForPlatform, $installation->getId());
         }
 
         try {
-            // The lock holder may have refreshed already.
-            $current = $this->getCurrentInstallation($dbForPlatform, $installation);
+            $current = $this->read($dbForPlatform, 'installations', $installation->getId());
 
+            if ($current->isEmpty()) {
+                throw new Exception(Exception::INSTALLATION_NOT_FOUND);
+            }
+
+            // The lock holder may have refreshed already.
             if ($this->isUsable($current)) {
                 return $current;
             }
 
-            return $this->exchange($installation, $dbForPlatform, $oauth2);
+            return $this->exchange($current, $dbForPlatform, $oauth2, $identity, fn () => $locks->isHeld($lock, $holder));
         } finally {
-            $authorization->skip(fn () => $dbForPlatform->deleteDocument('vcsCommentLocks', $lock));
+            $locks->release($lock, $holder);
         }
     }
 
@@ -128,90 +100,152 @@ class InstallationTokens
 
         // Same rotation race as installations: one exchange per identity at a time.
         $lock = 'identity-' . $identity->getId();
-        $authorization = $dbForPlatform->getAuthorization();
-        $acquired = false;
+        $locks = new Locks($dbForPlatform);
+        $holder = $locks->acquire($lock);
 
-        for ($retries = 0; $retries < 9; $retries++) {
-            try {
-                $authorization->skip(fn () => $dbForPlatform->createDocument('vcsCommentLocks', new Document(['$id' => $lock])));
-                $acquired = true;
-                break;
-            } catch (\Throwable) {
-                \sleep(1);
-            }
-        }
-
-        // The holder outlasted our wait or already refreshed: use what it stored, never replay ours.
-        $current = $authorization->skip(fn () => $dbForPlatform->getDocument('identities', $identity->getId()));
-        if (!$this->isExpired($current->getAttribute('providerAccessTokenExpiry'))) {
-            if ($acquired) {
-                $authorization->skip(fn () => $dbForPlatform->deleteDocument('vcsCommentLocks', $lock));
-            }
-
-            return $current->getAttribute('providerAccessToken', '');
-        }
-
-        if (!$acquired) {
-            throw new Exception(Exception::GENERAL_RESOURCE_LOCKED);
+        if ($holder === null) {
+            return $this->getUsableIdentity($dbForPlatform, $identity->getId());
         }
 
         try {
+            $current = $this->read($dbForPlatform, 'identities', $identity->getId());
+
+            if ($current->isEmpty()) {
+                throw new Exception(Exception::USER_IDENTITY_NOT_FOUND);
+            }
+
+            // The holder outlasted our wait or already refreshed: use what it stored, never replay ours.
+            if (!$this->isExpired($current->getAttribute('providerAccessTokenExpiry'))) {
+                return $current->getAttribute('providerAccessToken', '');
+            }
+
+            $refreshToken = $current->getAttribute('providerRefreshToken') ?? '';
+
+            if (!\is_string($refreshToken)) {
+                throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, self::SIGN_IN);
+            }
+
+            if (!$locks->isHeld($lock, $holder)) {
+                throw new Exception(Exception::GENERAL_RESOURCE_LOCKED);
+            }
+
             try {
-                $oauth2->refreshTokens($current->getAttribute('providerRefreshToken', ''));
+                $oauth2->refreshTokens($refreshToken);
             } catch (\Throwable) {
-                throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, 'Failed to refresh OAuth2 access token. Please sign in with GitHub again.');
+                throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, self::SIGN_IN);
             }
 
             $accessToken = $oauth2->getAccessToken('');
             if (empty($accessToken)) {
-                throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, 'Failed to refresh OAuth2 access token. Please sign in with GitHub again.');
+                throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, self::SIGN_IN);
             }
 
-            $dbForPlatform->updateDocument('identities', $identity->getId(), new Document([
+            $stored = $this->replace($dbForPlatform, 'identities', $current, 'providerRefreshToken', new Document([
                 'providerAccessToken' => $accessToken,
                 'providerRefreshToken' => $oauth2->getRefreshToken(''),
                 'providerAccessTokenExpiry' => DateTime::addSeconds(new \DateTime(), (int)$oauth2->getAccessTokenExpiry('')),
             ]));
 
-            return $accessToken;
+            return $stored === null
+                ? $this->getUsableIdentity($dbForPlatform, $identity->getId())
+                : $accessToken;
         } finally {
-            $authorization->skip(fn () => $dbForPlatform->deleteDocument('vcsCommentLocks', $lock));
+            $locks->release($lock, $holder);
         }
     }
 
-    protected function exchange(Document $installation, Database $dbForPlatform, OAuth2 $oauth2): Document
+    private function read(Database $dbForPlatform, string $collection, string $id): Document
     {
         try {
-            $tokens = $oauth2->refreshTokens($installation->getAttribute('personalRefreshToken'));
-        } catch (OAuth2Exception $err) {
-            $this->clear($installation, $dbForPlatform, $err->getError());
-
-            throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, 'Failed to refresh OAuth2 access token. Please reconnect the installation.');
+            return $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->getDocument($collection, $id));
         } catch (\Throwable) {
-            throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, 'Failed to refresh OAuth2 access token. Please reconnect the installation.');
+            throw new Exception(Exception::GENERAL_RESOURCE_LOCKED);
+        }
+    }
+
+    /**
+     * Stores a pair over the one it replaces, and returns null when another pair was stored since.
+     */
+    private function replace(Database $dbForPlatform, string $collection, Document $current, string $key, Document $pair): ?Document
+    {
+        return $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->withTransaction(function () use ($dbForPlatform, $collection, $current, $key, $pair): ?Document {
+            $stored = $dbForPlatform->getDocument($collection, $current->getId(), forUpdate: true);
+
+            if ($stored->isEmpty() || $stored->getAttribute($key) !== $current->getAttribute($key)) {
+                return null;
+            }
+
+            return $dbForPlatform->updateDocument($collection, $current->getId(), clone $pair);
+        }));
+    }
+
+    private function withIdentity(Document $installation, ?Document $identity): Document
+    {
+        return (clone $installation)
+            ->setAttribute('personalAccessToken', $installation->getAttribute('personalAccessToken') ?? $identity?->getAttribute('providerAccessToken'))
+            ->setAttribute('personalRefreshToken', $installation->getAttribute('personalRefreshToken') ?? $identity?->getAttribute('providerRefreshToken'))
+            ->setAttribute('personalAccessTokenExpiry', $installation->getAttribute('personalAccessTokenExpiry') ?? $identity?->getAttribute('providerAccessTokenExpiry'));
+    }
+
+    /**
+     * @param Document $current The installation as stored, whose pair the new one replaces
+     * @param callable(): bool $isHeld
+     */
+    private function exchange(Document $current, Database $dbForPlatform, OAuth2 $oauth2, ?Document $identity, callable $isHeld): Document
+    {
+        // A stored token that does not decrypt is neither null nor text. It is not missing, so
+        // nothing may be stored over it.
+        foreach (['personalAccessToken', 'personalRefreshToken'] as $key) {
+            if (!\is_string($current->getAttribute($key) ?? '')) {
+                throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, self::RECONNECT);
+            }
+        }
+
+        $refreshToken = $this->withIdentity($current, $identity)->getAttribute('personalRefreshToken');
+
+        if (empty($refreshToken)) {
+            throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, 'This installation has no refresh token on file. Please reconnect it.');
+        }
+
+        if (!$isHeld()) {
+            throw new Exception(Exception::GENERAL_RESOURCE_LOCKED);
+        }
+
+        try {
+            $tokens = $oauth2->refreshTokens($refreshToken);
+        } catch (OAuth2Exception $err) {
+            $this->clear($current, $dbForPlatform, $err->getError());
+
+            throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, self::RECONNECT);
+        } catch (\Throwable) {
+            throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, self::RECONNECT);
         }
 
         // GitHub answers a refused token with a 200 and an error body rather than a 4xx.
-        $this->clear($installation, $dbForPlatform, $tokens['error'] ?? '');
+        $this->clear($current, $dbForPlatform, $tokens['error'] ?? '');
 
         $accessToken = $oauth2->getAccessToken('');
 
         // No token and no stated reason, so the provider may simply not have answered. Persisting
         // an empty token here would replace a pair that is possibly still good.
         if (empty($accessToken)) {
-            throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, 'Failed to refresh OAuth2 access token. Please reconnect the installation.');
+            throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, self::RECONNECT);
         }
 
         // The provider has already rotated the family, so persist before anything else can fail.
         // Webhooks refresh as a guest, who may not update the installation: the write is the system's.
-        $installation = $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
+        $installation = $this->replace($dbForPlatform, 'installations', $current, 'personalRefreshToken', new Document([
             'personalAccessToken' => $accessToken,
             'personalRefreshToken' => $oauth2->getRefreshToken(''),
             'personalAccessTokenExpiry' => DateTime::addSeconds(new \DateTime(), (int)$oauth2->getAccessTokenExpiry('')),
-        ])));
+        ]));
+
+        if ($installation === null) {
+            return $this->getUsableInstallation($dbForPlatform, $current->getId());
+        }
 
         if (empty($oauth2->getUserID($accessToken))) {
-            throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, 'Failed to refresh OAuth2 access token. Please reconnect the installation.');
+            throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, self::RECONNECT);
         }
 
         return $installation;
@@ -222,17 +256,17 @@ class InstallationTokens
      * replaying it. Only an explicit refusal counts: a timeout or a 5xx may pass, and clearing on
      * those would force a reconnect that was never needed.
      */
-    protected function clear(Document $installation, Database $dbForPlatform, mixed $error): void
+    private function clear(Document $current, Database $dbForPlatform, mixed $error): void
     {
         if (!\is_string($error) || !\in_array($error, ['invalid_grant', 'bad_refresh_token'], true)) {
             return;
         }
 
-        $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
+        $this->replace($dbForPlatform, 'installations', $current, 'personalRefreshToken', new Document([
             'personalAccessToken' => '',
             'personalRefreshToken' => '',
             'personalAccessTokenExpiry' => null,
-        ])));
+        ]));
     }
 
     /**
@@ -259,12 +293,20 @@ class InstallationTokens
             && !$this->isExpired($installation->getAttribute('personalAccessTokenExpiry'));
     }
 
-    protected function getCurrentInstallation(Database $dbForPlatform, Document $installation): Document
+    private function getUsableInstallation(Database $dbForPlatform, string $id): Document
     {
-        try {
-            return $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->getDocument('installations', $installation->getId()));
-        } catch (\Throwable) {
-            return new Document();
-        }
+        $current = $this->read($dbForPlatform, 'installations', $id);
+
+        return $this->isUsable($current) ? $current : throw new Exception(Exception::GENERAL_RESOURCE_LOCKED);
+    }
+
+    private function getUsableIdentity(Database $dbForPlatform, string $id): string
+    {
+        $current = $this->read($dbForPlatform, 'identities', $id);
+        $accessToken = $current->getAttribute('providerAccessToken');
+
+        return \is_string($accessToken) && $accessToken !== '' && !$this->isExpired($current->getAttribute('providerAccessTokenExpiry'))
+            ? $accessToken
+            : throw new Exception(Exception::GENERAL_RESOURCE_LOCKED);
     }
 }

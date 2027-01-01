@@ -4,11 +4,12 @@ import {
   AI_CACHED_INPUT_TOKENS_EVENT_METRIC,
   AI_INPUT_TOKENS_EVENT_METRIC,
   AI_OUTPUT_TOKENS_EVENT_METRIC,
-  AI_REQUESTS_EVENT_METRIC,
+  AI_COST_EVENT_METRIC,
   formatAICachedInputShare,
   formatAICount,
   getAICachedInputShare,
 } from '@/lib/usage/ai-usage'
+import { formatUsd } from '@/lib/usage/format-metric'
 import { getStableUsageChartDateRange } from '@/lib/usage/usage-date-range'
 import {
   sumUsageChartPoints,
@@ -27,15 +28,15 @@ const isInitial = (query: {
 }) => query.isPending && !query.data && !query.isError
 
 /**
- * AI requests, input tokens with the share read from the prompt cache, and
+ * What AI requests cost, input tokens with the share read from the prompt cache, and
  * output tokens of the last 24 hours, with the link to the usage page.
  */
 export function UsageCard({ projectId }: { projectId: string }) {
   const t = useT()
   const dateRange = useMemo(() => getStableUsageChartDateRange(), [])
-  const requestsQuery = useProjectAIUsageChart(
+  const costQuery = useProjectAIUsageChart(
     projectId,
-    AI_REQUESTS_EVENT_METRIC,
+    AI_COST_EVENT_METRIC,
     dateRange,
   )
   const inputTokensQuery = useProjectAIUsageChart(
@@ -54,10 +55,10 @@ export function UsageCard({ projectId }: { projectId: string }) {
     dateRange,
   )
 
-  const requestsPoints = requestsQuery.data?.chartPoints ?? []
+  const costPoints = costQuery.data?.chartPoints ?? []
   const inputTokensPoints = inputTokensQuery.data?.chartPoints ?? []
   const outputTokensPoints = outputTokensQuery.data?.chartPoints ?? []
-  const requests = sumUsageChartPoints(requestsPoints)
+  const cost = sumUsageChartPoints(costPoints)
   const inputTokens = sumUsageChartPoints(inputTokensPoints)
   const outputTokens = sumUsageChartPoints(outputTokensPoints)
   // A failed or loading cache query leaves the share out, never reads as 0%.
@@ -81,19 +82,17 @@ export function UsageCard({ projectId }: { projectId: string }) {
         label: t('View usage'),
       }}
       left={{
-        title: t('Requests'),
-        value: formatAICount(requests),
-        change: requestsQuery.data?.changePercent,
-        loading: isInitial(requestsQuery),
-        hasActivity: requests > 0,
-        trend: toTrend(requestsPoints),
+        title: t('Spend'),
+        value: formatUsd(cost),
+        change: costQuery.data?.changePercent,
+        loading: isInitial(costQuery),
+        hasActivity: cost > 0,
+        trend: toTrend(costPoints),
         color: 'var(--chart-brand)',
-        formatValue: formatAICount,
-        valueLabel: t('requests'),
-        emptyTitle: t('No requests yet'),
-        errorTitle: requestsQuery.isError
-          ? t("Couldn't load requests")
-          : undefined,
+        formatValue: formatUsd,
+        valueLabel: '',
+        emptyTitle: t('No spend yet'),
+        errorTitle: costQuery.isError ? t("Couldn't load spend") : undefined,
       }}
       middle={{
         title: t('Input tokens'),

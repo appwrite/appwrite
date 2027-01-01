@@ -23,6 +23,7 @@ pub const ROUTES: &[Route] = &[
     users::impersonator::update::ROUTE,
     users::name::update::ROUTE,
     users::password::update::ROUTE,
+    users::password::delete::ROUTE,
     users::email::update::ROUTE,
     users::phone::update::ROUTE,
     users::verification::update::ROUTE,

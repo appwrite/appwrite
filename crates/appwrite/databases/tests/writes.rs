@@ -74,7 +74,7 @@ async fn a_key_creates_a_document() {
 }
 
 #[utopia_async::test]
-async fn invalid_form_text_without_fallback_neither_creates_nor_updates() {
+async fn an_unrepresentable_body_without_fallback_neither_creates_nor_updates() {
     let stack = stack("form-text").await;
     let key = write_key();
     let headers = [("x-appwrite-key", key.as_str())];
@@ -86,6 +86,14 @@ async fn invalid_form_text_without_fallback_neither_creates_nor_updates() {
         let sent = support::send_raw(&stack.platform, method, path, &headers, form, body).await;
         assert_eq!(sent.status, 400, "{}", sent.raw);
         assert_eq!(sent.headers["x-appwrite-unported-reason"], "invalidFormEncoding");
+    }
+    for (method, path, body) in [
+        ("POST", BOOKS, &br#"{"documentId":"b3","data":{"title":"Emma","price":1e999}}"#[..]),
+        ("PATCH", update.as_str(), br#"{"data":{"title":"Emma","price":-1e999}}"#),
+    ] {
+        let sent = support::send_raw(&stack.platform, method, path, &headers, "application/json", body).await;
+        assert_eq!(sent.status, 400, "{}", sent.raw);
+        assert_eq!(sent.headers["x-appwrite-unported-reason"], "infiniteNumber");
     }
     assert_eq!(stack.get(&format!("{BOOKS}/b3"), &headers).await.status, 404);
     assert_eq!(stack.get(&update, &headers).await.body["title"], "Dune");
@@ -105,6 +113,12 @@ impl ReceiptLog {
         let writer = log.clone();
         let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
         (log, tracing::subscriber::set_default(subscriber))
+    }
+
+    /// What follows `message` in each line that has it.
+    fn fields(&self, message: &str) -> Vec<String> {
+        let log = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+        log.lines().filter_map(|line| line.split_once(message)).map(|(_, fields)| fields.trim().to_owned()).collect()
     }
 
     fn lines(&self) -> Vec<String> {
@@ -381,11 +395,11 @@ async fn check_write_fallback() {
         ] {
             cases.push((method, format!("{path}?transactionId=tx"), body.clone(), "transaction"));
             body["transactionId"] = json!("tx");
-            // Single creates, updates and deletes named in the body are staged here, not handed off.
+            // Single creates, updates, upserts and deletes named in the body are staged here, not handed off.
             let mut empty = body.clone();
             empty["transactionId"] = json!("");
             cases.push((method, path.clone(), empty, "transaction"));
-            if method == "PUT" || path.ends_with("crement") {
+            if path.ends_with("crement") {
                 cases.push((method, path, body, "transaction"));
             } else {
                 staged.push((method, path, body));
@@ -614,7 +628,7 @@ async fn check_write_fallback() {
         assert!(!answer.headers.contains_key("x-appwrite-unported-reason"), "PUT {target}");
         assert!(sent.lock().unwrap().is_empty(), "PUT {target}");
     }
-    assert_eq!(staged.len(), 6);
+    assert_eq!(staged.len(), 8);
     for (method, target, body) in staged {
         let answer = send_json(&platform, method, &target, &headers, Some(&body)).await;
         assert_eq!(answer.kind(), "transaction_not_found", "{method} {target} {body}: {}", answer.raw);
@@ -959,13 +973,10 @@ async fn rows_are_created_and_updated() {
     assert_eq!(updated.status, 200, "{}", updated.raw);
     assert_eq!(updated.body["name"], "Grace Hopper");
     let lines = log.lines();
-    assert_eq!(lines.len(), 2, "{lines:?}");
-    assert!(lines[0].contains("createRow") && lines[1].contains("updateRow"), "{lines:?}");
-    let target = |line: &str| {
-        line.split_whitespace().filter(|part| part.contains("_sequence=")).map(str::to_owned).collect::<Vec<_>>()
-    };
-    assert_eq!(target(&lines[0]).len(), 4, "{lines:?}");
-    assert_eq!(target(&lines[0]), target(&lines[1]));
+    // The committed update is counted, not logged.
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("createRow"), "{lines:?}");
+    assert_eq!(lines[0].split_whitespace().filter(|part| part.contains("_sequence=")).count(), 4, "{lines:?}");
     remove_databases("rows-write");
 }
 
@@ -1251,6 +1262,7 @@ async fn upsert_defaults_inherits_and_checks_only_supplied_permissions() {
 
 #[utopia_async::test]
 async fn atomic_changes_round_and_enforce_bounds_on_both_apis() {
+    let (log, _guard) = ReceiptLog::capture();
     let stack = stack("numeric-changes").await;
     let document = format!("{BOOKS}/b1");
     let row = "/v1/tablesdb/legacy/tables/books/rows/b1";
@@ -1295,8 +1307,27 @@ async fn atomic_changes_round_and_enforce_bounds_on_both_apis() {
     assert_eq!(denied.kind(), "user_unauthorized", "{}", denied.raw);
     let unreadable = call(&stack, "PATCH", &increment, &[], json!({})).await;
     assert_eq!(unreadable.kind(), "document_not_found", "{}", unreadable.raw);
-    let staged = keyed(&stack, "PUT", &document, json!({"transactionId":"tx","data":{"pages":0}})).await;
-    assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+
+    let gone = keyed(&stack, "PATCH", &format!("{BOOKS}/absent/pages/decrement"), json!({})).await;
+    assert_eq!(gone.kind(), "document_not_found", "{}", gone.raw);
+
+    // Every refusal is logged with its reason, and nothing else of the request.
+    let documents = "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute";
+    let rows = "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column";
+    let refusals = [
+        (documents, "increment", 400, "attribute_limit_exceeded"),
+        (rows, "decrement", 400, "column_limit_exceeded"),
+        (rows, "increment", 400, "attribute_type_invalid"),
+        (rows, "increment", 404, "column_not_found"),
+        (rows, "decrement", 400, "general_argument_invalid"),
+        (documents, "increment", 401, "user_unauthorized"),
+        (documents, "increment", 404, "document_not_found"),
+        (documents, "decrement", 404, "document_not_found"),
+    ];
+    let expected = refusals.map(|(route, change, status, error)| {
+        format!("method=\"PATCH\" route=\"{route}/{change}\" project=\"p1\" request_mode=\"default\" status={status} error=\"{error}\"")
+    });
+    assert_eq!(log.fields("request refused"), expected);
 
     support::transaction_collections(&stack.seeded.db).await;
     let tx = keyed(&stack, "POST", "/v1/databases/transactions", json!({})).await;
@@ -1530,9 +1561,16 @@ async fn encrypted_json_values_are_written_back_exactly() {
         let attribute = attribute.filters(["json", "encrypt"]);
         db.create_attribute("projects", attribute).await.unwrap();
     }
-    db.create_document("projects", document("defaults", &[], &[("name", Value::from("old"))])).await.unwrap();
-    let bytes = [("name", Value::from("old")), ("smtp", Value::Str(b"caf\xe9"[..].into()))];
-    db.create_document("projects", document("bytes", &[], &bytes)).await.unwrap();
+    // Each with its key, made once the row is inserted and has the internal id the key is found by.
+    let fields = [("name", Value::from("old")), ("encryptionKeyVersion", Value::Int(1))];
+    for id in ["defaults", "bytes"] {
+        let created = db.create_document("projects", document(id, &[], &fields)).await.unwrap();
+        let sequence = created.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+        appwrite_core::database::project_keys::create(db, &sequence, id, 1).await.unwrap();
+    }
+    let mut bytes = Document::default();
+    bytes.put("smtp", Value::Str(b"caf\xe9"[..].into()));
+    db.update_document("projects", "bytes", bytes).await.unwrap();
 
     let skipped = ["json".to_owned(), "encrypt".to_owned()];
     let stored = async |id: &str, key: &str| {
@@ -1564,4 +1602,86 @@ async fn encrypted_json_values_are_written_back_exactly() {
         assert_eq!(read.get("smtp"), Some(&smtp), "{id}");
     }
     remove_databases("encrypted-json");
+}
+
+/// A write nests 32 levels of related documents at most: one that nests more is refused before
+/// anything is stored.
+#[test]
+fn a_write_nesting_33_levels_of_related_documents_is_refused() {
+    run_nested_write_test(too_many_levels);
+}
+
+async fn too_many_levels() {
+    let stack = stack("nesting").await;
+    let posts = "/v1/databases/legacy/collections/posts/documents";
+    // A post's author, whose posts have authors in turn.
+    let mut data = json!({"$id": "level33"});
+    for level in (0..33).rev() {
+        let next = if level % 2 == 0 { json!({"author": data}) } else { json!({"posts": [data]}) };
+        data = next;
+        data["$id"] = json!(format!("level{level}"));
+    }
+    data.as_object_mut().unwrap().remove("$id");
+    data["title"] = json!("Nested");
+
+    for (method, target, body) in [
+        ("POST", posts.to_owned(), json!({"documentId": "root", "data": data})),
+        ("PUT", format!("{posts}/root"), json!({"data": data})),
+        ("PATCH", format!("{posts}/p1"), json!({"data": data})),
+        ("PUT", format!("{posts}/p1"), json!({"data": data})),
+    ] {
+        let refused = keyed(&stack, method, &target, body).await;
+        assert_eq!(
+            refused.error(),
+            (
+                400,
+                "relationship_value_invalid",
+                400,
+                "Invalid relationship value. Related documents can be nested at most 32 levels deep."
+            ),
+            "{method} {target}"
+        );
+    }
+
+    let key = [("x-appwrite-key", &*write_key())];
+    for (collection, id) in [("posts", "root"), ("authors", "level1"), ("posts", "level2")] {
+        let target = format!("/v1/databases/legacy/collections/{collection}/documents/{id}");
+        assert_eq!(stack.get(&target, &key).await.kind(), "document_not_found", "{target}");
+    }
+    assert_ne!(stack.get(&format!("{posts}/p1"), &key).await.body["title"], "Nested");
+    remove_databases("nesting");
+}
+
+/// The deepest body the API reads is refused the same way.
+#[test]
+fn a_write_nesting_as_deep_as_json_allows_is_refused() {
+    run_nested_write_test(deepest_json);
+}
+
+async fn deepest_json() {
+    let stack = stack("nesting-json").await;
+    let posts = "/v1/databases/legacy/collections/posts/documents";
+    // With the body and its data, 511 levels: `json_decode()` reads no more.
+    let mut data = String::from("{\"$id\":\"last\"}");
+    for level in (0..509).rev() {
+        let key = if level % 2 == 0 { "author" } else { "posts" };
+        let id = if level == 0 { String::new() } else { format!("\"$id\":\"level{level}\",") };
+        data = format!("{{{id}\"{key}\":{data}}}");
+    }
+    let key = write_key();
+    let headers = [("x-appwrite-key", key.as_str())];
+    for (method, target, body) in [
+        ("POST", posts.to_owned(), format!("{{\"documentId\":\"root\",\"data\":{data}}}")),
+        ("PUT", format!("{posts}/root"), format!("{{\"data\":{data}}}")),
+        ("PATCH", format!("{posts}/p1"), format!("{{\"data\":{data}}}")),
+    ] {
+        let body = body.as_bytes();
+        let refused = support::send_raw(&stack.platform, method, &target, &headers, "application/json", body).await;
+        assert_eq!((refused.status, refused.kind()), (400, "relationship_value_invalid"), "{method}: {}", refused.raw);
+    }
+    for (collection, id) in [("posts", "root"), ("authors", "level1"), ("posts", "level2"), ("authors", "last")] {
+        let target = format!("/v1/databases/legacy/collections/{collection}/documents/{id}");
+        assert_eq!(stack.get(&target, &headers).await.kind(), "document_not_found", "{target}");
+    }
+    remove_databases("nesting-json");
 }

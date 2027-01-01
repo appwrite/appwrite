@@ -132,4 +132,4 @@ The utopia PHP extension serves this crate as every class of `Utopia\Compression
 
 ## License
 
-BSD-3-Clause. See [LICENSE](LICENSE).
+The code is MIT, see [LICENSE](LICENSE). Snappy is a port of Google's [snappy](https://github.com/google/snappy), under its [BSD-3-Clause licence](LICENSE-SNAPPY).

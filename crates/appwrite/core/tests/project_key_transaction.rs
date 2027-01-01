@@ -5,6 +5,7 @@
 //! platform database project keys are read from is the process's.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use appwrite_core::database::{filters, project_keys};
 use serde_json::Value as Json;
@@ -148,7 +149,7 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
     row.put("resourceType", Value::from("backup"));
     row.put("projectId", Value::from("project42"));
     row.put("projectInternalId", Value::from(""));
-    row.put("data", Value::from(seal(&fixture, "schedules", "data", "backup", b"policy").as_str()));
+    row.put("data", Value::from(seal(&fixture, b"policy").as_str()));
     writer.authorization().skip(writer.create_document("schedules", row)).await.unwrap();
     // A cold cache: the project is read from the database
     setup.purge_cached_document("projects", "project42").await.unwrap();
@@ -182,7 +183,7 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
     writer.set_tenant(shared.tenant());
     let mut row = Document::default();
     row.put("$id", Value::from("variable"));
-    row.put("secret", Value::from(seal(&fixture, "variables", "secret", "variable", b"shared").as_str()));
+    row.put("secret", Value::from(seal(&fixture, b"shared").as_str()));
     writer.authorization().skip(writer.create_document("variables", row)).await.unwrap();
     let read = shared
         .authorization()
@@ -191,6 +192,26 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
         .map(|document| document.get("secret").cloned())
         .map_err(|e| e.to_string());
     assert_eq!(read, Ok(Some(Value::from("shared"))));
+
+    // The platform is opened once per caller handle, as `filters.php` keeps it, not once per value;
+    // the clones of a handle are that handle.
+    let opens = Arc::new(AtomicUsize::new(0));
+    let (opener, keys_cache, opened) = (connections.clone(), cache.clone(), opens.clone());
+    project_keys::read_from(
+        PLATFORM,
+        Arc::new(move || {
+            opened.fetch_add(1, Ordering::Relaxed);
+            Ok(platform(&opener, &keys_cache, "platform"))
+        }),
+    );
+    for (caller, id, expected) in
+        [(&shared, "variable", 1), (&shared.clone(), "variable", 1), (&caller, "backup", 2), (&caller, "backup", 2)]
+    {
+        let table = if id == "backup" { "schedules" } else { "variables" };
+        caller.purge_cached_document(table, id).await.unwrap();
+        caller.authorization().skip(caller.get_document(table, id, vec![], false)).await.unwrap();
+        assert_eq!(opens.load(Ordering::Relaxed), expected, "{table}");
+    }
 
     // Own tables in the platform's namespace on another pool are no platform rows: as
     // `Owner::getProject()` tells, they belong to the project the namespace names.
@@ -216,11 +237,30 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
     let read = other.authorization().skip(other.get_document("webhooks", "hook", vec![], false)).await;
     let error = read.map(|document| document.get("httpPass").cloned()).unwrap_err().to_string();
     assert!(error.contains("but is stored in project console."), "{error}");
+
+    // A handle reads a key once: `shared` has it when the row is gone, a new handle does not, nor one
+    // that read it in a transaction, which might have been rolled back.
+    let reader = platform(&connections, &cache, "platform");
+    reader
+        .with_transaction(|| async {
+            reader.authorization().skip(reader.get_document("schedules", "backup", vec![], false)).await
+        })
+        .await
+        .unwrap();
+    setup.authorization().skip(setup.delete_document("projectKeys", "42-1")).await.unwrap();
+    shared.purge_cached_document("variables", "variable").await.unwrap();
+    let read = shared.authorization().skip(shared.get_document("variables", "variable", vec![], false)).await;
+    assert_eq!(read.unwrap().get("secret"), Some(&Value::from("shared")));
+    for handle in [reader, platform(&connections, &cache, "platform")] {
+        handle.purge_cached_document("schedules", "backup").await.unwrap();
+        let read = handle.authorization().skip(handle.get_document("schedules", "backup", vec![], false)).await;
+        assert!(read.is_err(), "a handle without the key read its row's value");
+    }
 }
 
-/// `Project\Cipher::encrypt()` of `plain` with version 1 of project 42's key, in `collection`,
-/// `attribute` and the row `id`.
-fn seal(fixture: &Json, collection: &str, attribute: &str, id: &str, plain: &[u8]) -> String {
+/// `Project\Cipher::encrypt()` of `plain` with version 1 of project 42's key, with no additional
+/// authenticated data.
+fn seal(fixture: &Json, plain: &[u8]) -> String {
     use aes_gcm::aead::{AeadInPlace, KeyInit};
     use base64::Engine;
     let row = fixture["projectKeys"]
@@ -230,12 +270,11 @@ fn seal(fixture: &Json, collection: &str, attribute: &str, id: &str, plain: &[u8
         .find(|row| row["projectInternalId"] == "42" && row["version"] == 1)
         .unwrap();
     let key = hex::decode(text(row, "key")).unwrap();
-    let aad = format!("appwrite/1|42|{collection}|{attribute}|{id}");
     let mut data = plain.to_vec();
     let iv = [9u8; 12];
     let tag = aes_gcm::Aes256Gcm::new_from_slice(&key)
         .unwrap()
-        .encrypt_in_place_detached(aes_gcm::Nonce::from_slice(&iv), aad.as_bytes(), &mut data)
+        .encrypt_in_place_detached(aes_gcm::Nonce::from_slice(&iv), b"", &mut data)
         .unwrap();
     serde_json::json!({
         "data": base64::engine::general_purpose::STANDARD.encode(&data),

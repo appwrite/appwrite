@@ -4,7 +4,8 @@ use utopia_database::{Document, Value};
 use utopia_http::Response;
 
 use appwrite_core::auth;
-use appwrite_core::database::documents::Attributes;
+use appwrite_core::database::documents::{Attributes, User};
+use appwrite_core::database::reported;
 use appwrite_core::params;
 use appwrite_core::platform::params::CurrentUid;
 use appwrite_core::platform::{ActionContext, Impersonation, Labels, Route};
@@ -55,22 +56,30 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         return Err(Error::new(ErrorType::UserSessionNotFound));
     };
     let db = context.db()?;
-    db.delete_document("sessions", &session.id).await?;
-
+    context.commit();
     let device_id = session.document.string_or_empty("deviceId");
-    if !device_id.is_empty() && device_id != "0" {
-        let cleared = async {
-            let device = db.get_document("devices", &device_id, Vec::new(), false).await?;
-            if !device.is_empty() && device.string("activeSessionId").as_deref() == Some(session.id.as_str()) {
-                let mut updates = Document::default();
-                updates.put("activeSessionId", Value::from(""));
-                updates.put("activeSessionInternalId", Value::from(""));
-                db.update_document("devices", &device_id, updates).await?;
+    let unchecked = db.authorization();
+    Box::pin(db.with_transaction(|| {
+        let (db, unchecked, device_id) = (db.clone(), unchecked.clone(), device_id.clone());
+        let (user_id, session_id) = (user.id.clone(), session.id.clone());
+        async move {
+            if !device_id.is_empty() && device_id != "0" {
+                let cleared = async {
+                    let device = db.get_document("devices", &device_id, Vec::new(), false).await?;
+                    if !device.is_empty() && device.string("activeSessionId").as_deref() == Some(session_id.as_str()) {
+                        let mut updates = Document::default();
+                        updates.put("activeSessionId", Value::from(""));
+                        updates.put("activeSessionInternalId", Value::from(""));
+                        db.update_document("devices", &device_id, updates).await?;
+                    }
+                    Ok::<_, utopia_database::Error>(())
+                };
+                unchecked.skip(cleared).await?;
             }
-            Ok::<_, utopia_database::Error>(())
-        };
-        db.authorization().skip(cleared).await?;
-    }
+            User::end_sessions(&db, &user_id, &[&session_id]).await
+        }
+    }))
+    .await?;
 
     let current = context.session().is_some_and(|current| current.id == session.id);
     let country = match current {
@@ -82,7 +91,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         context.clear_fallback_cookies(&mut response);
         context.clear_session_cookies(&mut response);
     }
-    db.purge_cached_document("users", &user.id).await?;
+    reported(db.purge_cached_document("users", &user.id)).await?;
     context.mqtt_revoke(&user.id).await;
 
     context.event_param("userId", user.id.clone());

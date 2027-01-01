@@ -357,11 +357,14 @@ html:not([lang='en']):not([lang='he']) {
     @apply bg-background text-foreground;
   }
 
-  /* Embed player paints black before the themed shell. See THEME_SCRIPT. */
+  /* Embed player paints black before the themed shell. See THEME_SCRIPT.
+     It fills an iframe on other sites, so scrolling over it scrolls the page
+     around it. */
   html.embed-player,
   html.embed-player body {
     background: #000 !important;
     color-scheme: dark;
+    overscroll-behavior: auto;
   }
 
 

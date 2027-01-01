@@ -8,6 +8,7 @@ use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Event\Validator\FunctionEvent;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Platform\Modules\Compute\Validator\Specification;
 use Appwrite\SDK\AuthType;
@@ -85,7 +86,7 @@ class Update extends Base
             ->param('schedule', null, new Nullable(new Cron()), 'Schedule CRON syntax. Cannot be combined with interval.', true)
             ->param('timeout', null, new Nullable(new Range(1, (int) System::getEnv('_APP_FUNCTIONS_TIMEOUT', 900))), 'Maximum execution time in seconds.', true)
             ->param('enabled', null, new Nullable(new Boolean()), 'Is function enabled? When set to \'disabled\', users cannot access the function but Server SDKs with and API key can still access the function. No data is lost when this is toggled.', true)
-            ->param('logging', null, new Nullable(new Boolean()), 'When disabled, executions will exclude logs and errors, and will be slightly faster.', true)
+            ->param('logging', null, new Nullable(new Boolean()), 'Deprecated: on Appwrite Cloud, read code output in runtime logs instead. When disabled, executions will exclude logs and errors, and will be slightly faster.', true)
             ->param('entrypoint', null, new Nullable(new Text(1028, 0)), 'Entrypoint File. This path is relative to the "providerRootDirectory".', true)
             ->param('commands', null, new Nullable(new Text(8192, 0)), 'Build Commands.', true)
             ->param('scopes', null, new Nullable(new ArrayList(new WhiteList(array_keys(Config::getParam('projectScopes')), true), APP_LIMIT_ARRAY_SCOPES_SIZE)), 'List of scopes allowed for API Key auto-generated for every execution. Maximum of ' . APP_LIMIT_ARRAY_SCOPES_SIZE . ' scopes are allowed.', true, enum: new Enum(name: 'ProjectKeyScopes'))
@@ -213,8 +214,20 @@ class Update extends Base
         $interval ??= empty($schedule) ? $function->getAttribute('interval', 0) : 0;
         $schedule ??= $interval === 0 ? $function->getAttribute('schedule', '') : '';
 
-        if (empty($runtime)) {
+        // Clients written before a migration resend the version it moved the function from.
+        if (empty($runtime) || RuntimeStages::current()->migrated($runtime, $function->getAttribute('runtime'), new \DateTimeImmutable())) {
             $runtime = $function->getAttribute('runtime');
+        }
+
+        // Clients resend the runtime on every save, so only a switch is checked:
+        // a function stays editable on a runtime that is no longer enabled or is deprecated.
+        if ($runtime !== $function->getAttribute('runtime')) {
+            $allowList = Config::getParam('runtimes-enabled')['functions'];
+            if (!empty($allowList) && !\in_array($runtime, $allowList, true)) {
+                throw new Exception(Exception::FUNCTION_RUNTIME_UNSUPPORTED, 'Runtime "' . $runtime . '" is not supported');
+            }
+
+            RuntimeStages::current()->assertSelectable($runtime, new \DateTimeImmutable(), 'functions');
         }
 
         $execute ??= $function->getAttribute('execute', []);
@@ -304,7 +317,7 @@ class Update extends Base
 
             $teamId = $project->getAttribute('teamId', '');
 
-            $repository = $dbForPlatform->createDocument('repositories', new Document([
+            $repository = new Document([
                 '$id' => Id::unique(),
                 '$permissions' => $this->getPermissions($teamId, $project->getId()),
                 'installationId' => $installation->getId(),
@@ -316,17 +329,10 @@ class Update extends Base
                 'resourceInternalId' => $function->getSequence(),
                 'resourceType' => 'function',
                 'providerPullRequestIds' => [],
-            ]));
-
+            ]);
+            $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
             $repositoryId = $repository->getId();
             $repositoryInternalId = $repository->getSequence();
-
-            try {
-                $repositoryWebhooks->ensure($providerAdapter, $installation, $dbForPlatform, $providerRepositoryId, $owner, $repositoryName);
-            } catch (\Throwable $error) {
-                $dbForPlatform->deleteDocument('repositories', $repository->getId());
-                throw $error;
-            }
         }
 
         // Reconnecting a connected function only moves the function to the new installation, while

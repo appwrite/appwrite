@@ -206,7 +206,8 @@ class Update extends Action
                 ->setAttribute('passwordPwned', $passwordPwned)
                 ->setAttribute('hash', $proofForPassword->getHash()->getName())
                 ->setAttribute('hashOptions', $proofForPassword->getHash()->getOptions())
-                ->setAttribute('passwordUpdate', DateTime::now());
+                ->setAttribute('passwordUpdate', DateTime::now())
+                ->setAttribute('reset', false);
         }
 
         $target = $authorization->skip(fn () => $dbForProject->findOne('targets', [

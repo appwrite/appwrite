@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { resolvePostAuthRedirect } from '@/lib/post-auth-navigation'
 import { hasSSOError } from '@/lib/sso-shared-url'
+import { CONSOLE_ACCOUNT_ACCESS_BLOCKED } from '@/lib/utils/error-formatting'
 
 /**
  * Where `/sso` returns the person after signing in: a Console path from its
@@ -99,6 +100,7 @@ export function ssoFailureMessage(error: unknown): string | null {
   const known = KNOWN_SERVER_MESSAGES.find((text) => text === message)
   if (known) return known
 
+  if (type === 'user_blocked') return CONSOLE_ACCOUNT_ACCESS_BLOCKED.message
   if (type === 'user_oauth2_state_invalid') {
     return SSO_FAILURE_MESSAGES.stateInvalid
   }

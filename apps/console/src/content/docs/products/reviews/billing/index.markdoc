@@ -12,7 +12,7 @@ Each plan includes credits every month:
 
 | Plan | Credits per month | Allowance | Past the allowance |
 |------|-------------------|-----------|--------------------|
-| Free | 100 | Shared by the organization's projects | Reviews stop until the next billing cycle |
+| Free | 100 | Shared by the organization's projects | The organization's projects are blocked until the next billing cycle |
 | Start | 500 | Shared by the organization's projects | Extra credits |
 | Pro | 2,000 | Per project | Extra credits |
 
@@ -22,7 +22,9 @@ On Start and Pro, reviews keep running past the allowance by default. Extra cred
 
 If extra review credits are off for your organization, reviews stop when the included credits are used, and you aren't billed for extra credits. The credits card on the **Review** page says which applies to you.
 
-On Free, reviews stop when the included credits are used, until the next billing cycle or an [upgrade](/pricing).
+On Free, using all included credits blocks the whole organization, like reaching any other [Free plan limit](/docs/advanced/billing/free#reaching-resource-limits). Reviews stop, and requests to every project in the organization fail with a `402` `billing_limit_exceeded` error, including its sites and functions. The Console keeps working. The block lasts until the next billing cycle or an [upgrade](/pricing).
+
+A Normal review uses half of Free's 100 credits, so two Normal reviews reach the limit. To keep reviews from blocking your projects, review fewer repositories, use [Basic strength](/docs/products/reviews/strength), or upgrade to Start or Pro, where reviews past the allowance use extra credits instead.
 
 # See your usage {% #usage %}
 

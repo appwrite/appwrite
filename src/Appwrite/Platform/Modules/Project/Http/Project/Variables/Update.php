@@ -74,21 +74,6 @@ class Update extends Action
         QueueEvent $queueForEvents,
         Database $dbForProject,
     ) {
-        $variable = $dbForProject->getDocument('variables', $variableId);
-
-        if ($variable->isEmpty() || $variable->getAttribute('resourceType', '') !== 'project') {
-            throw new Exception(Exception::VARIABLE_NOT_FOUND);
-        }
-
-        $isSecretVariable = $variable->getAttribute('secret', false) === true;
-        if ($isSecretVariable && $secret === false) {
-            throw new Exception(Exception::VARIABLE_CANNOT_UNSET_SECRET);
-        }
-
-        if (\is_null($key) && \is_null($value) && \is_null($secret) && \is_null($description)) {
-            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID);
-        }
-
         $updates = new Document();
 
         if (!\is_null($key)) {
@@ -109,7 +94,24 @@ class Update extends Action
         }
 
         try {
-            $variable = $dbForProject->updateDocument('variables', $variable->getId(), $updates);
+            $variable = $dbForProject->withTransaction(function () use ($dbForProject, $variableId, $key, $value, $secret, $description, $updates) {
+                $variable = $dbForProject->getDocument('variables', $variableId, forUpdate: true);
+
+                if ($variable->isEmpty() || $variable->getAttribute('resourceType', '') !== 'project') {
+                    throw new Exception(Exception::VARIABLE_NOT_FOUND);
+                }
+
+                $isSecretVariable = $variable->getAttribute('secret', false) === true;
+                if ($isSecretVariable && $secret === false) {
+                    throw new Exception(Exception::VARIABLE_CANNOT_UNSET_SECRET);
+                }
+
+                if (\is_null($key) && \is_null($value) && \is_null($secret) && \is_null($description)) {
+                    throw new Exception(Exception::GENERAL_ARGUMENT_INVALID);
+                }
+
+                return $dbForProject->updateDocument('variables', $variable->getId(), $updates);
+            });
         } catch (Duplicate $th) {
             throw new Exception(Exception::VARIABLE_ALREADY_EXISTS);
         }

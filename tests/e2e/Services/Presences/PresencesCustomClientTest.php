@@ -9,6 +9,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Tests\E2E\Traits\Impersonation;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
@@ -18,6 +19,7 @@ use WebSocket\TimeoutException;
 
 final class PresencesCustomClientTest extends Scope
 {
+    use Impersonation;
     use PresencesBase;
     use ProjectCustom;
     use SideClient;
@@ -26,8 +28,22 @@ final class PresencesCustomClientTest extends Scope
 
     private static array $presenceApiKeyCache = [];
 
+    /** The project later tests share, kept while a test uses one of its own. */
+    private ?array $shared = null;
+
+    protected function tearDown(): void
+    {
+        // Realtime removes the presence of a closed connection's user in the background, so no later test may use that user.
+        if ($this->shared !== null) {
+            self::$project = $this->shared;
+        }
+
+        parent::tearDown();
+    }
+
     private function bootstrapIsolatedProject(): array
     {
+        $this->shared = self::$project;
         $project = $this->getProject(true);
         self::$project = $project;
 
@@ -306,7 +322,7 @@ final class PresencesCustomClientTest extends Scope
      */
     private function listPresencesCachedWithHeaders(array $headers, array $query): array
     {
-        $response = $this->client->call(
+        $response = $this->callPresences(
             Client::METHOD_GET,
             '/presences',
             $headers,
@@ -388,7 +404,7 @@ final class PresencesCustomClientTest extends Scope
 
             $this->collectPresenceOutcome($publisher, $presenceId, 'online', $metadata, $user['$id']);
 
-            $read = $this->client->call(
+            $read = $this->callPresences(
                 Client::METHOD_GET,
                 '/presences/' . $presenceId,
                 $this->getServerHeaders($project)
@@ -442,7 +458,7 @@ final class PresencesCustomClientTest extends Scope
             // first claim, so the second upsert's response/event come back under $firstPresenceId.
             $this->collectPresenceOutcome($publisher, $firstPresenceId, 'busy', $secondMetadata, $user['$id']);
 
-            $list = $this->client->call(
+            $list = $this->callPresences(
                 Client::METHOD_GET,
                 '/presences',
                 $this->getServerHeaders($project),
@@ -585,7 +601,7 @@ final class PresencesCustomClientTest extends Scope
             $createMetadata = ['testRunId' => Id::unique(), 'source' => 'channel-create'];
             $updateMetadata = ['testRunId' => $createMetadata['testRunId'], 'source' => 'channel-update'];
 
-            $create = $this->client->call(
+            $create = $this->callPresences(
                 Client::METHOD_PUT,
                 '/presences/' . $presenceId,
                 $this->getServerHeaders($project),
@@ -599,7 +615,7 @@ final class PresencesCustomClientTest extends Scope
             $this->assertSame(200, $create['headers']['status-code']);
             $this->receivePresenceEvent($listener, $presenceId, 'upsert', 'online', $createMetadata, $user['$id']);
 
-            $update = $this->client->call(
+            $update = $this->callPresences(
                 Client::METHOD_PATCH,
                 '/presences/' . $presenceId,
                 $this->getServerHeaders($project),
@@ -611,7 +627,7 @@ final class PresencesCustomClientTest extends Scope
             $this->assertSame(200, $update['headers']['status-code']);
             $this->receivePresenceEvent($listener, $presenceId, 'update', 'away', $updateMetadata, $user['$id']);
 
-            $delete = $this->client->call(
+            $delete = $this->callPresences(
                 Client::METHOD_DELETE,
                 '/presences/' . $presenceId,
                 $this->getServerHeaders($project)
@@ -741,7 +757,7 @@ final class PresencesCustomClientTest extends Scope
             $this->receivePresenceEvent($listener, $presenceId, 'delete', 'online', $metadata, $user['$id'], timeoutMs: 3000);
 
             // The row must actually be gone, not just the event fired.
-            $read = $this->client->call(
+            $read = $this->callPresences(
                 Client::METHOD_GET,
                 '/presences/' . $presenceId,
                 $this->getServerHeaders($project)
@@ -795,7 +811,7 @@ final class PresencesCustomClientTest extends Scope
 
             $this->receivePresenceEvent($listener, $presenceId, 'delete', 'online', $metadata, $userA['$id'], timeoutMs: 5000);
 
-            $read = $this->client->call(
+            $read = $this->callPresences(
                 Client::METHOD_GET,
                 '/presences/' . $presenceId,
                 $this->getServerHeaders($project)
@@ -836,7 +852,7 @@ final class PresencesCustomClientTest extends Scope
             // HTTP DELETE removes the row from the DB and emits the delete event via pubsub.
             // The realtime worker is expected to strip the presence from the publisher's
             // in-memory connection state when it processes the pubsub message.
-            $delete = $this->client->call(
+            $delete = $this->callPresences(
                 Client::METHOD_DELETE,
                 '/presences/' . $presenceId,
                 $this->getServerHeaders($project)
@@ -934,7 +950,7 @@ final class PresencesCustomClientTest extends Scope
         $other = $this->getUser(true);
         $presenceId = Id::unique();
 
-        $create = $this->client->call(
+        $create = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . $presenceId,
             $this->getServerHeaders($project),
@@ -981,12 +997,34 @@ final class PresencesCustomClientTest extends Scope
         );
     }
 
+    public function testImpersonatedPresenceBelongsToTheImpersonatedUser(): void
+    {
+        $this->bootstrapIsolatedProject();
+        ['headers' => $headers, 'userId' => $userId] = $this->impersonate();
+
+        $presence = $this->callPresences(Client::METHOD_PUT, '/presences/' . Id::unique(), $headers, ['status' => 'online']);
+        $this->assertSame(200, $presence['headers']['status-code']);
+        $this->assertSame($userId, $presence['body']['userId']);
+        $this->assertContains(Permission::update(Role::user($userId)), $presence['body']['$permissions']);
+
+        $updated = $this->callPresences(Client::METHOD_PATCH, '/presences/' . $presence['body']['$id'], $headers, [
+            'status' => 'away',
+            'permissions' => [Permission::read(Role::any())],
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame('away', $updated['body']['status']);
+        $this->assertEqualsCanonicalizing(
+            [Permission::read(Role::any()), Permission::update(Role::user($userId)), Permission::delete(Role::user($userId))],
+            $updated['body']['$permissions']
+        );
+    }
+
     /**
      * @return list<string>
      */
     private function listPresenceIds(array $project, array $user, string $ownerId): array
     {
-        $list = $this->client->call(
+        $list = $this->callPresences(
             Client::METHOD_GET,
             '/presences',
             [

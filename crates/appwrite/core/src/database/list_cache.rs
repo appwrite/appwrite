@@ -6,7 +6,7 @@ use std::sync::Arc;
 use php_std::json::Flags;
 use utopia_cache::{Cache, Fields};
 use utopia_database::value::Str;
-use utopia_database::{Document, Query, Value};
+use utopia_database::{Database, Document, Query, Value};
 
 /// `ListCache::VERSION_TTL`: seconds a version is read back for.
 const VERSION_TTL: i64 = 86400;
@@ -52,6 +52,18 @@ impl ListCache {
             return Err(unavailable());
         }
         self.cache.purge(&self.key, "").await
+    }
+
+    /// Purges the lists of `collection` after a write committed: a cache outage is logged, not
+    /// returned.
+    pub async fn purge_after_write(db: &Database, collection: &str) {
+        let purge = async {
+            let (key, _, _) = db.cache_keys(collection, None, &[]).await.map_err(|e| e.to_string())?;
+            ListCache::new(db.cache(), key).purge().await.map_err(|e| e.to_string())
+        };
+        if let Err(error) = purge.await {
+            tracing::warn!(%error, collection, "list cache purge failed");
+        }
     }
 
     /// `getVersion()`: the version to save a list read under, taken before its query; `None`

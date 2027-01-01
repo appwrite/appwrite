@@ -60,6 +60,8 @@ pub type Body = http_body_util::combinators::BoxBody<Bytes, Aborted>;
 pub struct Response {
     status: u16,
     content_type: String,
+    /// Whether the client is sent `text/html` when no content type is set.
+    default_content_type: bool,
     disable_payload: bool,
     sent: bool,
     headers_sent: bool,
@@ -68,6 +70,8 @@ pub struct Response {
     next_cookie: usize,
     start: Instant,
     size: usize,
+    /// The body bytes counted in `size`, without the header lines.
+    body_size: usize,
     accept_encoding: String,
     compression_disabled: bool,
     compression_min_size: usize,
@@ -93,6 +97,7 @@ impl Clone for Response {
         Self {
             status: self.status,
             content_type: self.content_type.clone(),
+            default_content_type: self.default_content_type,
             disable_payload: self.disable_payload,
             sent: self.sent,
             headers_sent: self.headers_sent,
@@ -101,6 +106,7 @@ impl Clone for Response {
             next_cookie: self.next_cookie,
             start: self.start,
             size: self.size,
+            body_size: self.body_size,
             accept_encoding: self.accept_encoding.clone(),
             compression_disabled: self.compression_disabled,
             compression_min_size: self.compression_min_size,
@@ -138,6 +144,7 @@ impl Response {
         Self {
             status: 200,
             content_type: String::new(),
+            default_content_type: false,
             disable_payload: false,
             sent: false,
             headers_sent: false,
@@ -146,6 +153,7 @@ impl Response {
             next_cookie: 0,
             start,
             size: 0,
+            body_size: 0,
             accept_encoding: String::new(),
             compression_disabled: false,
             compression_min_size: crate::COMPRESSION_MIN_SIZE_DEFAULT,
@@ -183,6 +191,14 @@ impl Response {
     /// An empty `204 No Content` response.
     pub fn no_content_response() -> Self {
         Self::with_body(StatusCode::NO_CONTENT, "", Bytes::new())
+    }
+
+    /// Sends `Content-Type: text/html` when no content type is set, without counting it in
+    /// [`Response::size`]: PHP's server adds it to the answer it sends, after `getSize()`.
+    #[must_use]
+    pub fn with_default_content_type(mut self) -> Self {
+        self.default_content_type = true;
+        self
     }
 
     /// Moves the start `X-Debug-Speed` measures from.
@@ -237,6 +253,7 @@ impl Response {
             self.wire.ended = true;
             if !self.disable_payload {
                 self.size += self.headers_size() + length;
+                self.body_size += length;
                 self.staged_body = Some((body, length));
             }
             self.disable_payload = true;
@@ -359,6 +376,14 @@ impl Response {
     /// PHP: `getSize()`.
     pub fn size(&self) -> usize {
         self.size
+    }
+
+    /// The body bytes sent, as [`size`](Self::size) counts them (after compression), without
+    /// the header lines.
+    ///
+    /// Rust only.
+    pub fn body_size(&self) -> usize {
+        self.body_size
     }
 
     /// Suppresses the body: the response sends its status and headers only
@@ -598,6 +623,9 @@ impl Response {
         for (name, values) in self.headers.iter() {
             self.wire.header(name, values);
         }
+        if self.default_content_type && !self.headers.has("content-type") {
+            self.wire.header("content-type", &[content_type::HTML.to_owned()]);
+        }
     }
 
     /// Sends the status, headers, cookies and body, compressing the body when
@@ -645,6 +673,7 @@ impl Response {
         }
 
         self.size += self.headers_size() + body.len();
+        self.body_size += body.len();
 
         if self.stream.is_none()
             && !self.wire.ended
@@ -733,6 +762,7 @@ impl Response {
                 return Err(Error::custom("RuntimeException", "Failed to write response chunk.", 0));
             }
             self.size += body.len();
+            self.body_size += body.len();
             if end {
                 self.sent = true;
                 self.disable_payload = true;
@@ -791,6 +821,7 @@ impl Response {
             self.sent = true;
             self.disable_payload = true;
             self.size += body.len();
+            self.body_size += body.len();
             self.out_end(if body.is_empty() { None } else { Some(&body) });
             return true;
         }
@@ -798,6 +829,7 @@ impl Response {
             return false;
         }
         self.size += body.len();
+        self.body_size += body.len();
         true
     }
 
@@ -1097,5 +1129,55 @@ mod tests {
         let lines = ["a: 1".len(), "a: 22".len(), "x-debug-speed: ".len() + speed, "content-type: text/plain".len()];
         let expected = lines.iter().sum::<usize>() + 2 /* second a */ + 2 * 2 /* three names */ + 5;
         assert_eq!(r.size(), expected);
+        assert_eq!(r.body_size(), 5);
+    }
+
+    /// The body size counts the body as sent, whether whole, streamed in chunks or staged, and
+    /// nothing of a payload that is not sent.
+    #[test]
+    fn body_size_counts_the_body_only() {
+        let mut r = Response::new();
+        r.set_content_type("application/json", "");
+        r.send(br#"{"a":1}"#);
+        assert_eq!(r.body_size(), 7);
+
+        let mut r = Response::new();
+        r.chunk(b"abc", false).unwrap();
+        r.chunk(b"de", true).unwrap();
+        assert_eq!(r.body_size(), 5);
+        assert!(r.size() > 5);
+
+        let mut r = Response::with_body(StatusCode::OK, "text/plain", Bytes::from_static(b"staged"));
+        r.flush();
+        assert_eq!(r.body_size(), 6);
+
+        let mut r = Response::new();
+        r.disable_payload();
+        r.send(b"hidden");
+        assert_eq!(r.body_size(), 0);
+    }
+
+    /// The content type PHP's server adds to an empty answer reaches the client and is not
+    /// counted; one the application set is sent instead, and counted.
+    #[test]
+    fn size_of_an_empty_answer_leaves_the_default_content_type_out() {
+        for status in [StatusCode::NO_CONTENT, StatusCode::MOVED_PERMANENTLY] {
+            let mut r = Response::with_body(status, "", Bytes::new()).with_default_content_type();
+            r.set("server", "Appwrite");
+            r.flush();
+            let speed = r.header("x-debug-speed")[0].len();
+            assert_eq!(r.size(), "server: Appwrite".len() + 2 + "x-debug-speed: ".len() + speed);
+            let sent = r.into_http();
+            assert_eq!(sent.status(), status);
+            assert_eq!(sent.headers()["content-type"], "text/html");
+
+            let mut r = Response::with_body(status, "text/plain", Bytes::new()).with_default_content_type();
+            r.flush();
+            let speed = r.header("x-debug-speed")[0].len();
+            assert_eq!(r.size(), "content-type: text/plain".len() + 2 + "x-debug-speed: ".len() + speed);
+            let sent = r.into_http();
+            let types: Vec<_> = sent.headers().get_all("content-type").iter().collect();
+            assert_eq!(types, ["text/plain"]);
+        }
     }
 }

@@ -14,13 +14,12 @@ use appwrite_core::database::{Connections, Databases, filters};
 use appwrite_core::platform::{Backends, BoxFuture, Context, DefaultHooks, Hooks, Platform, ProjectPhase, State};
 use appwrite_core::{Error, ErrorType};
 use appwrite_s3::S3;
+use aws_lc_rs::{digest, hmac};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
-use hmac::{Hmac, Mac};
 use http_body_util::BodyExt;
 use serde_json::{Map, Value as Json};
-use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use tower::Service;
 use utopia_cache::{Adapter, Memory};
@@ -29,7 +28,6 @@ use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::value::list;
 use utopia_database::{Attribute, Collection, Document, Value};
 
-type HmacSha256 = Hmac<Sha256>;
 type Arguments = Arc<Mutex<Vec<Vec<String>>>>;
 
 const PROJECT_ID: &str = "p1";
@@ -444,7 +442,8 @@ fn sign_and_build(
         now.second()
     );
     let short_date = &date[..8];
-    let hash = payload_hash.map(str::to_owned).unwrap_or_else(|| hex::encode(Sha256::digest(body)));
+    let hash =
+        payload_hash.map(str::to_owned).unwrap_or_else(|| hex::encode(digest::digest(&digest::SHA256, body).as_ref()));
 
     let mut hdrs: BTreeMap<String, String> = BTreeMap::new();
     hdrs.insert("host".into(), "cloud.appwrite.test".into());
@@ -479,18 +478,23 @@ fn sign_and_build(
 
     let canonical = format!("{method}\n{path}\n{canonical_query}\n{canonical_headers}\n{signed_headers_str}\n{hash}");
     let scope = format!("{short_date}/us-east-1/s3/aws4_request");
-    let sts = format!("AWS4-HMAC-SHA256\n{date}\n{scope}\n{}", hex::encode(Sha256::digest(canonical.as_bytes())));
+    let sts = format!(
+        "AWS4-HMAC-SHA256\n{date}\n{scope}\n{}",
+        hex::encode(digest::digest(&digest::SHA256, canonical.as_bytes()).as_ref())
+    );
 
-    let hmac = |k: &[u8], d: &[u8]| -> [u8; 32] {
-        let mut m = HmacSha256::new_from_slice(k).unwrap();
-        m.update(d);
-        m.finalize().into_bytes().into()
+    let hmac_fn = |k: &[u8], d: &[u8]| -> [u8; 32] {
+        let key = hmac::Key::new(hmac::HMAC_SHA256, k);
+        let tag = hmac::sign(&key, d);
+        let mut out = [0u8; 32];
+        out.copy_from_slice(tag.as_ref());
+        out
     };
-    let k_date = hmac(format!("AWS4{KEY_SECRET}").as_bytes(), short_date.as_bytes());
-    let k_region = hmac(&k_date, b"us-east-1");
-    let k_service = hmac(&k_region, b"s3");
-    let k_signing = hmac(&k_service, b"aws4_request");
-    let sig = hex::encode(hmac(&k_signing, sts.as_bytes()));
+    let k_date = hmac_fn(format!("AWS4{KEY_SECRET}").as_bytes(), short_date.as_bytes());
+    let k_region = hmac_fn(&k_date, b"us-east-1");
+    let k_service = hmac_fn(&k_region, b"s3");
+    let k_signing = hmac_fn(&k_service, b"aws4_request");
+    let sig = hex::encode(hmac_fn(&k_signing, sts.as_bytes()));
     let auth = format!(
         "AWS4-HMAC-SHA256 Credential={PROJECT_ID}/{scope}, SignedHeaders={signed_headers_str}, Signature={sig}"
     );
@@ -1041,4 +1045,286 @@ async fn permissive_origin_hook_echoes_any_origin_without_credentials() {
     assert_eq!(get.status, 200);
     assert_eq!(get.header("access-control-allow-origin"), origin);
     assert_eq!(get.header("access-control-allow-credentials"), "false");
+}
+
+#[utopia_async::test]
+async fn put_object_preserves_single_byte_zero_payload() {
+    let env = setup("zero_byte", Arc::new(DefaultHooks)).await;
+
+    // 1. Header-signed SigV4 with body `b"0"`.
+    let put = send(&env.platform, sign_and_build("PUT", "/v1/s3/public-s3/zero-signed.txt", "", b"0", None, &[])).await;
+    assert_eq!(put.status, 200, "signed PUT b\"0\" failed: {}", put.text());
+    assert_eq!(put.header("etag"), "\"cfcd208495d565ef66e7dff9f98764da\"");
+
+    let get = send(&env.platform, sign_and_build("GET", "/v1/s3/public-s3/zero-signed.txt", "", b"", None, &[])).await;
+    assert_eq!(get.status, 200);
+    assert_eq!(get.body, b"0");
+    assert_eq!(get.header("content-length"), "1");
+
+    // 2. UNSIGNED-PAYLOAD with body `b"0"`.
+    let put_u = send(
+        &env.platform,
+        sign_and_build("PUT", "/v1/s3/public-s3/zero-unsigned.txt", "", b"0", Some("UNSIGNED-PAYLOAD"), &[]),
+    )
+    .await;
+    assert_eq!(put_u.status, 200, "unsigned PUT b\"0\" failed: {}", put_u.text());
+    let get_u =
+        send(&env.platform, sign_and_build("GET", "/v1/s3/public-s3/zero-unsigned.txt", "", b"", None, &[])).await;
+    assert_eq!(get_u.status, 200);
+    assert_eq!(get_u.body, b"0");
+}
+
+#[utopia_async::test]
+async fn php_initiated_multipart_with_empty_array_parts_completes_on_rust() {
+    let env = setup("php_multipart_handoff", Arc::new(DefaultHooks)).await;
+
+    // Seed a multipart state record exactly as PHP `json_encode(['parts' => []])` writes it:
+    // `"parts": []` (JSON array instead of JSON object).
+    let upload_id = "php-handoff-upload-1";
+    let key = format!("s3.multipart.state.{PROJECT_ID}.{upload_id}");
+    let php_state = serde_json::json!({
+        "uploadId": upload_id,
+        "bucketId": "public-s3",
+        "key": "from-php.txt",
+        "fileId": "php-file-1",
+        "folder": "",
+        "name": "from-php.txt",
+        "path": "/tmp/appwrite-s3-test-php_multipart_handoff/app-p1/public-s3/php-file-1.txt",
+        "contentType": "text/plain",
+        "metadata": {},
+        "initiated": "2026-12-22T00:00:00.000Z",
+        "parts": [],
+    });
+    let encoded = serde_json::to_string(&php_state).unwrap();
+    env.platform.state().cache.save(&key, &php_std::Value::from(encoded.as_str()), "", 0).await.unwrap();
+
+    // Uploading part 1 on Rust must coerce `"parts": []` -> `{}` rather than panicking.
+    let part = send(
+        &env.platform,
+        sign_and_build(
+            "PUT",
+            "/v1/s3/public-s3/from-php.txt",
+            &format!("partNumber=1&uploadId={upload_id}"),
+            b"hello-from-php-handoff",
+            None,
+            &[],
+        ),
+    )
+    .await;
+    assert_eq!(part.status, 200, "UploadPart failed: {}", part.text());
+    let etag = part.header("etag");
+    assert!(!etag.is_empty());
+
+    let complete_xml = format!(
+        "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>{etag}</ETag></Part></CompleteMultipartUpload>"
+    );
+    let complete = send(
+        &env.platform,
+        sign_and_build(
+            "POST",
+            "/v1/s3/public-s3/from-php.txt",
+            &format!("uploadId={upload_id}"),
+            complete_xml.as_bytes(),
+            None,
+            &[],
+        ),
+    )
+    .await;
+    assert_eq!(complete.status, 200, "CompleteMultipartUpload failed: {}", complete.text());
+
+    let get = send(&env.platform, sign_and_build("GET", "/v1/s3/public-s3/from-php.txt", "", b"", None, &[])).await;
+    assert_eq!(get.status, 200);
+    assert_eq!(get.body, b"hello-from-php-handoff");
+}
+
+#[utopia_async::test]
+async fn cancelled_with_lock_releases_redis_lock_for_next_caller() {
+    let env = setup("lock_cancel", Arc::new(DefaultHooks)).await;
+    let state = env.platform.state();
+
+    // Start an operation holding the lock, then cancel (drop) its future mid-flight.
+    let state_a = state.clone();
+    let handle = utopia_async::spawn(async move {
+        appwrite_s3::base::with_lock(&state_a, "s3:cancel-test-key", 600, 1.0, || async {
+            utopia_async::sleep(Duration::from_secs(30)).await;
+            Ok::<(), appwrite_s3::base::S3Error>(())
+        })
+        .await
+    });
+
+    // Give the task time to acquire the lock in Redis, then abort it.
+    utopia_async::sleep(Duration::from_millis(80)).await;
+    handle.abort();
+    let _ = handle.await;
+
+    // Wait briefly for the Drop guard's spawned release task to run EVAL del.
+    utopia_async::sleep(Duration::from_millis(80)).await;
+
+    // A second caller must be able to acquire the same lock immediately (not stall for 600s).
+    let acquired = utopia_async::timeout(
+        Duration::from_secs(2),
+        appwrite_s3::base::with_lock(state, "s3:cancel-test-key", 600, 1.0, || async {
+            Ok::<usize, appwrite_s3::base::S3Error>(42)
+        }),
+    )
+    .await
+    .expect("lock should be released on cancellation, not held for 600s")
+    .expect("lock body should succeed");
+    assert_eq!(acquired, 42);
+}
+
+#[utopia_async::test]
+async fn copy_object_supports_self_copy_and_falls_back_to_sniffing_when_restricted() {
+    let env = setup("copy_perf_and_sniff", Arc::new(DefaultHooks)).await;
+
+    // 1. Upload plain text object into public-s3.
+    let put = send(
+        &env.platform,
+        sign_and_build(
+            "PUT",
+            "/v1/s3/public-s3/src.txt",
+            "",
+            b"hello server-side copy",
+            None,
+            &[("content-type", "text/plain"), ("x-amz-meta-v", "1")],
+        ),
+    )
+    .await;
+    assert_eq!(put.status, 200);
+    let orig_etag = put.header("etag");
+
+    // 2. Self-copy with metadata REPLACE must keep bytes intact and update metadata.
+    let self_copy = send(
+        &env.platform,
+        sign_and_build(
+            "PUT",
+            "/v1/s3/public-s3/src.txt",
+            "",
+            b"",
+            None,
+            &[
+                ("x-amz-copy-source", "/public-s3/src.txt"),
+                ("x-amz-metadata-directive", "REPLACE"),
+                ("x-amz-meta-v", "2"),
+            ],
+        ),
+    )
+    .await;
+    assert_eq!(self_copy.status, 200, "self copy failed: {}", self_copy.text());
+    let get = send(&env.platform, sign_and_build("GET", "/v1/s3/public-s3/src.txt", "", b"", None, &[])).await;
+    assert_eq!(get.status, 200);
+    assert_eq!(get.body, b"hello server-side copy");
+    assert_eq!(get.header("etag"), orig_etag);
+    assert_eq!(get.header("x-amz-meta-v"), "2");
+
+    // 3. Create a destination bucket restricted to `png`, then copy the text object as `fake.png`.
+    // Must fall back to magic-byte sniffing and reject the disguised text payload.
+    let mut proj = appwrite_core::database::Project::empty();
+    proj.id = PROJECT_ID.into();
+    proj.sequence = "1".into();
+    proj.database = "database_db_main".into();
+    let db = env.platform.state().databases.project(&proj, Databases::unchecked()).unwrap();
+    let mut restricted = Document::empty();
+    restricted.put("$id", Value::from("png-only"));
+    restricted.put("$permissions", list(std::iter::empty()));
+    restricted.put("name", Value::from("png-only"));
+    restricted.put("enabled", Value::Bool(true));
+    restricted.put("maximumFileSize", Value::Int(10_000_000));
+    restricted.put("allowedFileExtensions", list([Value::from("png")]));
+    restricted.put("fileSecurity", Value::Bool(false));
+    restricted.put("compression", Value::from("none"));
+    restricted.put("encryption", Value::Bool(false));
+    restricted.put("antivirus", Value::Bool(false));
+    restricted.put("transformations", Value::Bool(true));
+    restricted.put("stripMetadata", Value::Bool(false));
+    restricted.put("search", Value::from("png-only"));
+    let created = db.authorization().skip(db.create_document("buckets", restricted)).await.unwrap();
+    let bucket_seq = created.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    let files_col = appwrite_storage::files_collection(&format!("bucket_{bucket_seq}"), Vec::new(), false).unwrap();
+    db.authorization().skip(db.create_collection(files_col)).await.unwrap();
+
+    let disguised = send(
+        &env.platform,
+        sign_and_build(
+            "PUT",
+            "/v1/s3/png-only/fake.png",
+            "",
+            b"",
+            None,
+            &[("x-amz-copy-source", "/public-s3/src.txt")],
+        ),
+    )
+    .await;
+    assert_eq!(disguised.status, 400, "expected sniffing rejection, got {}: {}", disguised.status, disguised.text());
+}
+
+#[utopia_async::test]
+async fn large_put_and_multipart_part_use_blocking_hash_path_cleanly() {
+    let env = setup("large_blocking_hash", Arc::new(DefaultHooks)).await;
+    // 300 KiB exceeds BLOCKING_HASH_THRESHOLD (256 KiB) to exercise spawn_blocking hashing.
+    let payload: Vec<u8> = (0..(300 * 1024)).map(|i| (i % 251) as u8).collect();
+    let expected_md5 = format!("\"{}\"", appwrite_storage::md5_hex(&payload));
+
+    let put = send(
+        &env.platform,
+        sign_and_build(
+            "PUT",
+            "/v1/s3/public-s3/large.bin",
+            "",
+            &payload,
+            None,
+            &[("content-type", "application/octet-stream")],
+        ),
+    )
+    .await;
+    assert_eq!(put.status, 200, "large PutObject failed: {}", put.text());
+    assert_eq!(put.header("etag"), expected_md5);
+
+    let get = send(&env.platform, sign_and_build("GET", "/v1/s3/public-s3/large.bin", "", b"", None, &[])).await;
+    assert_eq!(get.status, 200);
+    assert_eq!(get.body, payload);
+
+    // Multipart upload with a 300 KiB part signed via UNSIGNED-PAYLOAD exercises hash_part_digests on blocking pool.
+    let init =
+        send(&env.platform, sign_and_build("POST", "/v1/s3/public-s3/large-mp.bin", "uploads=", b"", None, &[])).await;
+    assert_eq!(init.status, 200);
+    let init_xml = init.text();
+    let start = init_xml.find("<UploadId>").unwrap() + "<UploadId>".len();
+    let end = init_xml[start..].find("</UploadId>").unwrap() + start;
+    let upload_id = &init_xml[start..end];
+
+    let part = send(
+        &env.platform,
+        sign_and_build(
+            "PUT",
+            "/v1/s3/public-s3/large-mp.bin",
+            &format!("partNumber=1&uploadId={upload_id}"),
+            &payload,
+            Some("UNSIGNED-PAYLOAD"),
+            &[],
+        ),
+    )
+    .await;
+    assert_eq!(part.status, 200, "large UploadPart failed: {}", part.text());
+    assert_eq!(part.header("etag"), expected_md5);
+
+    let complete_xml = format!(
+        "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>{expected_md5}</ETag></Part></CompleteMultipartUpload>"
+    );
+    let complete = send(
+        &env.platform,
+        sign_and_build(
+            "POST",
+            "/v1/s3/public-s3/large-mp.bin",
+            &format!("uploadId={upload_id}"),
+            complete_xml.as_bytes(),
+            None,
+            &[],
+        ),
+    )
+    .await;
+    assert_eq!(complete.status, 200, "large CompleteMultipartUpload failed: {}", complete.text());
+    let get_mp = send(&env.platform, sign_and_build("GET", "/v1/s3/public-s3/large-mp.bin", "", b"", None, &[])).await;
+    assert_eq!(get_mp.status, 200);
+    assert_eq!(get_mp.body, payload);
 }

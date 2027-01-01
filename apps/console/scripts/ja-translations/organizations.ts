@@ -396,8 +396,8 @@ export const jaOrganizationsTranslations: Record<string, string> = {
     '申し訳ございません。サポートリクエストを送信できませんでした',
   "We've received your request and will get back to you as soon as we can.":
     'リクエストを受け付けました。できるだけ早くご連絡いたします。',
-  "What wasn't working for you? Please share anything that influenced your decision to downgrade. This feedback helps us improve the platform.":
-    'どのような点にご不満がありましたか? ダウングレードの決定に影響した内容をお聞かせください。いただいたフィードバックはプラットフォームの改善に役立てられます。',
+  "What's the main reason you're moving to Free?":
+    'Freeプランに移行する主な理由は何ですか?',
   'When your additional usage spending (beyond plan limits) reaches':
     'プランの上限を超えた追加使用料の支出が次に達したとき',
   'You are on a custom plan. To change your plan, contact your customer success manager or':

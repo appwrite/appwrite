@@ -240,8 +240,7 @@ async fn connect(
 ) -> Result<(PlatformScheduleStore, RedisStore, UtopiaAlertQueue), Failure> {
     let cache = match config.cache_dsn() {
         Some(dsn) => {
-            let codec = config.cache_codec().map_err(|err| Failure::new("process.start", err))?;
-            let connected = utopia_cache::connect(&dsn, codec)
+            let connected = utopia_cache::connect(&dsn)
                 .await
                 .map_err(|err| Failure::new("process.start", format!("Failed to connect cache: {err}")))?;
             let ns = config.cache_namespace();

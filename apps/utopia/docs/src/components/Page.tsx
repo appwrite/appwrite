@@ -93,7 +93,7 @@ export function LibraryCard({ lib }: { lib: LibrarySummary }) {
       </div>
       <p className="m-0 line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">{lib.description}</p>
       <div className="mt-auto flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-3 font-mono text-[10.5px] text-muted-foreground empty:hidden">
-        {lib.rust ? (
+        {lib.counts.items ? (
           <span className="inline-flex items-center gap-1">
             <Package className="size-3" />
             {lib.counts.items} items
@@ -126,7 +126,7 @@ export function LibraryRow({ lib }: { lib: LibrarySummary }) {
       </span>
       <span className="min-w-0 truncate text-[13px] text-muted-foreground">{lib.description}</span>
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10.5px] whitespace-nowrap text-muted-foreground sm:justify-end">
-        {lib.rust ? (
+        {lib.counts.items ? (
           <span className="inline-flex items-center gap-1">
             <Package className="size-3" />
             {lib.counts.items}

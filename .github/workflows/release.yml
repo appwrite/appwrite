@@ -68,12 +68,19 @@ jobs:
           - task-schedule-alerts
           - task-schedule-executions
           - task-schedule-functions
+          - task-schedule-messages
           - task-stats-resources
           - worker-executions
           - worker-functions
+          - worker-jobs
           - worker-mails
+          - worker-alerts
+          - worker-maintenance
           - worker-screenshots
+          - worker-videos
+          - worker-notifications
           - worker-webhooks
+          - task-schedule-maintenance
         platform:
           - arch: amd64
           - arch: arm64
@@ -155,12 +162,19 @@ jobs:
           - task-schedule-alerts
           - task-schedule-executions
           - task-schedule-functions
+          - task-schedule-messages
           - task-stats-resources
           - worker-executions
           - worker-functions
+          - worker-jobs
           - worker-mails
+          - worker-alerts
+          - worker-maintenance
           - worker-screenshots
+          - worker-videos
+          - worker-notifications
           - worker-webhooks
+          - task-schedule-maintenance
     env:
       FLAVOR: ${{ matrix.image != 'appwrite' && format('suffix=-{0},onlatest=true', matrix.image) || '' }}
 

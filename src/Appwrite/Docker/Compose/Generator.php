@@ -2,6 +2,7 @@
 
 namespace Appwrite\Docker\Compose;
 
+use Appwrite\Platform\Retired;
 use Exception;
 
 class Generator
@@ -55,7 +56,8 @@ class Generator
 
     /**
      * The Rust modules each database's E2E lane covers, where it is not every module. Rust
-     * declines the others (`_APP_RUST_ROUTES_DISABLED`) and its fallback has PHP serve them.
+     * declines the others (`_APP_RUST_ROUTES_DISABLED`) and its fallback has PHP serve them,
+     * except the modules PHP no longer has (`Retired::MODULES`).
      * Extend a list when its lane runs that module's suites.
      */
     private const array RUST_TESTED = [
@@ -96,10 +98,8 @@ class Generator
         ],
     ];
 
-    private const array YAML_DOCUMENT_MARKER_PATTERNS = [
-        '/^---\R/',
-        '/\R\\.\\.\\.\R?$/',
-    ];
+    private const string YAML_DOCUMENT_START = "---\n";
+    private const string YAML_DOCUMENT_END = "\n...\n";
 
     /**
      * @var array<string, mixed>
@@ -227,7 +227,8 @@ class Generator
 
         $tested = self::RUST_TESTED[$this->params['database']] ?? null;
         if ($tested !== null && isset($services[self::RUST_SERVICE]['environment'])) {
-            $disabled = \implode(',', \array_values(\array_diff(self::RUST_MODULES, $tested)));
+            // A retired module has no PHP code to fall back to, so it stays on.
+            $disabled = \implode(',', \array_values(\array_diff(self::RUST_MODULES, $tested, Retired::MODULES)));
             foreach ($services[self::RUST_SERVICE]['environment'] as &$variable) {
                 if ($variable === '_APP_RUST_ROUTES_DISABLED') {
                     $variable = '_APP_RUST_ROUTES_DISABLED=${_APP_RUST_ROUTES_DISABLED:-' . $disabled . '}';
@@ -407,8 +408,12 @@ class Generator
     {
         $yaml = \yaml_emit($compose, YAML_UTF8_ENCODING, YAML_LN_BREAK);
 
-        foreach (self::YAML_DOCUMENT_MARKER_PATTERNS as $pattern) {
-            $yaml = \preg_replace($pattern, '', $yaml) ?? $yaml;
+        if (\str_starts_with($yaml, self::YAML_DOCUMENT_START)) {
+            $yaml = \substr($yaml, \strlen(self::YAML_DOCUMENT_START));
+        }
+
+        if (\str_ends_with($yaml, self::YAML_DOCUMENT_END)) {
+            $yaml = \substr($yaml, 0, -\strlen(self::YAML_DOCUMENT_END));
         }
 
         return $yaml;

@@ -16,20 +16,11 @@ use Utopia\Cache\Codec;
  * references would be shared, so a value holding any of them is never kept.
  *
  * A payload is kept once it has been read a given number of times, so payloads read fewer times cost only a hash.
- * Keeping one checks its value for objects and references: a fraction of a decode for JSON, which has no
- * references, but about as costly as decoding for other formats, which therefore wait for more reads. What is kept
- * is bounded by the memory it takes, each payload counted with the memory its decode allocated (about 6 times the
- * payload for JSON and 11 times for igbinary); the oldest are dropped first. The bound holds per instance, so per
- * worker for a codec built once per worker. Payloads below the minimum size are never kept. For JSON that is 512
- * bytes, below which decoding costs about as much as hashing. Other formats decode small payloads so cheaply that
- * keeping them pays off only when they are read many times, so they default to 1.5 KB: about the size of a
- * collection definition with 20 attributes in igbinary, and above a typical document.
- *
- * The defaults are told from each payload rather than from the wrapped codec, so a codec reading several formats
- * (such as Compat) gets the JSON defaults for its JSON payloads: a payload is taken for JSON when it starts with `{`
- * or `[`, as every cache envelope does. The reference check is skipped only when the wrapped codec is also known to
- * decode such payloads as JSON (Json, and Compat, which reads every payload without igbinary's NUL header as JSON),
- * since another codec could write payloads starting the same way that do restore references.
+ * Keeping one checks its value for objects and references, about as costly as decoding it, so it waits for a few
+ * reads. What is kept is bounded by the memory it takes, each payload counted with the memory its decode allocated;
+ * the oldest are dropped first. The bound holds per instance, so per worker for a codec built once per worker.
+ * Payloads below the minimum size are never kept: small payloads decode so cheaply that keeping them pays off only
+ * when they are read many times.
  */
 final class Memoized implements Codec
 {
@@ -52,18 +43,15 @@ final class Memoized implements Codec
     private int $bytes = 0;
 
     /**
-     * @param  int|null  $minimumBytes  smallest payload kept: 512 bytes for JSON, 1.5 KB for other formats by default
-     * @param  int|null  $keepAfter  reads of a payload before it is kept: 2 for JSON, 4 for other formats by default
+     * @param  int  $minimumBytes  smallest payload kept
+     * @param  int  $keepAfter  reads of a payload before it is kept
      */
-    private readonly bool $decodesJson;
-
     public function __construct(
         private readonly Codec $codec,
-        private readonly ?int $minimumBytes = null,
+        private readonly int $minimumBytes = 1536,
         private readonly int $maximumBytes = 8 * 1024 * 1024,
-        private readonly ?int $keepAfter = null,
+        private readonly int $keepAfter = 4,
     ) {
-        $this->decodesJson = $codec instanceof Json || $codec instanceof Compat;
     }
 
     public function encode(mixed $value): string
@@ -74,8 +62,7 @@ final class Memoized implements Codec
     public function decode(string $value): mixed
     {
         $length = \strlen($value);
-        $json = $length > 0 && ($value[0] === '{' || $value[0] === '[');
-        if ($length < ($this->minimumBytes ?? ($json ? 512 : 1536)) || $length > $this->maximumBytes) {
+        if ($length < $this->minimumBytes || $length > $this->maximumBytes) {
             return $this->codec->decode($value);
         }
 
@@ -90,7 +77,7 @@ final class Memoized implements Codec
             if ($reads === self::NEVER) {
                 return $this->codec->decode($value);
             }
-            if ($reads + 1 < \max(1, $this->keepAfter ?? ($json ? 2 : 4))) {
+            if ($reads + 1 < \max(1, $this->keepAfter)) {
                 $this->remember($hash, $reads + 1);
 
                 return $this->codec->decode($value);
@@ -100,7 +87,7 @@ final class Memoized implements Codec
         $before = \memory_get_usage();
         $decoded = $this->codec->decode($value);
         $size = $length + \max(0, \memory_get_usage() - $before);
-        if (! \is_array($decoded) || ! $this->shareable($decoded, $json && $this->decodesJson) || $size > $this->maximumBytes) {
+        if (! \is_array($decoded) || ! $this->shareable($decoded) || $size > $this->maximumBytes) {
             $this->remember($hash, self::NEVER);
 
             return $decoded;
@@ -132,19 +119,18 @@ final class Memoized implements Codec
 
     /**
      * Whether the value holds nothing but scalars, nulls and arrays of them, with no references: anything else (an
-     * object, a resource) would be shared by every read. A value decoded from JSON has no references, so it skips
-     * that check.
+     * object, a resource) would be shared by every read.
      *
      * @param  array<mixed>  $value
      */
-    private function shareable(array $value, bool $fromJson): bool
+    private function shareable(array $value): bool
     {
         foreach ($value as $key => $item) {
-            if (! $fromJson && ReflectionReference::fromArrayElement($value, $key) instanceof ReflectionReference) {
+            if (ReflectionReference::fromArrayElement($value, $key) instanceof ReflectionReference) {
                 return false;
             }
             if (\is_array($item)) {
-                if (! $this->shareable($item, $fromJson)) {
+                if (! $this->shareable($item)) {
                     return false;
                 }
             } elseif ($item !== null && ! \is_scalar($item)) {

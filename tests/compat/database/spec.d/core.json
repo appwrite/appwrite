@@ -1183,13 +1183,13 @@
       ]
     },
     "database.add_filter": {
-      "doc": "Database::addFilter(name, ...) with a global filter fixture (`fixture`, default `name`): encrypt, encrypt_operator, subQueryProbe, operator_double_decode, joinedSeal; each call logged to db.log as {\"filter\", \"call\"}",
+      "doc": "Database::addFilter(name, ...) with a global filter fixture (`fixture`, default `name`): encrypt, encrypt_operator, subQueryProbe, operator_double_decode, joinedSeal, jsonOrFalse; each call logged to db.log as {\"filter\", \"call\"}",
       "covers": [
         "Utopia\\Database\\Database::addFilter"
       ]
     },
     "db.open": {
-      "doc": "A Database (README: database, the core vocabulary): new Database(adapter, cache, codecs) with its own Authorization (roles, default [\"any\"]) and the hooks Relationships and Permissions (`hooks` names others: \"Tenancy\", hook fixtures), setDatabase(database ?? ${ns}), setSharedTables, setTenant, setTenantPerDocument, setNamespace(namespace ?? \"compat\"), setSchemaless(schemaless) and create() (unless create: false). The adapter is PostgreSQL (service database-postgres), or `driver` \"mariadb\"|\"mysql\", or `engine` \"sqlite\" (file /tmp/compat-fs/${ns}/<file ?? \"database.sqlite\">, setEmulateMySQL(emulate_mysql ?? false)) | \"memory\" | \"mongo\" (service database-mongo); `redis: true` a Redis adapter (service database-redis-adapter); `pool` ({size, unreachable, read, of}) a Pool over a Utopia\\Pools\\Pool of connections; `mirror` ({destination, filters: [\"log\"], cache}) a Mirror over this source and a PostgreSQL destination (service database-postgres-mirror); `adapter` (a handle) a peer on that database's adapter; `detached` a fresh adapter neither made current nor set up; `cache` \"memory\"|\"none\"|\"unreachable\"|\"redis\"|\"redis-mirror\"|\"redis-shared\" (-igbinary for igbinary entries); `filters`: codec fixtures. Registers the canonical global filter fixtures first. Returns a handle; the database becomes the current one (unless `adapter` or `detached`).",
+      "doc": "A Database (README: database, the core vocabulary): new Database(adapter, cache, codecs) with its own Authorization (roles, default [\"any\"]) and the hooks Relationships and Permissions (`hooks` names others: \"Tenancy\", hook fixtures), setDatabase(database ?? ${ns}), setSharedTables, setTenant, setTenantPerDocument, setNamespace(namespace ?? \"compat\"), setSchemaless(schemaless) and create() (unless create: false). The adapter is PostgreSQL (service database-postgres), or `driver` \"mariadb\"|\"mysql\", or `engine` \"sqlite\" (file /tmp/compat-fs/${ns}/<file ?? \"database.sqlite\">, setEmulateMySQL(emulate_mysql ?? false)) | \"memory\" | \"mongo\" (service database-mongo); `redis: true` a Redis adapter (service database-redis-adapter); `pool` ({size, unreachable, read, of}) a Pool over a Utopia\\Pools\\Pool of connections; `mirror` ({destination, filters: [\"log\"], cache}) a Mirror over this source and a PostgreSQL destination (service database-postgres-mirror); `adapter` (a handle) a peer on that database's adapter; `detached` a fresh adapter neither made current nor set up; `cache` \"memory\"|\"none\"|\"unreachable\"|\"redis\"|\"redis-mirror\"|\"redis-shared\"; `filters`: codec fixtures. Registers the canonical global filter fixtures first. Returns a handle; the database becomes the current one (unless `adapter` or `detached`).",
       "covers": [
         "Utopia\\Database\\Adapter\\CursorBoundary::__construct",
         "Utopia\\Database\\Adapter\\Limits::__construct",
@@ -1905,6 +1905,7 @@
   ],
   "tests_waived": {
     "vendor/utopia-php/database/tests/e2e/Adapter/Scopes/PreimageTests.php": "Hook\\Preimages: not yet ported (https://github.com/appwrite/appwrite/issues/16630). Only Cloud's PHP write-shadow Capture registers it, and Rust is the replay target, not a recorder",
+    "vendor/utopia-php/database/tests/e2e/Adapter/Scopes/EncryptedReadTests.php": "The refusals of aggregates, groupBy and distinct on encrypted attributes: not yet ported (https://github.com/appwrite/appwrite/pull/17511)",
     "vendor/utopia-php/database/tests/e2e/Adapter/MySQLTest.php": "Declares no test of its own: it runs the scope traits on MySQL, ported as cases/MySQL-Scope-*.json",
     "vendor/utopia-php/database/tests/e2e/Adapter/SharedTables/MariaDBTest.php": "Declares no test of its own: it runs the scope traits on MariaDB with shared tables, ported as cases/MariaDB-Scope-SharedTables-*.json",
     "vendor/utopia-php/database/tests/e2e/Adapter/SharedTables/MySQLTest.php": "Declares no test of its own: it runs the scope traits on MySQL with shared tables, ported as cases/MySQL-Scope-SharedTables-*.json"

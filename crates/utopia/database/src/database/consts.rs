@@ -42,6 +42,8 @@ pub const DEFAULT_SRID: i64 = 4326;
 pub const EARTH_RADIUS: i64 = 6_371_000;
 /// How deep relationships are populated (`Database::RELATION_MAX_DEPTH`).
 pub const RELATION_MAX_DEPTH: i64 = 3;
+/// How many levels of related documents one write may nest in a document.
+pub const RELATION_MAX_NESTING: usize = 32;
 /// How many related ids one query reads (`Database::RELATION_QUERY_CHUNK_SIZE`).
 pub const RELATION_QUERY_CHUNK_SIZE: i64 = 5_000;
 /// The metadata collection (`Database::METADATA`).
@@ -64,15 +66,12 @@ pub const JOIN_DOCUMENT_SECURITY: &str = "joinDocumentSecurity";
 /// Maps each joined collection to the attributes a join without a select
 /// returns (`Database::JOIN_ATTRIBUTES`).
 pub const JOIN_ATTRIBUTES: &str = "joinAttributes";
+/// Maps each joined collection to the definitions of its
+/// [`JOIN_ATTRIBUTES`], by key (`Database::JOIN_DEFINITIONS`).
+pub const JOIN_DEFINITIONS: &str = "joinDefinitions";
 /// Under shared tables, maps each joined collection to the attributes its
 /// lookup indexes lead with (`Database::JOIN_INDEXED`).
 pub const JOIN_INDEXED: &str = "joinIndexed";
-
-/// Set on the collection of a distinct read that selects encrypted
-/// attributes: each hidden column to carry a row's `$id` in, mapped to the
-/// join alias it is read from (`""` for the collection read) and those
-/// attributes.
-pub(crate) const DISTINCT_ROW_IDS: &str = "distinctRowIds";
 
 /// The built-in filters (`Database::DEFAULT_FILTERS`).
 pub const DEFAULT_FILTERS: [&str; 7] = ["json", "datetime", "point", "linestring", "polygon", "vector", "object"];

@@ -31,6 +31,7 @@ import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { sdk } from '@/lib/appwrite/sdk'
 import { useT } from '@/lib/i18n/translate'
 import { OAuth2AppAvatar } from '@/components/global/auth/OAuth2AppAvatar'
+import { OAuth2AppLabelBadges } from '@/components/global/shared/OAuth2AppLabelBadges'
 import { authFlowShellFooterRowClassName } from '@/components/global/auth/AuthFlowShell'
 import {
   buildConsentPermissions,
@@ -97,6 +98,7 @@ export function OAuth2ConsentCard({
   preview = false,
 }: OAuth2ConsentCardProps) {
   const t = useT()
+  const redirectHost = hostnameOf(grant.redirectUri)
   const [error, setError] = useState<string | null>(null)
   // Set once the browser has been handed a web redirect. The consent page
   // stays on screen until the client's first byte arrives, which on a cold
@@ -611,7 +613,16 @@ export function OAuth2ConsentCard({
               <AuthFlowTitle>
                 {t('Authorize')} {app.name}
               </AuthFlowTitle>
+              <OAuth2AppLabelBadges labels={app.labels} />
               <AuthFlowDescription>{summary}</AuthFlowDescription>
+              {flow === 'authorization' && redirectHost ? (
+                <AuthFlowDescription>
+                  {t("You'll be returned to")}{' '}
+                  <span className="text-foreground font-medium break-all">
+                    {redirectHost}
+                  </span>
+                </AuthFlowDescription>
+              ) : null}
             </div>
           </div>
 
@@ -912,34 +923,29 @@ export function OAuth2ConsentCard({
         </div>
       </AuthFlowNarrowCard>
       <div className={authFlowShellFooterRowClassName}>
-        <OAuth2ConsentShellFooter grant={grant} app={app} flow={flow} />
+        <OAuth2ConsentShellFooter app={app} flow={flow} />
       </div>
     </>
   )
 }
 
-/** Shell footer below the consent card (redirect notice, app privacy/terms links). */
+/** Shell footer below the consent card (access notice, app privacy/terms links). */
 export function OAuth2ConsentShellFooter({
-  grant,
   app,
   flow,
 }: {
-  grant: Models.Oauth2Grant
   app: Models.App
   flow: OAuth2Flow
 }) {
   const t = useT()
-  const redirectHost = hostnameOf(grant.redirectUri)
 
   return (
     <>
       <span className="inline-flex items-center gap-1">
         <Lock className="size-3.5 shrink-0" aria-hidden />
-        {flow === 'authorization' && redirectHost
-          ? `${t("You'll be returned to")} ${redirectHost}`
-          : flow === 'device'
-            ? t('After authorizing, return to your device')
-            : t('You can revoke access anytime')}
+        {flow === 'device'
+          ? t('After authorizing, return to your device')
+          : t('You can revoke access anytime')}
       </span>
       {app.termsUrl ? (
         <>

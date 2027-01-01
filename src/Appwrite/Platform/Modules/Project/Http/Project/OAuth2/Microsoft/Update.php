@@ -181,18 +181,22 @@ class Update extends Base
         // to match the shape Microsoft's OAuth2 adapter expects (getTenantID()).
         // The `tenant` param is optional; if omitted, the existing stored tenant is preserved.
         // `applicationSecret` is optional; if omitted, the existing stored secret is preserved.
-        $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
-        $existing = [];
-        if (!empty($storedRaw)) {
-            $existing = \json_decode($storedRaw, true) ?: [];
-        }
-        $encodedSecret = \json_encode([
-            'clientSecret' => $applicationSecret ?? ($existing['clientSecret'] ?? ''),
-            'tenantID' => $tenant ?? ($existing['tenantID'] ?? ''),
-            'prompt' => $prompt ?? ($existing['prompt'] ?? []),
-        ]);
+        $encodeSecret = function (Document $project) use ($providerId, $applicationSecret, $tenant, $prompt): string {
+            $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
+            $existing = [];
+            if (!empty($storedRaw)) {
+                $existing = \json_decode($storedRaw, true) ?: [];
+            }
+            $encodedSecret = \json_encode([
+                'clientSecret' => $applicationSecret ?? ($existing['clientSecret'] ?? ''),
+                'tenantID' => $tenant ?? ($existing['tenantID'] ?? ''),
+                'prompt' => $prompt ?? ($existing['prompt'] ?? []),
+            ]);
 
-        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $applicationId, $encodedSecret, $enabled);
+            return $encodedSecret;
+        };
+
+        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $applicationId, $encodeSecret, $enabled);
 
         // Reuse buildReadResponse to keep PATCH/GET shapes identical and
         // guarantee the applicationSecret is write-only on every response path.

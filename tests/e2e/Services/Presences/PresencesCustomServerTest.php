@@ -27,7 +27,7 @@ final class PresencesCustomServerTest extends Scope
         $projectId = $this->getProject()['$id'];
         $userId = $this->getUser()['$id'];
 
-        $createServer = $this->client->call(
+        $createServer = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . Id::unique(),
             [
@@ -48,7 +48,7 @@ final class PresencesCustomServerTest extends Scope
         // Compute expiry immediately before PATCH. The API requires a future
         // datetime; stamping it before create can already be in the past under load.
         $expiresAt = DateTime::format((new \DateTime())->modify('+2 seconds'));
-        $expireServer = $this->client->call(
+        $expireServer = $this->callPresences(
             Client::METHOD_PATCH,
             '/presences/' . $presenceIdServer,
             [
@@ -83,12 +83,12 @@ final class PresencesCustomServerTest extends Scope
         }, 30000, 50);
 
         // Reads hide the expired presence while its row is still stored.
-        $get = $this->readPresences('/presences/' . $presenceIdServer, $headers);
+        $get = $this->callPresences(Client::METHOD_GET, '/presences/' . $presenceIdServer, $headers);
         $this->assertSame(404, $get['headers']['status-code']);
         $this->assertSame('presence_not_found', $get['body']['type']);
 
         foreach ([0, 60] as $ttl) {
-            $list = $this->readPresences('/presences', $headers, [
+            $list = $this->callPresences(Client::METHOD_GET, '/presences', $headers, [
                 'queries' => [Query::equal('userId', [$userId])->toString()],
                 'ttl' => $ttl,
             ]);
@@ -103,7 +103,7 @@ final class PresencesCustomServerTest extends Scope
         $this->assertSame(0, $code, "Maintenance command failed with code $code: $stderr ($stdout)");
 
         $this->assertEventually(function () use ($presenceIdServer, $headers) {
-            $getServer = $this->client->call(
+            $getServer = $this->callPresences(
                 Client::METHOD_GET,
                 '/presences/' . $presenceIdServer,
                 $headers

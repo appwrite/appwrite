@@ -1,12 +1,12 @@
 //! `GET /v1/storage/buckets`: `Modules/Storage/Http/Buckets/XList.php`.
 
-use utopia_database::{PermissionType, Query};
+use utopia_database::Query;
 use utopia_http::Response;
 use utopia_validators::object::Text;
 
 use appwrite_core::Result;
+use appwrite_core::database::collections;
 use appwrite_core::database::cursor::resolve_cursor;
-use appwrite_core::database::{LIMIT_COUNT, collections};
 use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
 
@@ -47,9 +47,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     }
     let db = context.db()?;
     resolve_cursor(&db, schema::BUCKETS, &mut queries, "Bucket").await?;
-    let filters = Query::group_by_type(&queries)?.filters;
-    let buckets = db.find(schema::BUCKETS, queries, PermissionType::Read).await?;
-    let total = if include_total { db.count(schema::BUCKETS, filters, Some(LIMIT_COUNT)).await? } else { 0 };
+    let (buckets, total) = context.search(&db, schema::BUCKETS, queries, include_total).await?;
     let items = buckets.iter().map(model::bucket).collect();
     Ok(model::respond(model::list(total, schema::BUCKETS, items)))
 }

@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Project\Http\Project\Keys\Ephemeral;
 use Ahc\Jwt\JWT;
 use Appwrite\Auth\Key;
 use Appwrite\Auth\SigningKey;
+use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event as QueueEvent;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -72,7 +73,9 @@ class Create extends Base
             ->inject('queueForEvents')
             ->inject('project')
             ->inject('apiKey')
+            ->inject('bearer')
             ->inject('request')
+            ->inject('auditContext')
             ->callback($this->action(...));
     }
 
@@ -83,7 +86,9 @@ class Create extends Base
         QueueEvent $queueForEvents,
         Document $project,
         ?Key $apiKey,
+        ?object $bearer,
         Request $request,
+        AuditContext $auditContext,
     ) {
         $now = new \DateTime();
         $expire = $now->add(new \DateInterval('PT' . $duration . 'S'))->format('Y-m-d\TH:i:s.u\Z');
@@ -96,6 +101,11 @@ class Create extends Base
         // A key hands out no more than it holds: no broader scopes and no later expiry
         if ($apiKey !== null && !$apiKey->mayCreate(API_KEY_EPHEMERAL, $scopes, $expire)) {
             throw new Exception(Exception::KEY_CREATION_DENIED);
+        }
+
+        // A key made through an OAuth2 token reaches no further than the grant behind it
+        if ($bearer !== null && !$bearer->mayCreate($apiKey?->getScopes() ?? [], $scopes, $expire)) {
+            throw new Exception(Exception::KEY_CREATION_DENIED, 'An OAuth2 token can only give a key scopes it holds and an expiry no later than its grant\'s.');
         }
 
         $keyId = Id::unique();
@@ -124,6 +134,8 @@ class Create extends Base
         ]);
 
         $queueForEvents->setParam('keyId', $key->getId());
+        // Old response formats leave out the ID the label names
+        $auditContext->resource = 'project.key/' . $key->getId();
 
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)

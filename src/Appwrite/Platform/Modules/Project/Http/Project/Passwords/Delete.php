@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Project\Http\Project\Passwords;
 
 use Appwrite\Event\Event;
+use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
@@ -68,14 +69,24 @@ class Delete extends Action
     ): void {
         // Passwords are not touched: email/password sign-in compares each user's
         // passwordUpdate against this cutoff, so the request stays O(1)
-        $invalidatedAt = DateTime::formatTz(DateTime::now());
+        $authorization->skip(fn () => $dbForPlatform->withTransaction(function () use ($dbForPlatform, $project): void {
+            $current = $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true);
+            if ($current->isEmpty()) {
+                throw new Exception(Exception::PROJECT_NOT_FOUND);
+            }
 
-        $auths = $project->getAttribute('auths', []);
-        $auths['passwordsInvalidatedAt'] = $invalidatedAt;
+            $auths = $current->getAttribute('auths', []);
+            $invalidatedAt = DateTime::formatTz(DateTime::now());
+            $previous = $auths['passwordsInvalidatedAt'] ?? '';
+            if ($previous !== '' && $previous > $invalidatedAt) {
+                $invalidatedAt = $previous;
+            }
+            $auths['passwordsInvalidatedAt'] = $invalidatedAt;
 
-        $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
-            'auths' => $auths,
-        ])));
+            $dbForPlatform->updateDocument('projects', $current->getId(), new Document([
+                'auths' => $auths,
+            ]));
+        }));
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents->setParam('projectId', $project->getId());

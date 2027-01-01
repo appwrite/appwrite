@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use redis::AsyncCommands;
 use redis::aio::MultiplexedConnection;
-use utopia_queue::{Consume, Failure, Worker};
+use utopia_queue::{Consume, Failure, Publisher, Worker};
 
 /// A fresh queue with nothing left of an earlier run, and the key each of its parts is under.
 async fn queue(name: &str) -> (MultiplexedConnection, String) {
@@ -28,6 +28,11 @@ async fn queue(name: &str) -> (MultiplexedConnection, String) {
 
 fn key(kind: &str, queue: &str) -> String {
     format!("utopia-queue.{kind}.{queue}")
+}
+
+/// The queue's waiting and failed counts, as the publisher reads them.
+async fn sizes(publisher: &Publisher, queue: &str) -> (u64, u64) {
+    (publisher.size(queue, false).await.unwrap(), publisher.size(queue, true).await.unwrap())
 }
 
 /// The envelope `Broker\Redis::publish()` writes with its default codec.
@@ -97,11 +102,14 @@ async fn a_committed_message_leaves_nothing_behind() {
 async fn a_rejected_message_waits_on_the_failed_list_for_retry() {
     let (mut redis, queue) = queue("reject").await;
     publish(&mut redis, &queue, &["kept", "lost"]).await;
+    let publisher = Publisher::connect(&std::env::var("REDIS_URL").unwrap()).await.unwrap();
+    assert_eq!(sizes(&publisher, &queue).await, (2, 0), "both wait");
     let worker = Worker::connect(&std::env::var("REDIS_URL").unwrap(), &queue).await.unwrap();
 
     consume(&worker, 2, |pid| if pid == "lost" { Err(Failure::Retry) } else { Ok(()) }).await;
 
     assert_eq!(list(&mut redis, &key("failed", &queue)).await, ["lost"]);
+    assert_eq!(sizes(&publisher, &queue).await, (0, 1), "none waits, the rejected one counts as failed");
     // retry() requeues it from the payload the rejection keeps.
     let job = get(&mut redis, &format!("utopia-queue.jobs.{queue}.lost")).await.expect("the payload is kept");
     assert!(job.contains(r#""pid":"lost""#), "{job}");
@@ -113,14 +121,22 @@ async fn a_rejected_message_waits_on_the_failed_list_for_retry() {
 #[ignore = "needs a Redis server at REDIS_URL"]
 async fn a_message_no_worker_can_read_is_set_aside_on_the_poison_list() {
     let (mut redis, queue) = queue("poison").await;
+    // Nested as deep as a PHP job may be, a message is still read; past the reader's bound it is not.
+    let nested = |pid: &str, levels: usize| {
+        let payload = format!("{}{}", "[".repeat(levels), "]".repeat(levels));
+        format!(r#"{{"pid":"{pid}","queue":"{queue}","timestamp":1,"payload":{payload}}}"#)
+    };
+    let (deep, deeper) = (nested("deep", 514), nested("deeper", 5_000));
     let _: () = redis.lpush(key("queue", &queue), "not an envelope").await.unwrap();
+    let _: () = redis.lpush(key("queue", &queue), &deeper).await.unwrap();
+    let _: () = redis.lpush(key("queue", &queue), &deep).await.unwrap();
     publish(&mut redis, &queue, &["after"]).await;
     let worker = Worker::connect(&std::env::var("REDIS_URL").unwrap(), &queue).await.unwrap();
 
-    let handled = consume(&worker, 1, |_| Ok(())).await;
+    let handled = consume(&worker, 2, |_| Ok(())).await;
 
-    assert_eq!(handled, [("after".into(), 0)]);
-    assert_eq!(list(&mut redis, &key("poison", &queue)).await, ["not an envelope"]);
+    assert_eq!(handled, [("after".into(), 0), ("deep".into(), 0)]);
+    assert_eq!(list(&mut redis, &key("poison", &queue)).await, [deeper.as_str(), "not an envelope"]);
 }
 
 /// What a worker that died holding messages leaves: a claim whose heartbeat lapsed, and a

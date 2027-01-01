@@ -106,6 +106,54 @@ async fn a_password_changes_with_the_current_one() {
     remove_databases("password_history");
 }
 
+/// Marks `id`'s password as one to reset, as `DELETE /v1/users/:userId/password` does.
+async fn force_reset(stack: &Stack, id: &str) {
+    let mut updates = utopia_database::Document::default();
+    updates.put("reset", utopia_database::Value::Bool(true));
+    stack.db.update_document("users", id, updates).await.unwrap();
+    stack.db.purge_cached_document("users", id).await.unwrap();
+}
+
+#[utopia_async::test]
+async fn a_forced_reset_refuses_the_password_until_a_new_one_is_set() {
+    let stack = stack_configured("forced_reset", "{}", senders).await;
+    let cookie = signed_up(&stack, "neo", "neo@example.com").await;
+    signed_up(&stack, "trin", "trin@example.com").await;
+    let me = [("cookie", cookie.as_str())];
+    let sign_in = async |email: &str, password: &str| {
+        let body = json!({"email": email, "password": password});
+        stack.send("POST", "/v1/account/sessions/email", &[], body).await
+    };
+    force_reset(&stack, "neo").await;
+
+    let answer = sign_in("neo@example.com", PASSWORD).await;
+    assert_eq!(refused(&answer), (412, "user_password_reset_required"));
+    assert!(!answer.headers.contains_key("set-cookie"));
+    // A wrong password learns nothing of the reset, and nobody else is asked for one.
+    assert_eq!(refused(&sign_in("neo@example.com", "wrong horse battery").await), (401, "user_invalid_credentials"));
+    assert_eq!(sign_in("trin@example.com", PASSWORD).await.status, 201);
+
+    // The session the user still has works, and sets a new password.
+    assert_eq!(get(&stack.platform, "/v1/account", &me).await.status, 200);
+    let body = json!({"password": "battery staple horse", "oldPassword": PASSWORD});
+    let answer = stack.send("PATCH", "/v1/account/password", &me, body).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(sign_in("neo@example.com", "battery staple horse").await.status, 201);
+
+    // Without one, recovery does.
+    force_reset(&stack, "neo").await;
+    drain(&stack).await;
+    let answer = stack.send("POST", "/v1/account/recovery/otp", &[], json!({"email": "neo@example.com"})).await;
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    let mails = stack.queued("v1-mails").await;
+    let code = mails[0]["variables"]["otp"].as_str().unwrap();
+    let body = json!({"userId": answer.body["userId"], "secret": code, "password": "horse battery staple"});
+    let answer = stack.send("PUT", "/v1/account/recovery/otp", &[], body).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(sign_in("neo@example.com", "horse battery staple").await.status, 201);
+    remove_databases("forced_reset");
+}
+
 #[utopia_async::test]
 async fn an_address_changes_with_the_password() {
     let stack = stack_configured("address_change", "{}", senders).await;
@@ -203,9 +251,11 @@ async fn an_email_verification_link_proves_the_address() {
         (400, "general_argument_invalid")
     );
 
+    stack.dispatched.take();
     let redeem = json!({"userId": "neo", "secret": secret});
     let answer = stack.send("PUT", "/v1/account/verifications/email", &[], redeem.clone()).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(stack.dispatched.verified(), ["neo"]);
     assert_eq!(answer.body["$id"], json!(token_id));
     assert_eq!(stack.document("users", "neo").await.boolean("emailVerification"), Some(true));
     assert!(stack.document("tokens", token_id).await.is_empty(), "the token outlives its use");
@@ -236,6 +286,7 @@ async fn an_email_verification_code_proves_the_address() {
     let redeem = json!({"userId": "neo", "secret": code});
     let answer = stack.send("PUT", "/v1/account/verifications/email/otp", &[], redeem).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(stack.dispatched.verified(), ["neo"]);
     assert_eq!(stack.document("users", "neo").await.boolean("emailVerification"), Some(true));
     remove_databases("verify_code");
 }
@@ -317,6 +368,7 @@ async fn a_recovery_link_resets_the_password() {
     let answer = stack.send("PUT", "/v1/account/recovery", &[], reset.clone()).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
     assert_eq!(answer.body["$id"], json!(token_id));
+    assert_eq!(stack.dispatched.verified(), ["neo"]);
     assert_eq!(refused(&stack.send("PUT", "/v1/account/recovery", &[], reset).await), (401, "user_invalid_token"));
     let new = json!({"email": "neo@example.com", "password": "battery staple horse"});
     assert_eq!(stack.send("POST", "/v1/account/sessions/email", &[], new).await.status, 201);

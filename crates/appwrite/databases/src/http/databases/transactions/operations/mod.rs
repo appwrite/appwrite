@@ -9,16 +9,18 @@ use std::collections::hash_map::Entry;
 use http::StatusCode;
 use serde_json::Value as Json;
 use utopia_database::value::{ArrayKey, Str, list};
-use utopia_database::{Array, Authorization, Database, Document, PermissionType, Value};
+use utopia_database::{Array, Authorization, Database, Document, PermissionType, Query, Value};
 use utopia_http::Response;
 use utopia_validators::object::{ArrayList, Input, Type, Validator, Verdict};
 
-use appwrite_core::platform::params::{Input as ParamInput, Parameter, ProjectUid};
+use appwrite_core::platform::params::{Input as ParamInput, Parameter, ProjectUid, Uid};
 use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::Api;
 use crate::api::{self, Parents};
+use crate::http::database_fields::Field;
+use crate::http::databases::collections::documents::bulk::{query_has_join, reject_staged_joins};
 use crate::staging;
 use crate::unported::Unported;
 use crate::write::{self, PermissionsParam};
@@ -53,10 +55,7 @@ pub struct Operations(pub Api);
 
 impl Parameter for Operations {
     fn metadata(&self) -> Json {
-        let kind = match self.0 {
-            Api::Collections => "legacy",
-            Api::Tables => "tablesdb",
-        };
+        let kind = self.0.database_type();
         serde_json::json!({"validator":"TransactionOperations","type":kind,"default":[],"optional":true})
     }
 }
@@ -78,6 +77,23 @@ impl ParamInput for Operations {
     }
 }
 
+/// [`Operations`] of DocumentsDB and VectorsDB, with the example PHP gives them.
+pub struct ProductOperations(pub Api, pub Option<&'static str>);
+
+impl Parameter for ProductOperations {
+    fn metadata(&self) -> Json {
+        Field::DocumentOperations { example: self.1 }.metadata()
+    }
+}
+
+impl ParamInput for ProductOperations {
+    type Output = Submitted;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Submitted> {
+        Operations(self.0).read(context, name)
+    }
+}
+
 fn read_operations(context: &mut Context, api: Api, name: &str) -> Result<Vec<Json>> {
     let operations = context.optional(name, Json::Array(Vec::new()), &ArrayList::new(Operation { api }, 0))?;
     let operations: Vec<Json> = match operations {
@@ -94,13 +110,14 @@ fn read_operations(context: &mut Context, api: Api, name: &str) -> Result<Vec<Js
 
 async fn batch(
     context: &impl api::Caller,
+    api: Api,
     db: &Database,
     transaction_id: String,
     operations: Vec<Json>,
 ) -> Result<Batch> {
     let transaction = staging::transaction(context, db, &transaction_id).await?;
     let settled = || Error::with_message(ErrorType::GeneralBadRequest, "Invalid or non\u{2011}pending transaction");
-    let max = staging::check(context, &transaction, &transaction_id, operations.len(), settled)?;
+    let max = staging::check(context, api, &transaction, &transaction_id, operations.len(), settled)?;
 
     Ok(Batch { transaction_id, transaction, operations, max, databases: HashMap::new() })
 }
@@ -114,9 +131,12 @@ pub(crate) async fn check_databases(context: &mut Context, api: Api) -> Result<(
 
     let db = context.db()?;
     let mut checked = async {
-        let id = ProjectUid.read(context, "transactionId")?;
+        let id = match api {
+            Api::Collections | Api::Tables => ProjectUid.read(context, "transactionId")?,
+            Api::Documents | Api::Vectors => Uid.read(context, "transactionId")?,
+        };
         let operations = read_operations(context, api, "operations")?;
-        batch(context, &db, id, operations).await
+        batch(context, api, &db, id, operations).await
     }
     .await;
     if let Ok(batch) = &mut checked {
@@ -128,7 +148,7 @@ pub(crate) async fn check_databases(context: &mut Context, api: Api) -> Result<(
             if batch.databases.contains_key(id) {
                 continue;
             }
-            let database = match api::database(context, &db, id).await {
+            let database = match api::database(context, api, &db, id).await {
                 Ok(database) => database,
                 Err(error) => {
                     batch.databases.insert(id.to_owned(), Err(error));
@@ -154,7 +174,7 @@ pub(crate) async fn stage(
     let db = context.db()?;
     let Batch { transaction_id, transaction, operations, max, mut databases } = match submitted {
         Submitted::Checked(batch) => *batch,
-        Submitted::Pending(operations) => batch(context, &db, transaction_id, operations).await?,
+        Submitted::Pending(operations) => batch(context, api, &db, transaction_id, operations).await?,
     };
     let trusted = api::trusted(context);
     // The transaction's operations, then those of this request as each is checked.
@@ -175,7 +195,7 @@ pub(crate) async fn stage(
         let (database, databases_db) = match databases.entry(database_id.to_owned()) {
             Entry::Occupied(found) => found.into_mut(),
             Entry::Vacant(slot) => {
-                let database = api::database(context, &db, database_id).await?;
+                let database = api::database(context, api, &db, database_id).await?;
                 let handle = write::open_write_database(context, &database).await?;
                 slot.insert(Ok((database, handle)))
             }
@@ -195,7 +215,7 @@ pub(crate) async fn stage(
                     format!("Bulk operations are not supported for {} with relationship attributes", api.group_param()),
                 ));
             }
-            let data = bulk_data(context, action, &operation["data"])?;
+            let data = bulk_data(context, api, action, &operation["data"])?;
             let id = operation.get(api.resource_param()).and_then(Json::as_str);
             known.push(staging::log(parents, &transaction, id, action, data));
             continue;
@@ -237,7 +257,16 @@ pub(crate) async fn stage(
             if action == "delete" {
                 may_delete(&databases_db.authorization(), parents, &document)?;
             } else {
-                authorize(databases_db, parents, action, document_id, &document, &data)
+                // Whether it creates is decided by the document as the caller reads it.
+                let creates = action == "create" || (action == "upsert" && document.is_empty());
+                let view = if creates {
+                    None
+                } else {
+                    let owner = (api, collection_id);
+                    let view = staging::staged_view(context, databases_db, &known, parents, owner, document_id).await?;
+                    Some(view.unwrap_or(document))
+                };
+                authorize(databases_db, parents, action, document_id, view.as_ref(), &data)
                     .await
                     .map_err(|error| staging::refused(error, api, collection_id))?;
             }
@@ -253,24 +282,24 @@ pub(crate) async fn stage(
     Ok(response)
 }
 
-/// Whether the caller may create or update the document with `data`, as the commit then does.
+/// Whether the caller may create the document with `data` or, given its staged `view`, update it.
 async fn authorize(
     databases_db: &Database,
     parents: &Parents,
     action: &str,
     document_id: &str,
-    document: &Document,
+    view: Option<&Document>,
     data: &Array,
 ) -> utopia_database::Result<()> {
-    if action == "create" || (action == "upsert" && document.is_empty()) {
+    let Some(view) = view else {
         let mut data = data.clone();
         data.set(key("$id"), Value::from(document_id));
         return databases_db.authorize_create(&parents.table, &Document::new(data)?, None).await;
-    }
+    };
     // PHP checks update permission with an empty patch for counter changes.
     let patch =
         if matches!(action, "increment" | "decrement") { Document::empty() } else { Document::new(data.clone())? };
-    databases_db.authorize_update(&parents.table, document, &patch, None).await
+    databases_db.authorize_update(&parents.table, view, &patch, None).await
 }
 
 /// A delete needs the permission of the collection or, with document security, of the document.
@@ -316,7 +345,7 @@ fn normalize_permissions(context: &ActionContext<'_>, data: &mut Array) -> Resul
 }
 
 /// PHP stages one log per bulk operation, with generated create IDs and expanded grants.
-fn bulk_data(context: &ActionContext<'_>, action: &str, data: &Json) -> Result<Array> {
+fn bulk_data(context: &ActionContext<'_>, api: Api, action: &str, data: &Json) -> Result<Array> {
     if matches!(action, "bulkCreate" | "bulkUpsert") {
         let prepare = |input: &Json| -> Result<Value> {
             let mut value = Value::from_json(input);
@@ -337,6 +366,17 @@ fn bulk_data(context: &ActionContext<'_>, action: &str, data: &Json) -> Result<A
         };
     }
 
+    let operation = if action == "bulkUpdate" { "updates" } else { "deletes" };
+    reject_staged_joins(api, operation, || {
+        let is_join = |query: &Json| {
+            query.as_str().and_then(|query| Query::parse(query, false).ok()).is_some_and(|query| query_has_join(&query))
+        };
+        match &data["queries"] {
+            Json::Array(queries) => queries.iter().any(is_join),
+            Json::Object(queries) => queries.values().any(is_join),
+            _ => false,
+        }
+    })?;
     let Value::Array(mut data) = Value::from_json(data) else {
         return Err(Error::new(ErrorType::GeneralBadRequest));
     };

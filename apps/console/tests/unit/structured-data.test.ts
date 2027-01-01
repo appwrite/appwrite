@@ -17,10 +17,12 @@ describe('organization schema', () => {
 describe('pricing schema', () => {
   test('lists every plan with a USD price and skips quoted plans', () => {
     const offers = getPricingSchema().offers
-    const listed = pricingPlans.filter((plan) => plan.price.startsWith('$'))
+    const listed = pricingPlans.filter((plan) => plan.prices?.USD !== undefined)
 
     expect(offers.map((offer) => offer.name)).toEqual(
-      listed.map((plan) => plan.name),
+      listed.flatMap((plan) =>
+        plan.annualPrices ? [plan.name, `${plan.name} (annual)`] : [plan.name],
+      ),
     )
     expect(offers.map((offer) => offer.name)).not.toContain('Enterprise')
   })
@@ -29,10 +31,11 @@ describe('pricing schema', () => {
     const offers = getPricingSchema().offers
 
     for (const offer of offers) {
-      const plan = pricingPlans.find((item) => item.name === offer.name)!
+      const plan = pricingPlans.find((item) => item.name === offer.name)
+      if (!plan) continue
       const monthly = plan.priceSuffix === '/month'
 
-      expect(`$${offer.price}`).toBe(plan.price)
+      expect(offer.price).toBe(String(plan.prices?.USD))
       expect(offer.priceCurrency).toBe('USD')
       expect(offer.priceSpecification?.unitCode).toBe(
         monthly ? 'MON' : undefined,
@@ -41,6 +44,16 @@ describe('pricing schema', () => {
         plan.pricePrefix === 'From' ? offer.price : undefined,
       )
     }
+  })
+
+  test('offers the annual price by the year', () => {
+    const pro = pricingPlans.find((plan) => plan.id === 'pro')!
+    const offer = getPricingSchema().offers.find(
+      (item) => item.name === 'Pro (annual)',
+    )
+
+    expect(offer?.price).toBe(String(pro.annualPrices?.USD))
+    expect(offer?.priceSpecification?.unitCode).toBe('ANN')
   })
 })
 

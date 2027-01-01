@@ -14,9 +14,8 @@
 //!
 //! With telemetry ([`count_with`]), each payload is counted on `cache.decoded` by `outcome`:
 //! `hit` (a kept value), `miss` (decoded now) or `uncached` (longer than [`LARGE_PAYLOAD`]).
-//! A miss is a cold read, decoded and then built into a document anew. The counter is
-//! temporary: it tells whether cold reads are common enough to need a cheaper format of
-//! their own (Serialization stage 2, option B).
+//! A miss is a cold read, decoded and then built into a document anew. The counter tells
+//! whether cold reads are common enough to need a cheaper format of their own.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
@@ -235,11 +234,11 @@ mod tests {
     }
 
     fn encoded(value: &Value) -> Vec<u8> {
-        php_std::igbinary::serialize(value)
+        php_std::msgpack::pack(value).unwrap()
     }
 
     fn unserialize(bytes: &Bytes) -> Result<Value> {
-        php_std::igbinary::unserialize(bytes).map_err(|e| crate::Error::Runtime(e.to_string()))
+        php_std::msgpack::unpack(bytes).map_err(|e| crate::Error::Runtime(e.to_string()))
     }
 
     fn document(id: &str, padding: usize) -> Value {
@@ -284,8 +283,8 @@ mod tests {
     #[test]
     fn failures_and_oversized_payloads_are_not_kept() {
         let _serial = serial();
-        assert!(decoded(b"not igbinary", unserialize).is_err());
-        assert!(decoded(b"not igbinary", unserialize).is_err());
+        assert!(decoded(b"\xc1", unserialize).is_err());
+        assert!(decoded(b"\xc1", unserialize).is_err());
         let oversized = encoded(&document("oversized", LARGE_PAYLOAD));
         assert!(oversized.len() > LARGE_PAYLOAD);
         let mut calls = 0;

@@ -1019,6 +1019,38 @@ final class DatabasesCustomClientTest extends Scope
         }
     }
 
+    public function testStagedUpsertGivesDefaultPermissionsToANewDocument(): void
+    {
+        $databaseId = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), $this->getServerHeader(), [
+            'databaseId' => Id::unique(),
+            'name' => 'Staged upserts',
+        ])['body']['$id'];
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $this->getServerHeader(), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Notes',
+            'permissions' => [Permission::create(Role::users())],
+            $this->getSecurityParam() => true,
+            $this->getSchemaResource() => [['key' => 'title', 'type' => 'string', 'size' => 64, 'required' => true]],
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        $headers = ['content-type' => 'application/json', 'x-appwrite-project' => $this->getProject()['$id'], ...$this->getHeaders()];
+        $own = Role::user($this->getUser()['$id']);
+        $transactionId = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers)['body']['$id'];
+        $staged = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $collectionId, 'new'), $headers, [
+            'data' => ['title' => 'Staged'],
+            'transactionId' => $transactionId,
+        ]);
+        $this->assertEquals(201, $staged['headers']['status-code']);
+        $committed = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, ['commit' => true]);
+        $this->assertEquals(200, $committed['headers']['status-code']);
+
+        $read = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, 'new'), $this->getServerHeader());
+        $this->assertEquals('Staged', $read['body']['title']);
+        $this->assertEquals([Permission::read($own), Permission::update($own), Permission::delete($own)], $read['body']['$permissions']);
+    }
+
     public function testGuestCannotGenerateEmbeddings(): void
     {
         // No session, no key: a pure guest request.

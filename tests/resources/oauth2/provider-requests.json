@@ -1,0 +1,358 @@
+{
+    "clientId": "client-id",
+    "callback": "https://example.com/v1/account/sessions/oauth2/callback/provider/project",
+    "code": "4/0Ab+c d=",
+    "refreshToken": "old/refresh+token",
+    "state": {
+        "success": "https://example.com/ok?a=b&c=d",
+        "token": false
+    },
+    "scopes": [
+        "extra"
+    ],
+    "cases": [
+        {
+            "name": "github",
+            "provider": "github",
+            "secret": "se/cret+&=",
+            "loginUrl": "https://github.com/login/oauth/authorize?client_id=client-id&redirect_uri=https%3A%2F%2Fexample.com%2Fv1%2Faccount%2Fsessions%2Foauth2%2Fcallback%2Fprovider%2Fproject&scope=user%3Aemail+extra&state=%7B%22success%22%3A%22https%3A%5C%2F%5C%2Fexample.com%5C%2Fok%3Fa%3Db%26c%3Dd%22%2C%22token%22%3Afalse%7D",
+            "answers": [
+                {
+                    "access_token": "access+/= token",
+                    "refresh_token": "refresh-token",
+                    "expires_in": 3600
+                },
+                {
+                    "id": 1,
+                    "name": "User Name",
+                    "avatar_url": "https://example.com/photo.png"
+                },
+                [
+                    {
+                        "email": "old@example.com",
+                        "verified": true,
+                        "primary": false
+                    },
+                    {
+                        "email": "user@example.com",
+                        "verified": true,
+                        "primary": true
+                    }
+                ]
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "url": "https://github.com/login/oauth/access_token",
+                    "headers": {
+                        "accept": "application/json",
+                        "content-type": "application/x-www-form-urlencoded",
+                        "user-agent": "Appwrite OAuth2"
+                    },
+                    "body": "client_id=client-id&redirect_uri=https%3A%2F%2Fexample.com%2Fv1%2Faccount%2Fsessions%2Foauth2%2Fcallback%2Fprovider%2Fproject&client_secret=se%2Fcret%2B%26%3D&code=4%2F0Ab%2Bc+d%3D"
+                },
+                {
+                    "method": "GET",
+                    "url": "https://api.github.com/user",
+                    "headers": {
+                        "authorization": "token access%2B%2F%3D+token",
+                        "user-agent": "Appwrite OAuth2"
+                    },
+                    "body": ""
+                },
+                {
+                    "method": "GET",
+                    "url": "https://api.github.com/user/emails",
+                    "headers": {
+                        "authorization": "token access%2B%2F%3D+token",
+                        "user-agent": "Appwrite OAuth2"
+                    },
+                    "body": ""
+                }
+            ],
+            "refresh": {
+                "method": "POST",
+                "url": "https://github.com/login/oauth/access_token",
+                "headers": {
+                    "accept": "application/json",
+                    "content-type": "application/x-www-form-urlencoded",
+                    "user-agent": "Appwrite OAuth2"
+                },
+                "body": "client_id=client-id&client_secret=se%2Fcret%2B%26%3D&grant_type=refresh_token&refresh_token=old%2Frefresh%2Btoken"
+            },
+            "user": {
+                "id": "1",
+                "email": "user@example.com",
+                "verified": true,
+                "name": "User Name",
+                "photo": "https://example.com/photo.png"
+            }
+        },
+        {
+            "name": "google",
+            "provider": "google",
+            "secret": "se/cret+&=",
+            "loginUrl": "https://accounts.google.com/o/oauth2/v2/auth?client_id=client-id&redirect_uri=https%3A%2F%2Fexample.com%2Fv1%2Faccount%2Fsessions%2Foauth2%2Fcallback%2Fprovider%2Fproject&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile+openid+extra&state=%7B%22success%22%3A%22https%3A%5C%2F%5C%2Fexample.com%5C%2Fok%3Fa%3Db%26c%3Dd%22%2C%22token%22%3Afalse%7D&response_type=code&access_type=offline&prompt=consent",
+            "answers": [
+                {
+                    "access_token": "access+/= token",
+                    "refresh_token": "refresh-token",
+                    "expires_in": 3600
+                },
+                {
+                    "sub": "1",
+                    "email": "user@example.com",
+                    "email_verified": true,
+                    "name": "User Name",
+                    "picture": "https://example.com/photo.png"
+                }
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "url": "https://oauth2.googleapis.com/token?code=4%2F0Ab%2Bc+d%3D&client_id=client-id&client_secret=se%2Fcret%2B%26%3D&redirect_uri=https%3A%2F%2Fexample.com%2Fv1%2Faccount%2Fsessions%2Foauth2%2Fcallback%2Fprovider%2Fproject&grant_type=authorization_code",
+                    "headers": {
+                        "user-agent": "Appwrite OAuth2"
+                    },
+                    "body": ""
+                },
+                {
+                    "method": "GET",
+                    "url": "https://www.googleapis.com/oauth2/v3/userinfo?access_token=access%2B%2F%3D+token",
+                    "headers": {
+                        "user-agent": "Appwrite OAuth2"
+                    },
+                    "body": ""
+                }
+            ],
+            "refresh": {
+                "method": "POST",
+                "url": "https://oauth2.googleapis.com/token?refresh_token=old%2Frefresh%2Btoken&client_id=client-id&client_secret=se%2Fcret%2B%26%3D&grant_type=refresh_token",
+                "headers": {
+                    "user-agent": "Appwrite OAuth2"
+                },
+                "body": ""
+            },
+            "user": {
+                "id": "1",
+                "email": "user@example.com",
+                "verified": true,
+                "name": "User Name",
+                "photo": "https://example.com/photo.png"
+            }
+        },
+        {
+            "name": "microsoft",
+            "provider": "microsoft",
+            "secret": {
+                "clientSecret": "se/cret+&=",
+                "tenantID": "tenant"
+            },
+            "loginUrl": "https://login.microsoftonline.com/tenant/oauth2/v2.0/authorize?client_id=client-id&redirect_uri=https%3A%2F%2Fexample.com%2Fv1%2Faccount%2Fsessions%2Foauth2%2Fcallback%2Fprovider%2Fproject&state=%7B%22success%22%3A%22https%3A%5C%2F%5C%2Fexample.com%5C%2Fok%3Fa%3Db%26c%3Dd%22%2C%22token%22%3Afalse%7D&scope=offline_access+user.read+extra&response_type=code&response_mode=query",
+            "answers": [
+                {
+                    "access_token": "access+/= token",
+                    "refresh_token": "refresh-token",
+                    "expires_in": 3600
+                },
+                {
+                    "id": "1",
+                    "userPrincipalName": "user@example.com",
+                    "displayName": "User Name"
+                }
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "url": "https://login.microsoftonline.com/tenant/oauth2/v2.0/token",
+                    "headers": {
+                        "content-type": "application/x-www-form-urlencoded",
+                        "user-agent": "Appwrite OAuth2"
+                    },
+                    "body": "code=4%2F0Ab%2Bc+d%3D&client_id=client-id&client_secret=se%2Fcret%2B%26%3D&redirect_uri=https%3A%2F%2Fexample.com%2Fv1%2Faccount%2Fsessions%2Foauth2%2Fcallback%2Fprovider%2Fproject&scope=offline_access+user.read+extra&grant_type=authorization_code"
+                },
+                {
+                    "method": "GET",
+                    "url": "https://graph.microsoft.com/v1.0/me",
+                    "headers": {
+                        "authorization": "Bearer access%2B%2F%3D+token",
+                        "user-agent": "Appwrite OAuth2"
+                    },
+                    "body": ""
+                }
+            ],
+            "refresh": {
+                "method": "POST",
+                "url": "https://login.microsoftonline.com/tenant/oauth2/v2.0/token",
+                "headers": {
+                    "content-type": "application/x-www-form-urlencoded",
+                    "user-agent": "Appwrite OAuth2"
+                },
+                "body": "refresh_token=old%2Frefresh%2Btoken&client_id=client-id&client_secret=se%2Fcret%2B%26%3D&grant_type=refresh_token"
+            },
+            "user": {
+                "id": "1",
+                "email": "user@example.com",
+                "verified": false,
+                "name": "User Name",
+                "photo": ""
+            }
+        },
+        {
+            "name": "microsoft without a tenant",
+            "provider": "microsoft",
+            "secret": {
+                "clientSecret": "se/cret+&="
+            },
+            "loginUrl": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=client-id&redirect_uri=https%3A%2F%2Fexample.com%2Fv1%2Faccount%2Fsessions%2Foauth2%2Fcallback%2Fprovider%2Fproject&state=%7B%22success%22%3A%22https%3A%5C%2F%5C%2Fexample.com%5C%2Fok%3Fa%3Db%26c%3Dd%22%2C%22token%22%3Afalse%7D&scope=offline_access+user.read+extra&response_type=code&response_mode=query",
+            "answers": [
+                {
+                    "access_token": "access+/= token",
+                    "refresh_token": "refresh-token",
+                    "expires_in": 3600
+                },
+                {
+                    "id": "1",
+                    "userPrincipalName": "user@example.com",
+                    "displayName": "User Name"
+                }
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "url": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+                    "headers": {
+                        "content-type": "application/x-www-form-urlencoded",
+                        "user-agent": "Appwrite OAuth2"
+                    },
+                    "body": "code=4%2F0Ab%2Bc+d%3D&client_id=client-id&client_secret=se%2Fcret%2B%26%3D&redirect_uri=https%3A%2F%2Fexample.com%2Fv1%2Faccount%2Fsessions%2Foauth2%2Fcallback%2Fprovider%2Fproject&scope=offline_access+user.read+extra&grant_type=authorization_code"
+                },
+                {
+                    "method": "GET",
+                    "url": "https://graph.microsoft.com/v1.0/me",
+                    "headers": {
+                        "authorization": "Bearer access%2B%2F%3D+token",
+                        "user-agent": "Appwrite OAuth2"
+                    },
+                    "body": ""
+                }
+            ],
+            "refresh": {
+                "method": "POST",
+                "url": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+                "headers": {
+                    "content-type": "application/x-www-form-urlencoded",
+                    "user-agent": "Appwrite OAuth2"
+                },
+                "body": "refresh_token=old%2Frefresh%2Btoken&client_id=client-id&client_secret=se%2Fcret%2B%26%3D&grant_type=refresh_token"
+            },
+            "user": {
+                "id": "1",
+                "email": "user@example.com",
+                "verified": false,
+                "name": "User Name",
+                "photo": ""
+            }
+        },
+        {
+            "name": "discord",
+            "provider": "discord",
+            "secret": "se/cret+&=",
+            "loginUrl": "https://discordapp.com/api/oauth2/authorize?response_type=code&client_id=client-id&state=%7B%22success%22%3A%22https%3A%5C%2F%5C%2Fexample.com%5C%2Fok%3Fa%3Db%26c%3Dd%22%2C%22token%22%3Afalse%7D&scope=identify+email+extra&redirect_uri=https%3A%2F%2Fexample.com%2Fv1%2Faccount%2Fsessions%2Foauth2%2Fcallback%2Fprovider%2Fproject",
+            "answers": [
+                {
+                    "access_token": "access+/= token",
+                    "refresh_token": "refresh-token",
+                    "expires_in": 3600
+                },
+                {
+                    "id": "1",
+                    "email": "user@example.com",
+                    "verified": true,
+                    "username": "username",
+                    "avatar": "a_1"
+                }
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "url": "https://discordapp.com/api/oauth2/token",
+                    "headers": {
+                        "content-type": "application/x-www-form-urlencoded",
+                        "user-agent": "Appwrite OAuth2"
+                    },
+                    "body": "grant_type=authorization_code&code=4%2F0Ab%2Bc+d%3D&redirect_uri=https%3A%2F%2Fexample.com%2Fv1%2Faccount%2Fsessions%2Foauth2%2Fcallback%2Fprovider%2Fproject&client_id=client-id&client_secret=se%2Fcret%2B%26%3D&scope=identify+email+extra"
+                },
+                {
+                    "method": "GET",
+                    "url": "https://discordapp.com/api/users/@me",
+                    "headers": {
+                        "authorization": "Bearer access%2B%2F%3D+token",
+                        "user-agent": "Appwrite OAuth2"
+                    },
+                    "body": ""
+                }
+            ],
+            "refresh": {
+                "method": "POST",
+                "url": "https://discordapp.com/api/oauth2/token",
+                "headers": {
+                    "content-type": "application/x-www-form-urlencoded",
+                    "user-agent": "Appwrite OAuth2"
+                },
+                "body": "grant_type=refresh_token&refresh_token=old%2Frefresh%2Btoken&client_id=client-id&client_secret=se%2Fcret%2B%26%3D"
+            },
+            "user": {
+                "id": "1",
+                "email": "user@example.com",
+                "verified": true,
+                "name": "username",
+                "photo": "https://cdn.discordapp.com/avatars/1/a_1.gif?size=512"
+            }
+        },
+        {
+            "name": "apple",
+            "provider": "apple",
+            "secret": {
+                "keyID": "KEY",
+                "teamID": "TEAM"
+            },
+            "loginUrl": "https://appleid.apple.com/auth/authorize?client_id=client-id&redirect_uri=https%3A%2F%2Fexample.com%2Fv1%2Faccount%2Fsessions%2Foauth2%2Fcallback%2Fprovider%2Fproject&state=%7B%22success%22%3A%22https%3A%5C%2F%5C%2Fexample.com%5C%2Fok%3Fa%3Db%26c%3Dd%22%2C%22token%22%3Afalse%7D&response_type=code&response_mode=form_post&scope=name+email+extra",
+            "answers": [
+                {
+                    "access_token": "access+/= token",
+                    "refresh_token": "refresh-token",
+                    "expires_in": 3600,
+                    "id_token": "h.eyJzdWIiOiAiMDAwMDAxLmFiYyIsICJlbWFpbCI6ICJ1c2VyQGV4YW1wbGUuY29tIiwgImVtYWlsX3ZlcmlmaWVkIjogInRydWUifQ.s"
+                }
+            ],
+            "requests": [
+                {
+                    "method": "POST",
+                    "url": "https://appleid.apple.com/auth/token",
+                    "headers": {
+                        "content-type": "application/x-www-form-urlencoded",
+                        "user-agent": "Appwrite OAuth2"
+                    },
+                    "body": "grant_type=authorization_code&code=4%2F0Ab%2Bc+d%3D&client_id=client-id&client_secret=<jwt>&redirect_uri=https%3A%2F%2Fexample.com%2Fv1%2Faccount%2Fsessions%2Foauth2%2Fcallback%2Fprovider%2Fproject"
+                }
+            ],
+            "refresh": {
+                "method": "POST",
+                "url": "https://appleid.apple.com/auth/token",
+                "headers": {
+                    "content-type": "application/x-www-form-urlencoded",
+                    "user-agent": "Appwrite OAuth2"
+                },
+                "body": "grant_type=refresh_token&refresh_token=old%2Frefresh%2Btoken&client_id=client-id&client_secret=<jwt>"
+            },
+            "user": {
+                "id": "000001.abc",
+                "email": "user@example.com",
+                "verified": true,
+                "name": "",
+                "photo": ""
+            }
+        }
+    ]
+}

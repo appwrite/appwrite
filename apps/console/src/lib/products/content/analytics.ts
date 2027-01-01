@@ -1,4 +1,5 @@
 import type { ProductPageContent } from '@/lib/products/types'
+import { priced } from '@/lib/pricing/priced-text'
 
 /**
  * Analytics product page copy.
@@ -6,9 +7,9 @@ import type { ProductPageContent } from '@/lib/products/types'
  * Privacy statements describe the intended launch behavior (see the backend
  * prerequisites tracked with this page): no cookies or client storage, raw IP
  * and user agent discarded after enrichment, a visitor ID salt that rotates
- * daily, query strings stripped from stored URLs, and Do Not Track / Global
- * Privacy Control honored server-side. Keep this copy in step with the
- * ingestion code before publishing.
+ * daily, query strings stripped from stored URLs, and Do Not Track honored by
+ * the Web SDK (Global Privacy Control is not checked). Keep this copy in step
+ * with the ingestion code before publishing.
  */
 export const analyticsProductContent: ProductPageContent = {
   id: 'analytics',
@@ -56,7 +57,7 @@ export const analyticsProductContent: ProductPageContent = {
     {
       question: 'Do I need a cookie banner or consent for Appwrite Analytics?',
       answer:
-        'Appwrite Analytics is designed so you can measure traffic without one: it sets no cookies, stores no IP addresses or user agents, keeps no persistent identifiers for anonymous visitors, and honors Do Not Track and Global Privacy Control. Whether a banner is required for your site depends on your jurisdiction and everything else you run, so confirm your setup with your own counsel.',
+        'Appwrite Analytics is designed so you can measure traffic without one: it sets no cookies, stores no IP addresses or user agents, keeps no persistent identifiers for anonymous visitors, and honors Do Not Track. Whether a banner is required for your site depends on your jurisdiction and everything else you run, so confirm your setup with your own counsel.',
       links: [
         { label: 'Privacy and data', href: '/docs/products/analytics/privacy' },
       ],
@@ -100,13 +101,16 @@ export const analyticsProductContent: ProductPageContent = {
     {
       question: 'How long is data kept, and how do I delete it?',
       answer:
-        'Reports cover the last 30 days on Free, 90 days on Pro, and 180 days on Scale. Data older than 180 days is removed automatically. Deleting a property permanently purges all of its events.',
+        'Reports cover the last 30 days on Free and 2 years on Pro. Raw events are deleted after 180 days, and daily totals are kept for 5 years. Deleting a property permanently purges all of its data.',
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
     {
       question: 'How is Appwrite Analytics priced?',
       answer:
-        'Analytics is included in every Appwrite plan. Free covers one property and 50,000 events a month. Pro includes five properties and 100,000 events a month, and additional events cost $3 per 100,000.',
+        priced(
+          'Analytics is included in every Appwrite plan. Free covers one property and 50,000 events a month. Pro includes five properties and 100,000 events a month, and additional events cost {price} per 100,000.',
+          { USD: 3, GBP: 2.35, EUR: 2.81 },
+        ),
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
   ],

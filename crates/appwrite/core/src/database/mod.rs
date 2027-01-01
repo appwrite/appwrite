@@ -13,13 +13,16 @@ pub mod documents;
 pub mod filters;
 pub mod formats;
 pub mod list_cache;
+mod loads;
 pub mod memberships;
+pub mod placement;
 pub mod project;
 pub mod project_keys;
 pub mod targets;
 pub mod users;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use utopia_cache::Cache;
@@ -49,6 +52,20 @@ const CONSOLE_PROJECT: &str = "console";
 
 /// `APP_LIMIT_COUNT`.
 pub const LIMIT_COUNT: i64 = 5000;
+
+utopia_async::task_local! {
+    static REPORTED: ();
+}
+
+/// Runs `write`, whose purges an edition's hooks return the result of ([`is_reported`]).
+pub async fn reported<F: Future>(write: F) -> F::Output {
+    REPORTED.scope((), write).await
+}
+
+/// Whether the write under way asked for the result of its purges ([`reported`]).
+pub fn is_reported() -> bool {
+    REPORTED.try_with(|()| ()).is_ok()
+}
 
 /// `ID::unique()`. In a dry run ([`crate::shadow::DryRun`]), the ids PHP generated first.
 pub fn unique_id() -> String {
@@ -98,7 +115,27 @@ impl Connections {
     }
 }
 
+/// A pool of a product that keeps its collections apart from the projects' own (`documentsdb_*`,
+/// `vectorsdb_*`). Its server is reached on first use: an install without the product has none.
+pub(crate) struct Product {
+    pub connections: Connections,
+    /// The database of a MongoDB pool; `None` for the one every other pool uses.
+    pub schema: Option<String>,
+    pub shared_tables: bool,
+    pub schemaless: bool,
+    /// Whether the pool has answered what a handle asks without waiting ([`Pool::warm`]).
+    pub warm: AtomicBool,
+}
+
 type ProjectHandle = Box<dyn Fn(&Project, &Database) -> Result<()> + Send + Sync>;
+
+/// The host of a database's `dsn`, or of its `project`'s without one. Only the host: a DSN may
+/// carry credentials.
+pub fn server(dsn: &str, project: &str) -> String {
+    let dsn = if dsn.is_empty() { project } else { dsn };
+    let parsed = utopia_dsn::Dsn::parse(dsn).or_else(|_| utopia_dsn::Dsn::parse(&format!("mysql://{dsn}")));
+    parsed.map(|dsn| dsn.host().to_owned()).unwrap_or_default()
+}
 
 /// Platform (`_console`) and project databases (`Appwrite\Database\Factory`).
 pub struct Databases {
@@ -107,6 +144,8 @@ pub struct Databases {
     /// Same backend and namespace, with a refill grace window for dedicated compute only. Set once at
     /// startup, after the state shares its databases with the `encrypt` filter.
     pub(crate) dedicated_cache: OnceLock<Arc<Cache>>,
+    /// The products' pools, by name. Set once at startup.
+    pub(crate) products: OnceLock<HashMap<String, Product>>,
     /// The platform database's namespace (`Factory`'s `$platformNamespace`).
     platform_namespace: String,
     /// Where the image installs server-ce's `filters.php` ([`filters::register`]).
@@ -157,6 +196,7 @@ impl Databases {
             pools,
             cache,
             dedicated_cache: OnceLock::new(),
+            products: OnceLock::new(),
             platform_namespace: platform_namespace.to_owned(),
             filters_path: filters_path.to_owned(),
             shared_tables,
@@ -364,23 +404,26 @@ impl Databases {
         Ok(database)
     }
 
+    /// The platform database when it serves as the request's project database.
+    pub(crate) fn platform_for_project(&self, authorization: Arc<Authorization>) -> Result<Database> {
+        // A dry run can buffer only project writes. Keep the platform read-only.
+        if self.guard.is_some()
+            && let Some(run) = crate::shadow::dry_run()
+        {
+            run.skipped("console-project");
+            return Err(Error::with_message(
+                ErrorType::GeneralNotImplemented,
+                "A dry run does not cover the console project.",
+            ));
+        }
+        self.platform(authorization)
+    }
+
     /// `dbForProject` (`getProjectDB`): the platform database for the
     /// console project.
     pub fn project(&self, project: &Project, authorization: Arc<Authorization>) -> Result<Database> {
         if project.is_console() || project.id.is_empty() {
-            // A dry run buffers the project database's writes alone: the console's documents
-            // are the platform database's, which stays read-only. Refused here, before the
-            // write, and named in the effects, so no guard has to refuse it.
-            if self.guard.is_some()
-                && let Some(run) = crate::shadow::dry_run()
-            {
-                run.skipped("console-project");
-                return Err(Error::with_message(
-                    ErrorType::GeneralNotImplemented,
-                    "A dry run does not cover the console project.",
-                ));
-            }
-            return self.platform(authorization);
+            return self.platform_for_project(authorization);
         }
         if project.database.is_empty() {
             return Err(Error::with_message(ErrorType::GeneralServerError, "Project database is not configured"));
@@ -419,6 +462,7 @@ impl Databases {
             database.set_shared_tables(false).set_tenant(Value::Null);
             database.set_namespace(&format!("_{}", project.sequence));
         }
+        record_key_version(project, &database);
         let database = self.project_hooks(self.hooks(database)?)?;
         if let Some(opened) = &self.project_handle {
             opened(project, &database)?;
@@ -449,6 +493,64 @@ impl Databases {
             return Ok(None);
         }
         let database = self.project(project, authorization)?;
+        database.set_drop_unknown_attributes(false);
+        database.set_check_grants(true);
+        database.add_hook(Hook::Relationships(Arc::new(Relationships::default())))?;
+        database.add_hook(Hook::nested(Arc::new(UniqueId)))?;
+        Ok(Some(database))
+    }
+
+    /// [`Databases::tenant`] for a database on a product's own server; `None` when `dsn` names none.
+    pub async fn product(
+        &self,
+        dsn: &str,
+        project: &Project,
+        authorization: Arc<Authorization>,
+    ) -> Result<Option<Database>> {
+        if project.is_console() || project.id.is_empty() {
+            return Ok(None);
+        }
+        let Ok(dsn) = utopia_dsn::Dsn::parse(dsn).or_else(|_| utopia_dsn::Dsn::parse(&format!("mysql://{dsn}"))) else {
+            return Ok(None);
+        };
+        let Some(product) = self.products.get().and_then(|products| products.get(dsn.host())) else {
+            return Ok(None);
+        };
+        if let Some(run) = self.guard.as_ref().and_then(|_| crate::shadow::dry_run()) {
+            run.skipped("engine");
+            return Err(Error::with_code(
+                ErrorType::GeneralNotImplemented,
+                "A dry run is served for the project's own database only.",
+                409,
+            ));
+        }
+        if !product.warm.load(Ordering::Acquire) {
+            Pool::new(product.connections.pool.clone()).warm().await?;
+            product.warm.store(true, Ordering::Release);
+        }
+        let adapter = product.connections.adapter(dsn.host(), None);
+        let database = self.database_on(adapter, authorization, &project.id, None)?;
+        database.set_database(product.schema.as_deref().unwrap_or(SCHEMA));
+        database.set_fan_out((product.connections.pool.size() / 2).saturating_sub(1));
+        if database.adapter().schemaless().is_some() {
+            database.set_schemaless(product.schemaless)?;
+        }
+        if product.shared_tables {
+            let namespace = match dsn.param("namespace") {
+                Ok(Some(namespace)) => String::from_utf8_lossy(namespace).into_owned(),
+                _ => String::new(),
+            };
+            database
+                .set_shared_tables(true)
+                .set_global_collections(&collections::project_global_collections())
+                .set_tenant(project.tenant());
+            database.set_namespace(&namespace);
+        } else {
+            database.set_shared_tables(false).set_tenant(Value::Null);
+            database.set_namespace(&format!("_{}", project.sequence));
+        }
+        record_key_version(project, &database);
+        let database = self.project_hooks(self.hooks(database)?)?;
         database.set_drop_unknown_attributes(false);
         database.set_check_grants(true);
         database.add_hook(Hook::Relationships(Arc::new(Relationships::default())))?;
@@ -500,6 +602,7 @@ impl Databases {
             database.set_cache(cache.clone());
         }
         database.set_replay_reads(true);
+        record_key_version(project, &database);
         let database = self.project_hooks(self.hooks(database)?)?;
         database.set_drop_unknown_attributes(false);
         database.set_check_grants(true);
@@ -620,6 +723,23 @@ pub(crate) async fn is_platform(database: &Database, platform: &Database) -> boo
     matches!((database.hostname().await, platform.hostname().await), (Ok(a), Ok(b)) if a == b)
 }
 
+/// `Owner::isProjectRow()`: whether a row of `collection` is a project's own `projects` row, of any
+/// project or only of `project`, an internal id.
+pub(crate) fn is_project_row(collection: &str, document: &Document, project: Option<&str>) -> bool {
+    collection == "projects"
+        && project.is_none_or(|project| document.sequence().map(to_text).as_deref() == Some(project))
+}
+
+/// `Owner::isUnkeyedProjectRow()`: whether a row being written is a project's own `projects` row
+/// before it has a key, with no internal id yet or at version 0. The document of a bulk update is no
+/// row: it stands for every row it matches, which may have keys, and has no `$id`.
+pub(crate) fn is_unkeyed_project_row(collection: &str, document: &Document) -> bool {
+    is_project_row(collection, document, None)
+        && !document.id().is_empty()
+        && (document.sequence().is_none_or(|sequence| to_text(sequence).is_empty())
+            || project_keys::version(document) == 0)
+}
+
 /// `Owner::getPlatformProject()`: the project a row of a platform collection belongs to.
 fn get_platform_project(collection: &str, document: &Document) -> String {
     let text = |key: &str| document.get(key).map(to_text).unwrap_or_default();
@@ -652,9 +772,54 @@ fn get_platform_project(collection: &str, document: &Document) -> String {
     }
 }
 
+/// Records on a database of `project` the key version the request read the project with: the
+/// `encrypt` filter writes with it, without a `projects` read per value (`project_keys::recorded`).
+fn record_key_version(project: &Project, database: &Database) {
+    if let Some(Value::Int(version)) = project.document.get("encryptionKeyVersion") {
+        database.set_metadata(project_keys::SEQUENCE, Value::from(project.sequence.as_str()));
+        database.set_metadata(project_keys::VERSION, Value::Int(*version));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_projects_databases_record_its_key_version() {
+        filters::tests::serial(async {
+            let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            let databases = databases_with(cache, "_console", std::time::Duration::ZERO).await;
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "database_db_main".to_owned();
+            let recorded = |db: &Database| {
+                let metadata = db.metadata();
+                [project_keys::SEQUENCE, project_keys::VERSION]
+                    .map(|key| metadata.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()))
+            };
+            let db = databases.project(&project, Databases::unchecked()).unwrap();
+            assert_eq!(recorded(&db), [None, None], "a project read without the attribute records nothing");
+
+            project.document.put("encryptionKeyVersion", Value::Int(1));
+            let db = databases.project(&project, Databases::unchecked()).unwrap();
+            assert_eq!(recorded(&db), [Some(Value::from("7")), Some(Value::Int(1))]);
+            let db = databases.tenant("", &project, Databases::unchecked()).unwrap().unwrap();
+            assert_eq!(recorded(&db), [Some(Value::from("7")), Some(Value::Int(1))]);
+
+            let product = Product {
+                connections: sqlite_pool("documentsdb").await,
+                schema: None,
+                shared_tables: false,
+                schemaless: false,
+                warm: AtomicBool::new(false),
+            };
+            assert!(databases.products.set(HashMap::from([("documentsdb".to_owned(), product)])).is_ok());
+            let db = databases.product("documentsdb", &project, Databases::unchecked()).await.unwrap().unwrap();
+            assert_eq!(recorded(&db), [Some(Value::from("7")), Some(Value::Int(1))]);
+        });
+    }
 
     #[test]
     fn organization_and_account_keys_belong_to_the_console() {
@@ -1401,7 +1566,7 @@ mod tests {
                 [
                     "default-cache-console:appwrite:_console::collection:projects",
                     "default-cache-console:appwrite:_console::collection:projects:p1",
-                    "default-cache-console:appwrite:_console::collection:projects:p1:1708ab6a57a57f4e06baca769a62c206",
+                    "default-cache-console:appwrite:_console::collection:projects:p1:b4ceb0c9ed5d1654cfe37dd5745a1896",
                 ]
             );
             assert_eq!(
@@ -1409,13 +1574,13 @@ mod tests {
                 [
                     "default-cache-database_db_main:appwrite:_7::collection:users",
                     "default-cache-database_db_main:appwrite:_7::collection:users:u1",
-                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:1708ab6a57a57f4e06baca769a62c206",
+                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:b4ceb0c9ed5d1654cfe37dd5745a1896",
                 ]
             );
             let selects = ["name".to_owned(), "$id".to_owned()];
             assert_eq!(
                 db.cache_keys("users", Some("u1"), &selects).await.unwrap().2,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:e272227c7fde37fe4d9d5ceeda231b72"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:7c170b98a24eab9a07b320c0b9ef58fe"
             );
             assert_eq!(
                 db.query_cache_key("users", None).await.unwrap(),
@@ -1428,7 +1593,7 @@ mod tests {
                 db.skip_filters(Some(skipped.as_slice()), db.cache_keys("users", Some("u1"), &[])).await.unwrap();
             assert_eq!(
                 hash,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:1708ab6a57a57f4e06baca769a62c206"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:b4ceb0c9ed5d1654cfe37dd5745a1896"
             );
         });
     }

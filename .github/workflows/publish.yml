@@ -64,8 +64,13 @@ jobs:
           - worker-executions
           - worker-functions
           - worker-mails
+          - worker-alerts
+          - worker-maintenance
           - worker-screenshots
+          - worker-videos
+          - worker-notifications
           - worker-webhooks
+          - task-schedule-maintenance
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

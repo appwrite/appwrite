@@ -21,14 +21,11 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use hmac::{Hmac, Mac};
-use http_body_util::{BodyExt, Full};
-use hyper_rustls::HttpsConnector;
-use hyper_util::client::legacy::Client;
 use md5::Md5;
 use serde_json::Value;
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
-use utopia_async::hyper::{Connector, Executor};
+use utopia_client::{Client, RequestBuilder};
 
 use crate::{Error, ErrorType, Result};
 
@@ -74,7 +71,7 @@ enum Answer {
 pub struct Remote {
     endpoint: String,
     secret: String,
-    client: Client<HttpsConnector<Connector>, Full<Bytes>>,
+    client: Client,
     cache: Mutex<HashMap<String, (Instant, Answer)>>,
 }
 
@@ -112,19 +109,9 @@ fn parse_range(body: &str) -> HashMap<String, i64> {
 }
 
 impl Remote {
-    fn new(endpoint: String, secret: String) -> std::result::Result<Self, String> {
-        let mut http = Connector::new();
-        http.set_connect_timeout(Some(CONNECT_TIMEOUT));
-        http.set_nodelay(true);
-        http.enforce_http(false);
-        let https = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_provider_and_webpki_roots(rustls::crypto::aws_lc_rs::default_provider())
-            .map_err(|e| format!("TLS setup failed: {e}"))?
-            .https_or_http()
-            .enable_http1()
-            .wrap_connector(http);
-        let client = Client::builder(Executor).pool_max_idle_per_host(8).build(https);
-        Ok(Self { endpoint, secret, client, cache: Mutex::new(HashMap::new()) })
+    fn new(endpoint: String, secret: String) -> Self {
+        let client = Client::new().with_connect_timeout(CONNECT_TIMEOUT).with_timeout(REQUEST_TIMEOUT);
+        Self { endpoint, secret, client, cache: Mutex::new(HashMap::new()) }
     }
 
     fn cache_prefix(&self) -> String {
@@ -152,15 +139,12 @@ impl Remote {
         Ok(answer)
     }
 
-    async fn send(&self, request: http::Request<Full<Bytes>>) -> Result<Bytes> {
-        let exchange = async {
-            let response = self.client.request(request).await.map_err(|_| unavailable())?;
-            if response.status() != 200 {
-                return Err(unavailable());
-            }
-            Ok(response.into_body().collect().await.map_err(|_| unavailable())?.to_bytes())
-        };
-        utopia_async::timeout(REQUEST_TIMEOUT, exchange).await.map_err(|_| unavailable())?
+    async fn send(request: RequestBuilder<'_>) -> Result<Bytes> {
+        let response = request.send().await.map_err(|_| unavailable())?;
+        if response.status() != 200 {
+            return Err(unavailable());
+        }
+        Ok(response.into_body())
     }
 
     /// `HIBP::isPwned`.
@@ -170,12 +154,12 @@ impl Remote {
         let key = format!("{}{prefix}", self.cache_prefix());
         let answer = self
             .remember(key, async {
-                let request = http::Request::get(format!("{}/{prefix}", self.endpoint))
+                let request = self
+                    .client
+                    .get(format!("{}/{prefix}", self.endpoint))
                     .header("user-agent", "Appwrite")
-                    .header("add-padding", "true")
-                    .body(Full::new(Bytes::new()))
-                    .map_err(|_| unavailable())?;
-                let body = self.send(request).await?;
+                    .header("add-padding", "true");
+                let body = Self::send(request).await?;
                 Ok(Answer::Range(Arc::new(parse_range(&String::from_utf8_lossy(&body)))))
             })
             .await?;
@@ -190,13 +174,14 @@ impl Remote {
         let key = format!("{}{}", self.cache_prefix(), hex::encode(mac.finalize().into_bytes()));
         let answer = self
             .remember(key, async {
-                let request = http::Request::post(&self.endpoint)
+                let request = self
+                    .client
+                    .post(&self.endpoint)
                     .header("user-agent", "Appwrite")
                     .header("content-type", "application/json")
                     .header("authorization", format!("Bearer {}", self.secret))
-                    .body(Full::new(Bytes::from(serde_json::json!({ "hash": hash }).to_string())))
-                    .map_err(|_| unavailable())?;
-                let body = self.send(request).await?;
+                    .body(serde_json::json!({ "hash": hash }).to_string());
+                let body = Self::send(request).await?;
                 let json: Value = serde_json::from_slice(&body).map_err(|_| unavailable())?;
                 match json.get("leaked") {
                     Some(Value::Bool(b)) if json.is_object() => Ok(Answer::Leaked(*b)),
@@ -215,7 +200,7 @@ impl Pwned {
             "none" => Ok(Pwned::None),
             "mock" if production => Err("The mock breach validator cannot be used in production.".into()),
             "mock" => Ok(Pwned::Mock),
-            "hibp" => Ok(Pwned::Hibp(Arc::new(Remote::new(HIBP_ENDPOINT.to_owned(), String::new())?))),
+            "hibp" => Ok(Pwned::Hibp(Arc::new(Remote::new(HIBP_ENDPOINT.to_owned(), String::new())))),
             "appwrite" => {
                 let dsn = utopia_dsn::Dsn::parse(dsn).map_err(|_| "Invalid _APP_PWNED_PASSWORDS_DSN")?;
                 let tls = matches!(dsn.param("tls"), Ok(Some(b"true")));
@@ -225,7 +210,7 @@ impl Pwned {
                 let path = Some(path.as_ref()).filter(|p| !p.is_empty()).unwrap_or(APPWRITE_PATH);
                 let endpoint = format!("{scheme}://{}{port}/{path}", dsn.host());
                 let user = dsn.user().map(|u| String::from_utf8_lossy(u).into_owned()).unwrap_or_default();
-                Ok(Pwned::Appwrite(Arc::new(Remote::new(endpoint, user)?)))
+                Ok(Pwned::Appwrite(Arc::new(Remote::new(endpoint, user))))
             }
             other => Err(format!("Unknown _APP_PWNED_PASSWORDS_DSN scheme: {other}")),
         }

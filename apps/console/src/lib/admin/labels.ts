@@ -51,15 +51,13 @@ export const PLATFORM_RESOURCE_TYPES = options(Object.values(PlatformResourceTyp
 
 export const PROJECT_RESOURCE_TYPES = options(Object.values(ProjectResourceType))
 
-/**
- * Plans an operator moves organizations to. Cloud also refuses the Scale
- * trial (`tier-2-trial`) here. The Console's plan list adds any other plan
- * this account can see.
- */
+/** Plans an operator moves organizations to. A new plan shows once it is added here. */
 export const KNOWN_PLANS = [
   { value: 'tier-0', label: 'Free' },
   { value: 'tier-1-1', label: 'Start' },
+  { value: 'tier-1-1-annual', label: 'Start (annual)' },
   { value: 'tier-1', label: 'Pro' },
+  { value: 'tier-1-annual', label: 'Pro (annual)' },
   { value: 'tier-2', label: 'Scale' },
   { value: 'auto-1', label: 'Education' },
 ] as const
@@ -87,4 +85,20 @@ export function isOneOf<T extends string>(
   list: readonly { value: T }[],
 ): value is T {
   return !!value && list.some((item) => item.value === value)
+}
+
+/**
+ * Statuses of an issued invoice nobody has paid. A `pending` one is the draft
+ * of a billing cycle that is still running, which the API refuses to cancel.
+ */
+export const CANCELLABLE_INVOICE_STATUSES = [
+  'due',
+  'failed',
+  'requires_authentication',
+] as const
+
+export function isCancellableInvoice(invoice: { status: string }): boolean {
+  return (CANCELLABLE_INVOICE_STATUSES as readonly string[]).includes(
+    invoice.status,
+  )
 }

@@ -8,12 +8,14 @@ use Appwrite\Auth\SigningKey;
 use Appwrite\Event\Message\Build as BuildMessage;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Validator\VariableKey;
 use Appwrite\Vcs\Validator\Directory;
 use Executor\Executor;
 use OpenRuntimes\Orchestrator\Enum\ArchiveCompression;
 use OpenRuntimes\Orchestrator\Enum\CallbackEvent;
 use OpenRuntimes\Orchestrator\Enum\ReadFormat;
+use OpenRuntimes\Orchestrator\Exception\ApiException;
 use OpenRuntimes\Orchestrator\Jobs;
 use OpenRuntimes\Orchestrator\Model\Artifact\ArchiveArtifact;
 use OpenRuntimes\Orchestrator\Model\Artifact\CloneArtifact;
@@ -77,7 +79,39 @@ readonly class Deployments
         protected Document $project,
         private array $platform,
         private BuildPublisher $publisherForBuilds,
+        private bool $worker = false,
     ) {
+    }
+
+    /** The worker records failure, duration and usage together. */
+    public function forWorker(): static
+    {
+        return clone($this, ['worker' => true]);
+    }
+
+    /** Check the worker's snapshot and advance the same row under its write lock. */
+    public static function transitionBuild(Database $database, Document $attempt, Document $changes): ?Document
+    {
+        return $database->withTransaction(static function () use ($database, $attempt, $changes): ?Document {
+            $current = $database->getDocument('deployments', $attempt->getId(), forUpdate: true);
+            if ($current->isEmpty()
+                || $current->getSequence() !== $attempt->getSequence()
+                || $current->getAttribute('status') !== $attempt->getAttribute('status')
+                || $current->getAttribute('buildStartedAt') !== $attempt->getAttribute('buildStartedAt')
+                || $current->getAttribute('buildPath') !== $attempt->getAttribute('buildPath')
+                || $current->getAttribute('buildEndedAt') !== $attempt->getAttribute('buildEndedAt')
+                || $current->getAttribute('buildDuration') !== $attempt->getAttribute('buildDuration')) {
+                return null;
+            }
+
+            return $database->updateDocument('deployments', $current->getId(), $changes);
+        });
+    }
+
+    /** The same service bound to another project. */
+    public function for(Database $dbForProject, Document $project): static
+    {
+        return clone($this, ['dbForProject' => $dbForProject, 'project' => $project]);
     }
 
     /**
@@ -245,6 +279,9 @@ readonly class Deployments
         // Values stored before root directories were validated may still leave the repository
         if (!(new Directory(\PHP_INT_MAX))->isValid($rootDirectory)) {
             $message = 'Root directory must stay inside the repository.';
+            if ($this->worker) {
+                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, $message);
+            }
             $this->dbForProject->updateDocuments('deployments', new Document([
                 'status' => 'failed',
                 'buildLogs' => "\n{$message}\n",
@@ -316,18 +353,34 @@ readonly class Deployments
 
     private function submit(Document $resource, Document $deployment, int $timeout, ?array $source): Document
     {
-        // The caller may have been holding this deployment for a while (the
-        // Builds worker pushes a template commit first), so its status is stale
-        // by now — dropping it keeps upload() from writing a cancel away, and
-        // the queued transition below is guarded instead.
-        $deployment->removeAttribute('status');
-        $deployment = $this->upload($resource, $deployment);
+        $attempt = $deployment;
+        if ($this->worker) {
+            if ($attempt->getAttribute('status') !== 'processing') {
+                throw new \RuntimeException('Deployment claim changed.');
+            }
+            // Only persist the source fields. A stale copy must not overwrite
+            // the status or the start time of another attempt.
+            $sourceFields = ['providerRootDirectory', 'sourcePath', 'sourceSize', 'totalSize', 'sourceChunksTotal', 'sourceChunksUploaded'];
+            $fields = \array_intersect_key($deployment->getArrayCopy(), \array_flip($sourceFields));
+            if (self::transitionBuild($this->dbForProject, $attempt, new Document($fields)) === null) {
+                throw new \RuntimeException('Deployment claim changed.');
+            }
+        } else {
+            // The caller's copy may predate a cancellation.
+            $deployment->removeAttribute('status');
+            $deployment = $this->upload($resource, $deployment);
+        }
 
         // Refused before it is queued: the deployment is left failed with the
         // reason, the active deployment stays live and no job is submitted.
         try {
+            static::assertBuildable($resource);
             $this->admit($resource, $deployment);
         } catch (\Throwable $error) {
+            if ($this->worker) {
+                throw $error;
+            }
+
             $buildLogs = $error instanceof Exception && $error->getCode() < 500
                 ? "\n" . $error->getMessage() . "\n"
                 : "\nAn internal error occurred while building. Please try again, and contact support if the problem persists.\n";
@@ -344,7 +397,7 @@ readonly class Deployments
             throw $error;
         }
 
-        $queued = $this->dbForProject->updateDocuments('deployments', new Document([
+        $changes = new Document([
             'status' => 'waiting',
             'buildPath' => static::buildPath($this->project->getId(), $deployment->getId()),
             // Build time is billed from here, so setup and source download count.
@@ -353,17 +406,23 @@ readonly class Deployments
             'buildDuration' => null,
             'buildEndedAt' => null,
             'adapter' => '',
-        ]), [
-            Query::equal('$id', [$deployment->getId()]),
-            Query::notEqual('status', 'canceled'),
         ]);
-
-        $deployment = $this->dbForProject->getDocument('deployments', $deployment->getId());
-
-        // Canceled before it could be queued: leave it canceled, submit nothing,
-        // and leave the currently active deployment alone.
-        if ($queued === 0) {
-            return $deployment;
+        if ($this->worker) {
+            $deployment = self::transitionBuild($this->dbForProject, $attempt, $changes);
+            if ($deployment === null) {
+                throw new \RuntimeException('Deployment claim changed.');
+            }
+            // Keep the failure guard tied to the phase this worker won.
+            $attempt->setAttributes($deployment->getArrayCopy());
+        } else {
+            $queued = $this->dbForProject->updateDocuments('deployments', $changes, [
+                Query::equal('$id', [$deployment->getId()]),
+                Query::notEqual('status', 'canceled'),
+            ]);
+            $deployment = $this->dbForProject->getDocument('deployments', $deployment->getId());
+            if ($queued === 0) {
+                return $deployment;
+            }
         }
 
         // Claiming activation takes it away from the other pending deployments,
@@ -371,19 +430,39 @@ readonly class Deployments
         // live. Hand the claim back to exactly the deployments it was taken
         // from, and stop before submitting a job for a canceled deployment.
         $deactivated = $this->deactivateOthers($resource, $deployment);
-        if ($deactivated !== [] && $this->status($deployment->getId()) === 'canceled') {
+        if (($this->worker || $deactivated !== []) && $this->status($deployment->getId()) === 'canceled') {
             foreach ($deactivated as $other) {
                 $this->dbForProject->updateDocument('deployments', $other, new Document([
                     'activate' => true,
                 ]));
             }
 
+            if ($this->worker) {
+                throw new \RuntimeException('Deployment canceled.');
+            }
             return $this->dbForProject->getDocument('deployments', $deployment->getId());
         }
 
         try {
-            $this->jobs->create(...static::payload($this->project, $resource, $deployment, $this->platform, $timeout, $source));
+            $payload = static::payload($this->project, $resource, $deployment, $this->platform, $timeout, $source);
+            try {
+                $this->jobs->create(...$payload);
+            } catch (ApiException $error) {
+                if (!$this->worker || $error->statusCode !== 409) {
+                    throw $error;
+                }
+
+                // Jobs returns the original job ID, including its case.
+                $id = static::id($this->project->getId(), $deployment->getId());
+                if ($payload['id'] !== $id || $this->jobs->get($id)->id !== $id) {
+                    throw $error;
+                }
+            }
         } catch (\Throwable $error) {
+            if ($this->worker) {
+                throw $error;
+            }
+
             // A refused variable key is the owner's to fix, so the build log
             // carries the actual reason; anything else stays a generic
             // internal error.
@@ -406,6 +485,25 @@ readonly class Deployments
         }
 
         return $deployment;
+    }
+
+    /**
+     * Refuses a build on a frozen runtime version. Every build passes here
+     * before admit(), which an edition may override without calling the parent.
+     * It reads the runtime from the resource it is given, so a migration can
+     * build a frozen resource on its new runtime before saving the switch.
+     *
+     * @throws Exception
+     */
+    final protected static function assertBuildable(Document $resource): void
+    {
+        $sites = $resource->getCollection() === 'sites';
+
+        RuntimeStages::current()->assertBuildable(
+            $resource->getAttribute($sites ? 'buildRuntime' : 'runtime', ''),
+            new \DateTimeImmutable(),
+            $sites ? 'sites' : 'functions',
+        );
     }
 
     /**
@@ -660,6 +758,18 @@ readonly class Deployments
         if ($command !== '') {
             $build->argument($command);
         }
+        // A deprecated runtime still builds, and its build log says from when it won't.
+        $notice = RuntimeStages::current()->buildNotice(
+            $resource->getAttribute($isSite ? 'buildRuntime' : 'runtime', ''),
+            new \DateTimeImmutable(),
+            $isSite ? 'sites' : 'functions',
+        );
+        $steps = \array_values(\array_filter([
+            $stage,
+            $notice === null ? null : (new Command('echo'))->argument($notice),
+            $build,
+        ]));
+
         $env = self::variables($project, $resource, $deployment, $runtime, $cpus, $memory, $endpoint, $timeout) + [
             'OPEN_RUNTIMES_BUILD_INPUT_DIR' => '/mnt/code/source',
             'OPEN_RUNTIMES_BUILD_COMPRESSION' => static::compression(),
@@ -675,7 +785,7 @@ readonly class Deployments
         return [
             'id' => static::id($projectId, $deploymentId),
             'image' => $runtime['image'],
-            'command' => ($stage === null ? $build : Command::and($stage, $build))->toString(),
+            'command' => (\count($steps) === 1 ? $steps[0] : Command::and(...$steps))->toString(),
             'cpu' => $cpus,
             'memory' => $memory,
             'timeoutSeconds' => $timeout,
@@ -980,9 +1090,10 @@ readonly class Deployments
     }
 
     /**
-     * Map a builds device path to the s3://bucket/key artifact URL the sidecar
-     * uploads to, resolving the bucket from the same configuration getDevice()
-     * reads so artifact writes and device reads land on the same object. An
+     * Map a code device path (a build, its cache or a source) to the
+     * s3://bucket/key artifact URL the sidecar uploads to, resolving the
+     * bucket from the same configuration getDevice() reads so artifact
+     * writes and device reads land on the same object. An
      * S3 device with an explicit endpoint (S3-compatible stores such as MinIO)
      * is path-style and already keys objects under its bucket, so the path is
      * the URL as is; a virtual-host device passes paths verbatim, so the
@@ -996,10 +1107,11 @@ readonly class Deployments
         $s3AccessSecret = System::getEnv('_APP_STORAGE_S3_SECRET', '');
         $s3Bucket = System::getEnv('_APP_STORAGE_S3_BUCKET', '');
         $hasS3Configuration = $s3AccessKey !== '' && $s3AccessSecret !== '' && $s3Bucket !== '';
-        $connection = System::getEnv('_APP_CONNECTIONS_STORAGE', '');
-        $usesS3Configuration = $hasS3Configuration && ($connection === '' || \in_array($configuredDevice, [DeviceType::S3, DeviceType::AwsS3], true));
+        $codeConnection = System::getEnv('_APP_CONNECTIONS_STORAGE_CODE', '');
+        $connection = $codeConnection !== '' ? $codeConnection : System::getEnv('_APP_CONNECTIONS_STORAGE', '');
+        $usesS3Configuration = $codeConnection === '' && $hasS3Configuration && ($connection === '' || \in_array($configuredDevice, [DeviceType::S3, DeviceType::AwsS3], true));
 
-        if ($usesS3Configuration && \in_array($type, [DeviceType::S3, DeviceType::AwsS3], true) && System::getEnv('_APP_STORAGE_S3_ENDPOINT', '') !== '') {
+        if (\in_array($type, [DeviceType::S3, DeviceType::AwsS3], true) && System::getEnv('_APP_STORAGE_S3_ENDPOINT', '') !== '') {
             $bucket = '';
         } elseif (! $usesS3Configuration && $connection !== '') {
             $bucket = \trim((new DSN($connection))->getPath() ?? '', '/');

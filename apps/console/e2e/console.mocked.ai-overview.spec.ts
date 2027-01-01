@@ -51,10 +51,11 @@ test.describe('ai overview', () => {
       { timeout: 30_000 },
     )
 
-    // Usage comes first: requests, input with the share read from the
+    // Usage comes first: what it cost, input with the share read from the
     // prompt cache, and output, with the way to the full usage page.
-    await expect(main(page).getByText('Cached input')).toBeVisible()
     const usage = card(page, 'Usage')
+    await expect(usage.getByText('Spend')).toBeVisible()
+    await expect(usage.getByText('$1.28')).toBeVisible()
     await expect(usage.getByText('Last 24 hours')).toBeVisible()
     await expect(usage.getByText('Input tokens')).toBeVisible()
     await expect(usage.getByText('40% cached')).toBeVisible()
@@ -69,8 +70,17 @@ test.describe('ai overview', () => {
     await expect(
       recent.getByText(`${state.generations.length} generations`),
     ).toBeVisible()
+    await expect(recent.locator('tbody tr').nth(1)).toContainText('$0.000412')
     const listed = sent(state, 'GET', '/ai/generations')
     expect(listed.length).toBeGreaterThan(0)
+
+    // The costliest first, and a project's own provider, without a cost, last.
+    const models = card(page, 'Top models').getByRole('link', { name: '/' })
+    await expect(models).toHaveText([
+      /appwrite\/gpt-image-2.*\$1\.02.*12 requests/,
+      /appwrite\/gpt-5\.2.*\$0\.264.*21 requests/,
+      /openai\/gpt-6\.1-terra.*-.*24 requests/,
+    ])
 
     await expect(card(page, 'Providers')).toContainText('OpenAI production')
     await expect(card(page, 'Providers')).toContainText('4 of 5 enabled')

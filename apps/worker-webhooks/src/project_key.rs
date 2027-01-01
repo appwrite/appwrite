@@ -1,6 +1,7 @@
 //! Values encrypted with a project key (`Appwrite\Encryption\Project\Cipher`): `{data, iv, tag, key}`,
-//! AES-256-GCM under the project key `key` names (`<projectInternalId>:<version>`), which the
-//! `projectKeys` row `<projectInternalId>-<version>` holds wrapped under `_APP_OPENSSL_KEY_V<n>`.
+//! AES-256-GCM with no additional authenticated data, under the project key `key` names
+//! (`<projectInternalId>:<version>`), which the `projectKeys` row `<projectInternalId>-<version>`
+//! holds wrapped under `_APP_OPENSSL_KEY_V<n>`.
 //!
 //! Kept identical in `worker-webhooks` and `worker-functions`.
 
@@ -92,34 +93,27 @@ impl Sealed {
         Ok(Self { data: data.to_owned(), iv, tag, version })
     }
 
-    /// The plaintext, under the key `row` holds (`None`: no such row), authenticated with
-    /// [`aad`] of the row `id` it is stored in. `masters` resolves `_APP_OPENSSL_KEY_V<version>`.
+    /// The plaintext, under the key `row` holds (`None`: no such row). `masters` resolves
+    /// `_APP_OPENSSL_KEY_V<version>`.
     pub fn open(
         &self,
         row: Option<&Row>,
         project: &str,
         collection: &str,
         attribute: &str,
-        id: &str,
         masters: impl Fn(&str) -> Option<String>,
     ) -> Result<Vec<u8>, String> {
-        // `Cipher::decrypt()` refuses before any crypto: a value is bound to its row.
-        if project.is_empty() || collection.is_empty() || attribute.is_empty() || id.is_empty() {
-            return Err("An encrypted value needs its project, collection, attribute and row $id.".to_owned());
+        // What `Cipher::decrypt()` refuses before any crypto.
+        if project.is_empty() || collection.is_empty() || attribute.is_empty() {
+            return Err("An encrypted value needs its project, collection and attribute.".to_owned());
         }
         let row_id = row_id(project, self.version);
         let row = row.ok_or_else(|| format!("Project key {row_id} not found."))?;
         let key = unwrap(row, &row_id, &format!("appwrite/project-key/1|{project}|{}", self.version), masters)?;
         let mut buffer = decode(self.data.as_bytes())
             .ok_or_else(|| format!("Encrypted value of {collection}.{attribute} is malformed."))?;
-        let aad = aad(project, collection, attribute, id);
         Aes256Gcm::new((&*key).into())
-            .decrypt_in_place_detached(
-                Nonce::from_slice(&self.iv),
-                aad.as_bytes(),
-                &mut buffer,
-                Tag::from_slice(&self.tag),
-            )
+            .decrypt_in_place_detached(Nonce::from_slice(&self.iv), b"", &mut buffer, Tag::from_slice(&self.tag))
             .map_err(|_| {
                 format!(
                     "Encrypted value of {collection}.{attribute} does not decrypt with project key {project}:{}.",
@@ -128,11 +122,6 @@ impl Sealed {
             })?;
         Ok(buffer)
     }
-}
-
-/// `Cipher::aad()`: what a value is bound to, its project, collection, attribute and row `$id`.
-pub fn aad(project: &str, collection: &str, attribute: &str, id: &str) -> String {
-    format!("appwrite/1|{project}|{collection}|{attribute}|{id}")
 }
 
 /// `Keys::get()` with `Wrapper\Env::unwrap()`: the key sealed in `row` (base64 of IV, ciphertext
@@ -213,11 +202,11 @@ mod tests {
         }
     }
 
-    /// What `Cipher::encrypt()` stores for `plain` in `httpPass` of the `webhooks` row `w1` of
-    /// project `42`.
+    /// What `Cipher::encrypt()` stores for `plain` under version 1 of project `42`'s key: no
+    /// additional authenticated data.
     fn stored(plain: &[u8]) -> String {
         let iv = [1; 12];
-        let (data, tag) = seal(&KEY, iv, "appwrite/1|42|webhooks|httpPass|w1", plain);
+        let (data, tag) = seal(&KEY, iv, "", plain);
         serde_json::json!({
             "data": base64::engine::general_purpose::STANDARD.encode(data),
             "iv": hex::encode(iv),
@@ -232,13 +221,9 @@ mod tests {
     }
 
     fn open(stored: &str, row: Option<&Row>, project: &str, attribute: &str) -> Result<Vec<u8>, String> {
-        open_in(stored, row, project, attribute, "w1")
-    }
-
-    fn open_in(stored: &str, row: Option<&Row>, project: &str, attribute: &str, id: &str) -> Result<Vec<u8>, String> {
         let fields = fields(stored).expect("a project-key value");
         Sealed::parse(&fields, project, &format!("webhooks.{attribute}"))?
-            .open(row, project, "webhooks", attribute, id, masters)
+            .open(row, project, "webhooks", attribute, masters)
     }
 
     #[test]
@@ -269,29 +254,22 @@ mod tests {
     }
 
     #[test]
-    fn a_project_key_value_stored_elsewhere_is_an_error() {
+    fn a_project_key_value_stored_in_another_project_is_an_error() {
         let stored = stored(b"hunter2");
         assert!(open(&stored, Some(&row(1)), "43", "httpPass").unwrap_err().contains("stored in project 43"));
-        assert!(open(&stored, Some(&row(1)), "42", "httpUser").unwrap_err().contains("does not decrypt"));
     }
 
     #[test]
-    fn a_project_key_value_copied_to_another_row_is_an_error() {
+    fn a_project_key_value_moved_within_its_project_decrypts() {
         let stored = stored(b"hunter2");
-        let copied = open_in(&stored, Some(&row(1)), "42", "httpPass", "w2").unwrap_err();
-        assert_eq!(copied, "Encrypted value of webhooks.httpPass does not decrypt with project key 42:1.");
+        assert_eq!(open(&stored, Some(&row(1)), "42", "httpUser").unwrap(), b"hunter2");
     }
 
     #[test]
-    fn a_project_key_value_read_without_its_row_id_fails_closed() {
+    fn a_project_key_value_read_without_its_attribute_fails_closed() {
         let stored = stored(b"hunter2");
-        let unbound = open_in(&stored, Some(&row(1)), "42", "httpPass", "").unwrap_err();
-        assert_eq!(unbound, "An encrypted value needs its project, collection, attribute and row $id.");
-    }
-
-    #[test]
-    fn the_aad_binds_the_row() {
-        assert_eq!(aad("42", "webhooks", "httpPass", "w1"), "appwrite/1|42|webhooks|httpPass|w1");
+        let unnamed = open(&stored, Some(&row(1)), "42", "").unwrap_err();
+        assert_eq!(unnamed, "An encrypted value needs its project, collection and attribute.");
     }
 
     #[test]

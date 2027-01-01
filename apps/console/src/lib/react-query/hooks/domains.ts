@@ -20,6 +20,12 @@ import type { Models } from '@appwrite.io/console'
 import { buildAttributePrefixSearchQueries } from '@/lib/appwrite-id'
 import { sdk } from '@/lib/appwrite/sdk'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
+import {
+  isDelegationSettling,
+  updateDomainDelegation,
+  type DnsProviderChoice,
+} from '@/lib/domains/delegation'
+import { updateDomainDnssec } from '@/lib/domains/dnssec'
 import { isPendingDomainTransferStatus } from '@/lib/domains/transfer-status'
 import { batchDomainPriceRequests } from '@/lib/domains/prices'
 import { DEFAULT_STALE_TIME, DEFAULT_PAGE_SIZE } from './constants'
@@ -28,6 +34,7 @@ import { Dependencies } from './dependencies'
 export { DOMAIN_PRICES_BATCH_SIZE } from '@/lib/domains/prices'
 
 const DOMAIN_TRANSFER_STATUS_POLL_MS = 15_000
+const DOMAIN_SETTLING_POLL_MS = 5_000
 
 // ============================================================================
 // QUERY FUNCTIONS
@@ -231,19 +238,25 @@ export function domainTransferPriceQueryOptions(
   })
 }
 
-export async function createDomainPurchase(params: {
-  domain: string
-  organizationId: string
+/** Who a domain is registered to. The address is one of the account's billing addresses. */
+export type DomainRegistrant = {
   firstName: string
   lastName: string
   email: string
   phone: string
   billingAddressId: string
-  paymentMethodId: string
   addressLine3?: string
   companyName?: string
-  periodYears?: number
-}) {
+}
+
+export async function createDomainPurchase(
+  params: DomainRegistrant & {
+    domain: string
+    organizationId: string
+    paymentMethodId: string
+    periodYears?: number
+  },
+) {
   return await sdk.forConsole.domains.createPurchase({
     domain: params.domain.toLowerCase(),
     organizationId: params.organizationId,
@@ -269,18 +282,27 @@ export async function finalizeDomainPurchase(params: {
   })
 }
 
-export async function createDomainTransferIn(params: {
-  domain: string
-  organizationId: string
-  authCode: string
-  paymentMethodId: string
-}) {
-  return await sdk.forConsole.domains.createTransferIn({
-    domain: params.domain.toLowerCase(),
-    organizationId: params.organizationId,
-    authCode: params.authCode,
-    paymentMethodId: params.paymentMethodId,
-  })
+/**
+ * Start a transfer in under its owner's details.
+ *
+ * The pinned SDK predates the registrant parameters; call
+ * `sdk.forConsole.domains.createTransferIn()` once it has them.
+ */
+export async function createDomainTransferIn(
+  params: DomainRegistrant & {
+    domain: string
+    organizationId: string
+    authCode: string
+    paymentMethodId: string
+  },
+): Promise<Models.DomainPurchase> {
+  const { client } = sdk.forConsole.domains
+  return await client.call(
+    'post',
+    new URL(`${client.config.endpoint}/domains/transfers/in`),
+    { 'content-type': 'application/json' },
+    { ...params, domain: params.domain.toLowerCase() },
+  )
 }
 
 export async function finalizeDomainTransferIn(params: {
@@ -1169,7 +1191,74 @@ export function useDomainPrices(
  * @returns Domain details with loading state
  */
 export function useDomain(domainId: string | null | undefined) {
-  return useQuery(domainQueryOptions(domainId))
+  const queryClient = useQueryClient()
+  const query = useQuery({
+    ...domainQueryOptions(domainId),
+    refetchInterval: (query) =>
+      isDelegationSettling(query.state.data) ? DOMAIN_SETTLING_POLL_MS : false,
+  })
+
+  // The worker copies records and switches nameservers on its own, so the
+  // records can change whenever the domain moves on.
+  const settling = isDelegationSettling(query.data)
+  const wasSettling = useRef(settling)
+  useEffect(() => {
+    if (wasSettling.current && !settling) {
+      void queryClient.invalidateQueries({
+        queryKey: ['dns-records', 'domain', domainId],
+      })
+    }
+    wasSettling.current = settling
+  }, [settling, domainId, queryClient])
+
+  return query
+}
+
+/** The records copied from the previous DNS provider that the owner still has to update. */
+export function useDomainReviewRecords(
+  domainId: string | null | undefined,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ['dns-records', 'domain', domainId, 'review'],
+    queryFn: async () => {
+      const [flagged, all] = await Promise.all([
+        sdk.forConsole.domains.listRecords({
+          domainId: domainId!,
+          queries: [Query.equal('review', ['provider']), Query.limit(100)],
+        }),
+        sdk.forConsole.domains.listRecords({
+          domainId: domainId!,
+          queries: [Query.limit(1)],
+        }),
+      ])
+      return {
+        records: flagged.dnsRecords,
+        flagged: flagged.total,
+        total: all.total,
+      }
+    },
+    enabled: !!domainId && enabled,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+  })
+}
+
+/** Settle who serves a transferred domain's DNS. */
+export function useUpdateDomainDelegation(domainId: string) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (provider: DnsProviderChoice) =>
+      updateDomainDelegation(domainId, provider),
+    onSuccess: (domain) => {
+      queryClient.setQueryData(['domain', domainId], domain)
+      void queryClient.invalidateQueries({ queryKey: ['domains'] })
+      void queryClient.invalidateQueries({
+        queryKey: ['dns-records', 'domain', domainId],
+      })
+    },
+  })
 }
 
 /**
@@ -1404,6 +1493,26 @@ export function useUpdateDomainPrivacy() {
     }) => callDomainPrivacy('patch', domainId, { enabled }),
     onSuccess: (privacy, { domainId }) => {
       queryClient.setQueryData(['domain', domainId, 'privacy'], privacy)
+    },
+  })
+}
+
+/**
+ * Mutation hook to turn the DNSSEC of a domain on or off
+ */
+export function useUpdateDomainDnssec() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({
+      domainId,
+      enabled,
+    }: {
+      domainId: string
+      enabled: boolean
+    }) => updateDomainDnssec(domainId, enabled),
+    onSuccess: (domain, { domainId }) => {
+      queryClient.setQueryData(['domain', domainId], domain)
     },
   })
 }

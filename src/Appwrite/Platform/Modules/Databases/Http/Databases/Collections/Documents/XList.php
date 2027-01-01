@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Databases\Http\Databases\Collections\Documents;
 
+use Appwrite\Databases\EncryptedRows;
 use Appwrite\Databases\TransactionState;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
@@ -193,6 +194,12 @@ class XList extends Action
                 default => $read,
             };
 
+            $cached = $transactionId === null && $ttl > 0 && $parsed->joins === [];
+            // An aggregation reads no encrypted value: the library refuses to group or aggregate one
+            $encryptedRows = $cached && !$parsed->isAggregation()
+                ? EncryptedRows::of($dbForDatabases, $collection, $collectionTableId, $parsed->selections !== [])
+                : null;
+
             if ($transactionId !== null) {
                 $documents = \array_map(
                     fn (Document $document): Document => $readsRecords
@@ -201,11 +208,12 @@ class XList extends Action
                     $transactionState->listDocuments($database, $collectionTableId, $transactionId, $queries),
                 );
                 $total = $includeTotal ? $transactionState->countDocuments($database, $collectionTableId, $transactionId, $queries) : 0;
-            } elseif ((int)$ttl > 0 && $parsed->joins === []) {
+            } elseif ($cached && $encryptedRows?->isCacheable() !== false) {
                 $listCache = $this->getListCache($dbForProject, $database, $collectionId);
                 $roles = $dbForProject->getAuthorization()->getRoles();
-                $documentsField = $this->getListCacheField($collection, $roles, $queries, self::LIST_CACHE_FIELD_DOCUMENTS);
-                $operationsField = $this->getListCacheField($collection, $roles, $queries, self::LIST_CACHE_FIELD_OPERATIONS);
+                $schema = $encryptedRows === null ? '' : ':' . $encryptedRows->getSchema();
+                $documentsField = $this->getListCacheField($collection, $roles, $queries, self::LIST_CACHE_FIELD_DOCUMENTS . $schema);
+                $operationsField = $this->getListCacheField($collection, $roles, $queries, self::LIST_CACHE_FIELD_OPERATIONS . $schema);
 
                 // The version is taken before every query below, so this response is read from and saved under
                 // the version it was queried at. A permission write purges the collection and changes the
@@ -217,13 +225,17 @@ class XList extends Action
 
                 if ($documentsCacheHit) {
                     $documents = \array_map($hydrate, $cachedDocuments);
+                    $encryptedRows?->decrypt($documents);
                     $this->recordCachedOperations($operations, $documents, $listCache->load($operationsField, $ttl, $version));
                 } else {
-                    $documents = $find();
+                    $documents = $encryptedRows === null ? $find() : $encryptedRows->find($find);
+                    $rows = \array_map(fn (Document $document): array => $document->getArrayCopy(), $documents);
+                    // Before the save, so rows with a value that does not decrypt are not cached
+                    $encryptedRows?->decrypt($documents);
 
                     if ($documents !== []) {
                         $listCache->save([
-                            $documentsField => \array_map(fn (Document $document): array => $document->getArrayCopy(), $documents),
+                            $documentsField => $rows,
                             $operationsField => $operations->counts($documents),
                         ], $version);
                     }

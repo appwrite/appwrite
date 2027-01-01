@@ -1,0 +1,72 @@
+---
+layout: integration
+title: MCP with Autohive
+description: Connect Autohive agents to your Appwrite projects and docs through the hosted Appwrite MCP server
+date: 2026-12-24
+featured: true
+isPartner: true
+isNew: true
+cover: /images/integrations/mcp-autohive/cover.avif
+category: mcp
+product:
+    vendor: Autohive
+    description: "Autohive is an agentic AI platform where teams build, share, and manage AI agents across their business."
+platform:
+    - 'Cloud'
+images:
+    - /images/integrations/mcp-autohive/cover.avif
+    - /images/docs/mcp/autohive/chat-lookup.avif
+    - /images/docs/mcp/autohive/approval.avif
+    - /images/docs/mcp/autohive/activity.avif
+    - /images/docs/mcp/autohive/agent-settings.avif
+    - /images/docs/mcp/autohive/authorize.avif
+---
+
+[Autohive](https://www.autohive.com) is an agentic AI platform where teams build, share, and manage AI agents across their business. Agents work in shared workspaces, connect to the tools a team already uses through integrations from the Autohive Marketplace, and can wait for a person's approval before they act.
+
+# How does the integration work?
+
+The Appwrite integration connects Autohive agents to the [Appwrite MCP server](/docs/tooling/ai/mcp-servers) through the [Model Context Protocol](https://modelcontextprotocol.io). It is a hosted server at `https://mcp.appwrite.io/` that signs you in with OAuth, so there is nothing to install and no API key to create. You connect your Appwrite account once, for your plan or a workspace, and choose which agents can use it.
+
+Once connected, an agent can look up your projects, read data such as users, rows, and files, and search the Appwrite documentation. Changes go through a separate write action that requires the agent to confirm the change and give a reason for it. In Autohive, you can require a person's approval for that action, so every change waits for review before it runs. The reason then appears next to the change in your project's **Activity** tab.
+
+{% info title="Self-hosted Appwrite" %}
+The Autohive integration authenticates against Appwrite Cloud. If you self-host Appwrite, use the [local MCP server](/docs/advanced/self-hosting/mcp) with an AI tool that runs it on your machine.
+{% /info %}
+
+# How to implement
+
+To connect Autohive to Appwrite, there are several steps you must complete:
+
+## Step 1: Set up your Appwrite project
+
+First, [create an account on Appwrite Cloud](/sign-up) if you haven't already, and create a project. You don't need an API key: Autohive asks you to sign in to Appwrite when you connect your account.
+
+## Step 2: Connect your Appwrite account in Autohive
+
+In Autohive, open **Integrations**, search for **Appwrite**, and open the integration. On the **Accounts** tab, click **Add account** beside your plan or a workspace.
+
+Sign in to Appwrite and review the **Authorize Autohive** screen. Choose the projects and organizations Autohive can access, and expand **Customize access** to limit what it can do, for example by switching on **Read-only**. Click **Authorize** to return to Autohive.
+
+## Step 3: Add Appwrite to an agent
+
+Open the agent, go to **Agent settings**, click **Add integrations**, and select **Appwrite**. Choose the actions the agent can use. To review changes before they run, switch on **Requires approval** for **Run Appwrite write operation**. Then click **Save updates**.
+
+## Step 4: Test the integration
+
+Open a chat with the agent and try prompts like:
+
+- `List the Appwrite projects I can access and summarize the services in each`
+- `Look up jane@example.com in my storefront project. Is their email verified?`
+- `How do I set up real-time subscriptions in Appwrite?`
+
+When the agent wants to change something, it shows an **Action preview** with the operation, its arguments, and its reason. Click **Approve** to run the change, or **Decline** to cancel it.
+
+# Read more about Autohive and the Appwrite MCP server
+
+If you would like to learn more about Autohive and the Appwrite MCP server, we have some resources that you should visit:
+
+- [Connect Autohive to the Appwrite MCP server](/docs/tooling/ai/vibe-coding/autohive)
+- [Appwrite MCP server documentation](/docs/tooling/ai/mcp-servers)
+- [Appwrite integration in the Autohive docs](https://www.autohive.com/docs/integrations/appwrite)
+- [Autohive](https://www.autohive.com)

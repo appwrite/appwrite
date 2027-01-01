@@ -87,13 +87,6 @@ const FREE_PLAN = {
   },
   addons: { seats: { supported: false } },
 }
-const SCALE_PLAN = {
-  ...PRO_PLAN,
-  $id: 'tier-2',
-  name: 'Scale',
-  order: 2,
-}
-
 /** The organization's Single sign-on add-on's price, as the API answers it */
 const ADDON_PRICE = {
   addonKey: 'ssoOrg',
@@ -505,10 +498,10 @@ async function mockAppwriteApi(
     if (apiPath === `/organizations/${ORGANIZATION.$id}/plan`) {
       return json(200, mock.plan)
     }
-    if (apiPath === '/console/plans') {
-      const plans = [FREE_PLAN, PRO_PLAN, SCALE_PLAN]
-      return json(200, { total: plans.length, plans })
-    }
+    const offeredPlan = [FREE_PLAN, PRO_PLAN].find(
+      (item) => apiPath === `/console/plans/${item.$id}`,
+    )
+    if (offeredPlan) return json(200, offeredPlan)
 
     // The organization's Single sign-on add-on
     const addons = `/organizations/${ORGANIZATION.$id}/addons`
@@ -1699,9 +1692,9 @@ test.describe("single sign-on and the organization's add-on", () => {
 
     const card = addonCard(page)
     await expect(card).toContainText('Unavailable', { timeout: 45_000 })
-    // The plans that sell it, as the plans say
+    // The plans on offer that sell it, as the plans say
     await expect(card).toContainText(
-      'This add-on is available on Pro and Scale. Upgrade your plan to enable it.',
+      'This add-on is available on Pro. Upgrade your plan to enable it.',
     )
     await expect(
       card.getByRole('button', { name: 'Upgrade plan' }),

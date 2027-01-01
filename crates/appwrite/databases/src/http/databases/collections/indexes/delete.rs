@@ -1,17 +1,15 @@
-use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::{Audit, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::params::{ProjectUid, SdkOptions};
+use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::GROUPS;
-use crate::LABELS;
-use crate::http::database_fields::Field;
-use appwrite_core::platform::params::SdkOptions;
+use crate::http::schema::{self, AttributeKey};
+use crate::{Api, GROUPS, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("collectionId", ProjectUid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
-    param!("key", Field::ProjectKey, "Index Key."),
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    collection_id: param!("collectionId", ProjectUid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
+    key: param!("key", AttributeKey, "Index Key."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -32,5 +30,10 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(204, "none")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.deleteIndex" },
-    serve: Php,
+    serve: Rust(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, collection_id, key } = params;
+    schema::indexes::delete(context, Api::Collections, &database_id, &collection_id, &key).await
+}

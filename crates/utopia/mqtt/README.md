@@ -29,4 +29,4 @@ For paired timings, run `python3 tests/compat/mqtt/server.py` in a separate term
 
 ## License
 
-BSD-3-Clause. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

@@ -47,6 +47,7 @@ import { DebugModeProvider } from '@/components/global/providers/DebugMode'
 import { ScreenshotModeProvider } from '@/components/global/providers/ScreenshotMode'
 import { AnalyticsSessionPropsSync } from '@/components/global/providers/AnalyticsSessionPropsSync'
 import { RootShellCatchBoundary } from '@/components/global/providers/RootShellCatchBoundary'
+import { OptionalCatchBoundary } from '@/components/global/providers/OptionalCatchBoundary'
 import { NavigationHistoryProvider } from '@/components/global/providers/NavigationHistoryProvider'
 import { ErrorComponent } from '@/components/error/Component'
 import { RecentResourcesProvider } from '@/components/global/providers/RecentResourcesProvider'
@@ -103,6 +104,8 @@ import {
   withPageTitleNameContext,
 } from '@/lib/utils/page-title'
 import { getRequestSiteOrigin } from '@/lib/marketing/site-origin'
+import { HOST_SPLIT_REDIRECT_STATUS } from '@/lib/console-host-split'
+import { resolveHostSplitRedirect } from '@/lib/console-host-redirect'
 import { getSeoRobotsMetaTags, NOINDEX_ROBOTS_META } from '@/lib/seo/indexing'
 import { isSearchNonIndexablePath } from '@/lib/seo/non-indexable-paths'
 import { I18nProvider } from '@/lib/i18n'
@@ -238,7 +241,23 @@ function getHeadFontPreloads() {
 }
 
 export const Route = createRootRouteWithContext<MyRouterContext>()({
-  beforeLoad: ({ location }) => {
+  beforeLoad: ({ location, matches, preload }) => {
+    // Console routes on the Console host and the website on the website host,
+    // when they are split (src/lib/console-host-split.ts). Preloads only warm
+    // the cache; the navigation itself redirects.
+    if (!preload) {
+      const hostSplitHref = resolveHostSplitRedirect({
+        pathname: location.pathname,
+        searchStr: location.searchStr,
+        routeIds: matches.map((match) => match.routeId),
+      })
+      if (hostSplitHref) {
+        throw redirect({
+          href: hostSplitHref,
+          statusCode: HOST_SPLIT_REDIRECT_STATUS,
+        })
+      }
+    }
     if (typeof window === 'undefined') return
     if (!isPreLaunchModeEnabled()) return
     if (isPreLaunchAllowedPath(location.pathname)) return
@@ -878,7 +897,10 @@ function RootDocument({ children }: { children: React.ReactNode }) {
     const pathname = state.resolvedLocation?.pathname ?? state.location.pathname
     if (isEmbedPlayerPath(pathname)) return false
     const normalized = pathname.replace(/\/+$/, '') || '/'
-    if (normalized === '/pricing') return true
+    // Pages that open on a price, which waits for the visitor's country.
+    if (normalized === '/pricing' || normalized === '/products/postgres') {
+      return true
+    }
     if (normalized === '/' || isRootHomeMatch(state.matches)) return false
     return !isMarketingPage({ pathname: normalized })
   })
@@ -955,9 +977,11 @@ function RootSiteDocument({ children }: { children: React.ReactNode }) {
                       <DocsContentHmrRefresh />
                     </ClientOnly>
                     <ClientOnly>
-                      <Suspense fallback={null}>
-                        <ToasterLazy />
-                      </Suspense>
+                      <OptionalCatchBoundary name="toaster">
+                        <Suspense fallback={null}>
+                          <ToasterLazy />
+                        </Suspense>
+                      </OptionalCatchBoundary>
                     </ClientOnly>
                   </RecentResourcesProvider>
                 </NavigationHistoryProvider>

@@ -14,7 +14,7 @@ import {
   localeQueryOptions,
   VISITOR_COUNTRY_QUERY_KEY,
 } from '@/lib/react-query/hooks/locale'
-import { billingPlansQueryOptions } from '@/lib/react-query/hooks/organizations'
+import { getCountryCurrency } from '@/lib/billing/currency'
 import {
   isStartPlanEligibleCountry,
   normalizeCountryCode,
@@ -23,11 +23,11 @@ import {
 
 const MOCK_PRESETS = [
   { code: null, label: 'Auto', description: 'Use live locale.get() country' },
-  { code: 'IN', label: 'India', description: 'Shows the Start plan' },
-  { code: 'NP', label: 'Nepal', description: 'Shows the Start plan' },
-  { code: 'NG', label: 'Nigeria', description: 'Shows the Start plan' },
-  { code: 'PK', label: 'Pakistan', description: 'Shows the Start plan' },
-  { code: 'US', label: 'United States', description: 'Hides the Start plan' },
+  { code: 'US', label: 'United States', description: 'USD' },
+  { code: 'GB', label: 'United Kingdom', description: 'GBP' },
+  { code: 'DE', label: 'Germany', description: 'EUR' },
+  { code: 'IN', label: 'India', description: 'USD and the Start plan' },
+  { code: 'NG', label: 'Nigeria', description: 'USD and the Start plan' },
 ] as const
 
 async function copyValue(label: string, value: string) {
@@ -105,7 +105,6 @@ export function DebugMenuLocalePanel() {
     for (const queryKey of [
       localeQueryOptions().queryKey,
       VISITOR_COUNTRY_QUERY_KEY,
-      billingPlansQueryOptions().queryKey,
     ]) {
       void queryClient.refetchQueries({ queryKey })
     }
@@ -127,57 +126,9 @@ export function DebugMenuLocalePanel() {
           <code className="rounded bg-muted/60 px-1 py-0.5 text-[10px]">
             locale.get()
           </code>
-          . Mock country masks the country in that response and adds the Start
-          plan to the plans list when the mocked country is eligible.
-        </p>
-      </div>
-
-      <div className="space-y-2.5 rounded-lg border border-[color-mix(in_srgb,var(--network-globe-edge)_20%,var(--border))] bg-muted/40 px-3 py-3">
-        <LocaleRow label="IP" value={data?.ip} loading={loading} />
-        <LocaleRow label="Country" value={data?.country} loading={loading} />
-        <LocaleRow
-          label="Country code"
-          value={data?.countryCode}
-          loading={loading}
-        />
-        <LocaleRow
-          label="Continent"
-          value={data?.continent}
-          loading={loading}
-        />
-        <LocaleRow
-          label="Continent code"
-          value={data?.continentCode}
-          loading={loading}
-        />
-        <LocaleRow label="EU" value={data?.eu} loading={loading} />
-        <LocaleRow label="Currency" value={data?.currency} loading={loading} />
-        <LocaleRow label="City" value={data?.city} loading={loading} />
-        <LocaleRow label="Time zone" value={data?.timeZone} loading={loading} />
-        {isError ? (
-          <p className="text-[11px] text-amber-400/90">
-            {error instanceof Error ? error.message : 'Failed to load locale'}
-          </p>
-        ) : null}
-      </div>
-
-      <div className="space-y-2 rounded-lg border border-[color-mix(in_srgb,var(--network-globe-edge)_20%,var(--border))] bg-muted/40 px-3 py-3">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--network-globe-edge)]/80">
-          Effective country
-        </p>
-        <p className="text-[13px] font-medium text-foreground">
-          {effectiveCountry ?? 'Unknown'}
-          {mockCountry ? (
-            <span className="ms-1.5 text-[11px] font-normal text-[var(--network-globe-edge)]/80">
-              (mocked)
-            </span>
-          ) : null}
-        </p>
-        <p className="text-[11px] text-[var(--network-globe-edge)]/80">
-          Start plan:{' '}
-          {isStartPlanEligibleCountry(effectiveCountry)
-            ? `visible (${START_PLAN_ELIGIBLE_COUNTRIES.join(', ')})`
-            : 'hidden'}
+          . Mock country masks the country in that response, which decides the
+          billing currency and whether the Start plan is sold. An organization
+          that can no longer change currency keeps its own.
         </p>
       </div>
 
@@ -239,6 +190,62 @@ export function DebugMenuLocalePanel() {
             Apply
           </Button>
         </form>
+      </div>
+
+      <div className="space-y-2 rounded-lg border border-[color-mix(in_srgb,var(--network-globe-edge)_20%,var(--border))] bg-muted/40 px-3 py-3">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--network-globe-edge)]/80">
+          Effective country
+        </p>
+        <p className="text-[13px] font-medium text-foreground">
+          {effectiveCountry ?? 'Unknown'}
+          {mockCountry ? (
+            <span className="ms-1.5 text-[11px] font-normal text-[var(--network-globe-edge)]/80">
+              (mocked)
+            </span>
+          ) : null}
+        </p>
+        <p className="text-[11px] text-[var(--network-globe-edge)]/80">
+          Billing currency: {getCountryCurrency(effectiveCountry)}
+        </p>
+        <p className="text-[11px] text-[var(--network-globe-edge)]/80">
+          Start plan:{' '}
+          {isStartPlanEligibleCountry(effectiveCountry)
+            ? `visible (${START_PLAN_ELIGIBLE_COUNTRIES.join(', ')})`
+            : 'hidden'}
+        </p>
+      </div>
+
+      <div className="space-y-2.5 rounded-lg border border-[color-mix(in_srgb,var(--network-globe-edge)_20%,var(--border))] bg-muted/40 px-3 py-3">
+        <LocaleRow label="IP" value={data?.ip} loading={loading} />
+        <LocaleRow label="Country" value={data?.country} loading={loading} />
+        <LocaleRow
+          label="Country code"
+          value={data?.countryCode}
+          loading={loading}
+        />
+        <LocaleRow
+          label="Continent"
+          value={data?.continent}
+          loading={loading}
+        />
+        <LocaleRow
+          label="Continent code"
+          value={data?.continentCode}
+          loading={loading}
+        />
+        <LocaleRow label="EU" value={data?.eu} loading={loading} />
+        <LocaleRow
+          label="Local currency"
+          value={data?.currency}
+          loading={loading}
+        />
+        <LocaleRow label="City" value={data?.city} loading={loading} />
+        <LocaleRow label="Time zone" value={data?.timeZone} loading={loading} />
+        {isError ? (
+          <p className="text-[11px] text-amber-400/90">
+            {error instanceof Error ? error.message : 'Failed to load locale'}
+          </p>
+        ) : null}
       </div>
 
       <div className="px-3">

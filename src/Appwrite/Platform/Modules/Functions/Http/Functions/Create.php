@@ -17,6 +17,7 @@ use Appwrite\Event\Realtime;
 use Appwrite\Event\Validator\FunctionEvent;
 use Appwrite\Event\Webhook;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Platform\Modules\Compute\Validator\Specification;
 use Appwrite\SDK\AuthType;
@@ -37,6 +38,7 @@ use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate as DuplicateException;
 use Utopia\Database\Id;
+use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Roles;
 use Utopia\Http\Request;
@@ -96,7 +98,7 @@ class Create extends Base
             ->param('schedule', '', new Cron(), 'Schedule CRON syntax. Cannot be combined with interval.', true)
             ->param('timeout', 15, new Range(1, (int) System::getEnv('_APP_FUNCTIONS_TIMEOUT', 900)), 'Function maximum execution time in seconds.', true)
             ->param('enabled', true, new Boolean(), 'Is function enabled? When set to \'disabled\', users cannot access the function but Server SDKs with and API key can still access the function. No data is lost when this is toggled.', true)
-            ->param('logging', false, new Boolean(), 'When disabled, executions will exclude logs and errors, and will be slightly faster. Disabled by default.', true)
+            ->param('logging', false, new Boolean(), 'Deprecated: on Appwrite Cloud, read code output in runtime logs instead. When disabled, executions will exclude logs and errors, and will be slightly faster. Disabled by default.', true)
             ->param('entrypoint', '', new Text(1028, 0), 'Entrypoint File. This path is relative to the "providerRootDirectory".', true)
             ->param('commands', '', new Text(8192, 0), 'Build Commands.', true)
             ->param('scopes', [], new ArrayList(new WhiteList(array_keys(Config::getParam('projectScopes')), true), APP_LIMIT_ARRAY_SCOPES_SIZE), 'List of scopes allowed for API key auto-generated for every execution. Maximum of ' . APP_LIMIT_ARRAY_SCOPES_SIZE . ' scopes are allowed.', true, enum: new Enum(name: 'ProjectKeyScopes'))
@@ -252,11 +254,13 @@ class Create extends Base
 
         $functionId = ($functionId == 'unique()') ? Id::unique() : $functionId;
 
-        $allowList = \array_filter(\explode(',', System::getEnv('_APP_FUNCTIONS_RUNTIMES', '')));
+        $allowList = Config::getParam('runtimes-enabled')['functions'];
 
         if (!empty($allowList) && !\in_array($runtime, $allowList)) {
             throw new Exception(Exception::FUNCTION_RUNTIME_UNSUPPORTED, 'Runtime "' . $runtime . '" is not supported');
         }
+
+        RuntimeStages::current()->assertSelectable($runtime, new \DateTimeImmutable(), 'functions');
 
         if ($framework !== '') {
             $configFramework = Config::getParam('functionFrameworks')[$framework];
@@ -355,7 +359,7 @@ class Create extends Base
         if (!empty($providerRepositoryId)) {
             $teamId = $project->getAttribute('teamId', '');
 
-            $repository = $dbForPlatform->createDocument('repositories', new Document([
+            $repository = new Document([
                 '$id' => Id::unique(),
                 '$permissions' => $this->getPermissions($teamId, $project->getId()),
                 'installationId' => $installation->getId(),
@@ -367,12 +371,14 @@ class Create extends Base
                 'resourceInternalId' => $function->getSequence(),
                 'resourceType' => 'function',
                 'providerPullRequestIds' => []
-            ]));
+            ]);
 
             try {
-                $repositoryWebhooks->ensure($providerAdapter, $installation, $dbForPlatform, $providerRepositoryId, $owner, $repositoryName);
+                $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
             } catch (\Throwable $error) {
-                $dbForPlatform->deleteDocument('repositories', $repository->getId());
+                // Left behind, the function would look connected and refuse the same request when it is tried again
+                $authorization->skip(fn () => $dbForPlatform->deleteDocuments('schedules', [Query::equal('$sequence', [$schedule->getSequence()])]));
+                $dbForProject->deleteDocuments('functions', [Query::equal('$sequence', [$function->getSequence()])]);
                 throw $error;
             }
 

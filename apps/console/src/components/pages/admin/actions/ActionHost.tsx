@@ -1,10 +1,11 @@
 import { Fragment, type ReactNode } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { useAdminSearch } from '../_components/use-admin-search'
-import { AccountAction, VerificationAction } from './AccountActions'
-import { CreditAction, PlanAction, RefundAction } from './BillingActions'
+import { AccountAction, AccountsAction, VerificationAction } from './AccountActions'
+import { CancelInvoiceAction, CreditAction, PlanAction, RefundAction } from './BillingActions'
 import {
   BlockAllAction,
+  idList,
   namesBlockList,
   OrganizationStatusAction,
   ResourceBlockAction,
@@ -15,13 +16,15 @@ import {
 import { MemberAction, MemberRolesAction } from './MemberActions'
 import { NotificationAction } from './NotificationAction'
 import { AggregateAction, CacheAction, RoleAction, StaffAction } from './PlatformActions'
+import { RuleAction } from './RuleAction'
 import { ThreatAction } from './ThreatAction'
 
 /**
  * Opens the action named in the URL (`?action=`) for the page's entity. On a
  * user page `block` blocks the user, on an organization page the
  * organization, and anywhere else a project or its resources. A `block` link
- * that lists `organizations`, `projects` or `users` opens Block all on any page.
+ * that lists `organizations`, `projects` or `users` opens Block all on any page,
+ * and a `password` or `sessions` link that lists `users` covers them all.
  */
 export function AdminActionHost() {
   const { search, closeAction } = useAdminSearch()
@@ -75,6 +78,8 @@ export function AdminActionHost() {
         return <PlanAction {...props} />
       case 'refund':
         return <RefundAction {...props} />
+      case 'cancel':
+        return <CancelInvoiceAction {...props} />
       case 'cache':
         return <CacheAction {...props} />
       case 'aggregate':
@@ -92,10 +97,22 @@ export function AdminActionHost() {
         return <NotificationAction {...props} />
       case 'password':
       case 'sessions':
+        if (search.users)
+          return (
+            <AccountsAction
+              search={search}
+              action={search.action}
+              userIds={idList(params.userId, search.users)}
+              onClose={closeAction}
+            />
+          )
+        return <AccountAction {...props} action={search.action} />
       case 'mfa':
         return <AccountAction {...props} action={search.action} />
       case 'verification':
         return <VerificationAction {...props} />
+      case 'rule':
+        return <RuleAction search={search} onClose={closeAction} />
       default:
         return null
     }

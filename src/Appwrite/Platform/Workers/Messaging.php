@@ -1516,7 +1516,7 @@ class Messaging extends Action
                 continue;
             }
 
-            $encryption = new Encryption($file, $bucket, $project, $projectKeys);
+            $encryption = new Encryption($file, $project, $projectKeys);
             if ($encryption->isSegmented()) {
                 $encryption->copy($deviceForFiles, $this->getLocalDevice($project), $target, $contentType);
                 $prepared[] = new Attachment($file->getAttribute('name'), $target, $contentType);

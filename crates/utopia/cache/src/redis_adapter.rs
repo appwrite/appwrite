@@ -9,7 +9,7 @@ use redis::aio::{ConnectionLike, ConnectionManager};
 use crate::adapter::{Adapter, Fields, Retry, Snapshot, blank, coerce, empty_string, field, now};
 use crate::resp::Reply;
 use crate::versioned::{self, Transport, VERSION_FIELD, is_reserved};
-use crate::{Codec, Envelope, Error, Json, Result};
+use crate::{Codec, Envelope, Error, MessagePack, Result};
 
 /// Entries as fields of Redis hashes: `key` names the hash and `hash` the
 /// field (the key itself by default), each value an [`Envelope`]. Supports
@@ -46,17 +46,17 @@ use crate::{Codec, Envelope, Error, Json, Result};
 /// $client->del('docs:user:1');
 /// ```
 #[derive(Clone)]
-pub struct Redis<C = ConnectionManager, K = Json> {
+pub struct Redis<C = ConnectionManager, K = MessagePack> {
     connection: C,
     envelope: Envelope<K>,
     retry: Retry,
     grace_ms: i64,
 }
 
-impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C, Json> {
-    /// Entries over `connection`, stored as JSON.
+impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C, MessagePack> {
+    /// Entries over `connection`, stored as MessagePack.
     pub fn new(connection: C) -> Self {
-        Self::with_codec(connection, Json)
+        Self::with_codec(connection, MessagePack)
     }
 }
 
@@ -64,6 +64,24 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static, K: Codec> Redis<C, K> {
     /// Entries over `connection`, stored with `codec`.
     pub fn with_codec(connection: C, codec: K) -> Self {
         Redis { connection, envelope: Envelope::new(codec), retry: Retry::default(), grace_ms: 0 }
+    }
+
+    /// Give this adapter its own failure window and report refused operations
+    /// as errors. Attach telemetry to the resulting cache as usual.
+    pub fn with_circuit_breaker(self, key: &str) -> crate::CircuitBreaker<Self> {
+        use utopia_circuit_breaker::{CircuitBreaker, Options};
+
+        let breaker = CircuitBreaker::new(Options {
+            key: key.to_owned(),
+            timeout: 5,
+            success_threshold: 2,
+            slow: vec![Error::Timeout(String::new()).php_class().to_owned()],
+            slow_ratio: 0.8,
+            slow_minimum_throughput: Some(50),
+            ..Options::default()
+        })
+        .expect("valid cache breaker options");
+        crate::CircuitBreaker::strict(self, breaker)
     }
 
     /// Retries commands that failed on the connection up to `retries` times
@@ -126,7 +144,8 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static, K: Codec> Redis<C, K> {
                 Err(e) => {
                     attempts += 1;
                     if !idempotent || attempts > self.retry.max_retries() {
-                        return Err(Error::Redis(e.to_string()));
+                        let failed = if e.is_timeout() { Error::Timeout } else { Error::Redis };
+                        return Err(failed(e.to_string()));
                     }
                     self.retry.pause().await;
                 }

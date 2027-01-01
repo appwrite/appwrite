@@ -7,6 +7,7 @@ use Appwrite\Deployment\Deployments;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Platform\Modules\Compute\Validator\Specification;
 use Appwrite\SDK\AuthType;
@@ -78,7 +79,7 @@ class Update extends Base
             ->param('name', '', new Text(128), 'Site name. Max length: 128 chars.')
             ->param('framework', '', new WhiteList(\array_keys(Config::getParam('frameworks')), true), 'Sites framework.', enum: new Enum(name: 'Framework'))
             ->param('enabled', null, new Nullable(new Boolean()), 'Is site enabled? When set to \'disabled\', users cannot access the site but Server SDKs with and API key can still access the site. No data is lost when this is toggled.', true)
-            ->param('logging', null, new Nullable(new Boolean()), 'When disabled, request logs will exclude logs and errors, and site responses will be slightly faster.', true)
+            ->param('logging', null, new Nullable(new Boolean()), 'Deprecated: on Appwrite Cloud, read code output in runtime logs instead. When disabled, request logs will exclude logs and errors, and site responses will be slightly faster.', true)
             ->param('timeout', null, new Nullable(new Range(1, (int) System::getEnv('_APP_SITES_TIMEOUT', 30))), 'Maximum request time in seconds.', true)
             ->param('installCommand', null, new Nullable(new Text(8192, 0)), 'Install Command.', true)
             ->param('buildCommand', null, new Nullable(new Text(8192, 0)), 'Build Command.', true)
@@ -189,12 +190,6 @@ class Update extends Base
             }
         }
 
-        $allowList = \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_SITES_RUNTIMES', ''))));
-
-        if (!empty($allowList) && !empty($buildRuntime) && !\in_array($buildRuntime, $allowList, true)) {
-            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Runtime "' . $buildRuntime . '" is not supported');
-        }
-
         // TODO: If only branch changes, re-deploy
         $site = $dbForProject->getDocument('sites', $siteId);
 
@@ -221,8 +216,20 @@ class Update extends Base
             $framework = $site->getAttribute('framework');
         }
 
-        if (empty($buildRuntime)) {
+        // Clients written before a migration resend the version it moved the site from.
+        if (empty($buildRuntime) || RuntimeStages::current()->migrated($buildRuntime, $site->getAttribute('buildRuntime'), new \DateTimeImmutable())) {
             $buildRuntime = $site->getAttribute('buildRuntime');
+        }
+
+        // Clients resend the build runtime on every save, so only a switch is checked:
+        // a site stays editable on a runtime that is no longer enabled or is deprecated.
+        if ($buildRuntime !== $site->getAttribute('buildRuntime')) {
+            $allowList = Config::getParam('runtimes-enabled')['sites'];
+            if (!empty($allowList) && !\in_array($buildRuntime, $allowList, true)) {
+                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Runtime "' . $buildRuntime . '" is not supported');
+            }
+
+            RuntimeStages::current()->assertSelectable($buildRuntime, new \DateTimeImmutable(), 'sites');
         }
 
         $description ??= $site->getAttribute('description', '');
@@ -310,16 +317,9 @@ class Update extends Base
                 'resourceType' => 'site',
                 'providerPullRequestIds' => []
             ]);
-            $repository = $dbForPlatform->createDocument('repositories', $repository);
+            $repository = $repositoryWebhooks->link($providerAdapter, $installation, $dbForPlatform, $repository, $owner, $repositoryName);
             $repositoryId = $repository->getId();
             $repositoryInternalId = $repository->getSequence();
-
-            try {
-                $repositoryWebhooks->ensure($providerAdapter, $installation, $dbForPlatform, $providerRepositoryId, $owner, $repositoryName);
-            } catch (\Throwable $error) {
-                $dbForPlatform->deleteDocument('repositories', $repository->getId());
-                throw $error;
-            }
         }
 
         // Reconnecting a connected site only moves the site to the new installation, while
@@ -349,7 +349,8 @@ class Update extends Base
             $site->getAttribute('startCommand') !== $startCommand ||
             $site->getAttribute('outputDirectory') !== $outputDirectory ||
             $site->getAttribute('providerRootDirectory') !== $providerRootDirectory ||
-            $site->getAttribute('framework') !== $framework
+            $site->getAttribute('framework') !== $framework ||
+            $site->getAttribute('buildRuntime') !== $buildRuntime
         ) {
             $live = false;
         }

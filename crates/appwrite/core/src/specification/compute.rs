@@ -150,7 +150,7 @@ fn site() -> Model {
     model.required(
         "logging",
         "boolean",
-        "When disabled, request logs will exclude logs and errors, and site responses will be slightly faster.",
+        "Deprecated: on Appwrite Cloud, read code output in runtime logs instead. When disabled, request logs will exclude logs and errors, and site responses will be slightly faster.",
         true,
         false,
     );
@@ -346,7 +346,7 @@ fn function() -> Model {
     model.required(
         "logging",
         "boolean",
-        "When disabled, executions will exclude logs and errors, and will be slightly faster.",
+        "Deprecated: on Appwrite Cloud, read code output in runtime logs instead. When disabled, executions will exclude logs and errors, and will be slightly faster.",
         true,
         false,
     );
@@ -661,6 +661,24 @@ fn runtime() -> Model {
     model.required("logo", "string", "Name of the logo image.", "", "python.png");
     model.required("supports", "string", "List of supported architectures.", "", "amd64");
     model.rules["supports"]["array"] = json!(true);
+    model.required("stage", "string", "Lifecycle stage of the runtime version: supported, deprecated, frozen, migrated or removed. More stages may be added.", "supported", "supported");
+    model.optional("deprecatedAt", "datetime", "Date the runtime version is deprecated: it can no longer be picked for new functions and sites, or switched to, in ISO 8601 format. Null when not scheduled.", Value::Null, DATETIME);
+    model.optional("frozenAt", "datetime", "Date the runtime version is frozen: new builds on it are refused, in ISO 8601 format. Null when not scheduled.", Value::Null, DATETIME);
+    model.optional("migratedAt", "datetime", "Date the runtime version is migrated: Appwrite moves the functions and sites still on it to its replacement, in ISO 8601 format. Null when not scheduled.", Value::Null, DATETIME);
+    model.optional(
+        "removedAt",
+        "datetime",
+        "Date the runtime version is removed from this server, in ISO 8601 format. Null when not scheduled.",
+        Value::Null,
+        DATETIME,
+    );
+    model.optional(
+        "replacement",
+        "string",
+        "Runtime version that functions and sites on this version are migrated to. Null when not scheduled.",
+        Value::Null,
+        "node-26",
+    );
     model
 }
 
@@ -808,9 +826,9 @@ fn execution() -> Model {
     );
     model.required("responseHeaders", "headers", "HTTP response headers as a key-value object. This will return only whitelisted headers. All headers are returned if execution is created as synchronous.", json!([]), json!([{"Content-Type": "application/json"}]));
     model.rules["responseHeaders"]["array"] = json!(true);
-    model.required("logs", "string", "Resource logs. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.", "", "");
+    model.required("logs", "string", "Deprecated: Appwrite Cloud no longer stores code output here, read it in runtime logs instead. Resource logs. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.", "", "");
     model.rules["logs"]["sensitive"] = json!(true);
-    model.required("errors", "string", "Resource errors. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.", "", "");
+    model.required("errors", "string", "Deprecated: Appwrite Cloud only stores platform errors here, read code output in runtime logs instead. Resource errors. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.", "", "");
     model.rules["errors"]["sensitive"] = json!(true);
     model.required(
         "duration",

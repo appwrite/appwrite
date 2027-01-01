@@ -5,6 +5,10 @@ import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { allowsReviewCreditsOverage } from '@/lib/appwrite/organization-review-credits'
 import { isReviewCreditsLimitReached } from '@/lib/billing/billing-limits'
 import {
+  getUsageLimitApproachingPercentage,
+  getUsageLimitStatus,
+} from '@/lib/billing/usage-limits'
+import {
   useOrganizationById,
   useOrganizationPlan,
   useOrganizationUsage,
@@ -74,6 +78,13 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
     (spent >= allowance ||
       isReviewCreditsLimitReached(organization?.billingLimits))
   const percent = Math.min(100, (spent / allowance) * 100)
+  const approaching =
+    !canBuyMore &&
+    !blocked &&
+    getUsageLimitStatus(
+      percent,
+      getUsageLimitApproachingPercentage('reviewCredits', allowance),
+    ) === 'approaching'
   const format = (n: number) => n.toLocaleString()
 
   return (
@@ -97,14 +108,23 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
             {/* Spent before allowance in every language. */}
             <p
               dir="ltr"
-              className="shrink-0 text-[12px] tabular-nums text-muted-foreground"
+              className={cn(
+                'shrink-0 text-[12px] tabular-nums',
+                approaching
+                  ? 'font-medium text-amber-600 dark:text-amber-400'
+                  : 'text-muted-foreground',
+              )}
             >
               {format(Math.min(spent, allowance))} / {format(allowance)}
             </p>
           </div>
           <Progress
             value={percent}
-            className={cn('mt-1.5 h-1.5', blocked && '[&>div]:bg-destructive')}
+            className={cn(
+              'mt-1.5 h-1.5',
+              blocked && '[&>div]:bg-destructive',
+              approaching && '[&>div]:bg-amber-500',
+            )}
           />
           <p className="mt-1.5 text-[11px] text-muted-foreground">
             {blocked

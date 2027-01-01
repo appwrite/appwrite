@@ -2,8 +2,7 @@
 
 pub mod account;
 
-mod fields;
-mod inputs;
+pub(crate) mod inputs;
 
 use appwrite_core::platform::Route;
 
@@ -18,10 +17,10 @@ pub const ROUTES: &[(Route, u8)] = &[
     (account::sessions::get::ROUTE, 8),
     (account::sessions::delete::ROUTE, 10),
     (account::sessions::update::ROUTE, 11),
-    (account::devices::create::ROUTE, 0),
+    (account::devices::create::ROUTE, 66),
     (account::devices::get::ROUTE, 30),
-    (account::devices::session::update::ROUTE, 0),
-    (account::devices::delete::ROUTE, 0),
+    (account::devices::session::update::ROUTE, 67),
+    (account::devices::delete::ROUTE, 68),
     (account::sessions::email::create::ROUTE, 36),
     (account::sessions::anonymous::create::ROUTE, 35),
     (account::sessions::token::create::ROUTE, 37),
@@ -42,6 +41,7 @@ pub const ROUTES: &[(Route, u8)] = &[
     (account::email::update::ROUTE, 48),
     (account::phone::update::ROUTE, 50),
     (account::prefs::update::ROUTE, 5),
+    (account::receipts::update::ROUTE, 73),
     (account::status::update::ROUTE, 6),
     (account::recovery::create::ROUTE, 57),
     (account::recovery::update::ROUTE, 58),
@@ -68,18 +68,18 @@ pub const ROUTES: &[(Route, u8)] = &[
     (account::mfa::recovery_codes::get::ROUTE, 18),
     (account::mfa::challenges::create::ROUTE, 24),
     (account::mfa::challenges::update::ROUTE, 25),
-    (account::sessions::id_token::create::ROUTE, 0),
-    (account::passkeys::create::ROUTE, 0),
-    (account::passkeys::verification::update::ROUTE, 0),
+    (account::sessions::id_token::create::ROUTE, 63),
+    (account::passkeys::create::ROUTE, 69),
+    (account::passkeys::verification::update::ROUTE, 70),
     (account::passkeys::list::ROUTE, 26),
     (account::passkeys::get::ROUTE, 27),
     (account::passkeys::delete::ROUTE, 29),
     (account::passkeys::update::ROUTE, 28),
     (account::memberships::list::ROUTE, 15),
-    (account::tokens::passkey::create::ROUTE, 0),
-    (account::tokens::passkey::update::ROUTE, 0),
-    (account::tokens::qr::create::ROUTE, 0),
-    (account::tokens::qr::get::ROUTE, 0),
-    (account::tokens::qr::status::update::ROUTE, 0),
-    (account::tokens::qr::status::get::ROUTE, 0),
+    (account::tokens::passkey::create::ROUTE, 64),
+    (account::tokens::passkey::update::ROUTE, 65),
+    (account::tokens::qr::create::ROUTE, 71),
+    (account::tokens::qr::get::ROUTE, 61),
+    (account::tokens::qr::status::update::ROUTE, 72),
+    (account::tokens::qr::status::get::ROUTE, 62),
 ];

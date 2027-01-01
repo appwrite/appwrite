@@ -277,9 +277,10 @@ abstract class Device
      * A device may refuse a path that resolves to the whole root, the whole
      * bucket or outside the root.
      *
+     * @param  (callable(): bool)|null  $beforeDelete  Return false to stop before the next removal or batch.
      * @throws \InvalidArgumentException When the device refuses the path
      */
-    abstract public function deletePath(string $path): bool;
+    abstract public function deletePath(string $path, ?callable $beforeDelete = null): bool;
 
     /**
      * Check if file exists

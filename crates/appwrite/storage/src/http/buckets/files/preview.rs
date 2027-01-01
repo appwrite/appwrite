@@ -7,12 +7,13 @@
 //! (`_APP_AUTOGRAVITY_HOST`), borders, radius, opacity, rotation, background, file-type logos,
 //! AVIF/HEIC decoding via `libheif`, and JPEG, PNG, GIF, WebP, AVIF and HEIC output.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Duration;
 
 use bytes::Bytes;
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
+use utopia_async::sync::Semaphore;
 use utopia_database::datetime::Timestamp;
 use utopia_database::validator::authorization::Input;
 use utopia_database::{Document, PermissionType};
@@ -23,14 +24,14 @@ use utopia_validators::object::{HexColor, Range, Text, Type, WhiteList};
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Limit, Part, Route};
-use appwrite_core::unported::refuse;
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
 use super::contents;
+use crate::admission::Admission;
 use crate::response_cache::{self, Store};
 use crate::schema::{self, bucket as bucket_attr, cache as cache_attr, file as file_attr};
-use crate::{FILES_READ, GROUPS, LABELS, encryption};
+use crate::{FILES_READ, GROUPS, LABELS};
 
 const PATH: &str = "/v1/storage/buckets/:bucketId/files/:fileId/preview";
 
@@ -50,18 +51,15 @@ const CACHE_PARAMS: &[&str] = &[
     "project",
 ];
 
-/// `storage-outputs-auto`, in preference order.
-const OUTPUTS_AUTO: &[(&str, &str)] = &[("avif", "image/avif"), ("webp", "image/webp")];
-
 /// `storage-outputs`.
-const OUTPUTS: &[(&str, OutputFormat, &str)] = &[
-    ("jpg", OutputFormat::Jpeg, "image/jpeg"),
-    ("jpeg", OutputFormat::Jpeg, "image/jpeg"),
-    ("png", OutputFormat::Png, "image/png"),
-    ("webp", OutputFormat::Webp, "image/webp"),
-    ("heic", OutputFormat::Heic, "image/heic"),
-    ("avif", OutputFormat::Avif, "image/avif"),
-    ("gif", OutputFormat::Gif, "image/gif"),
+pub const OUTPUTS: &[(&str, OutputFormat)] = &[
+    ("jpg", OutputFormat::Jpeg),
+    ("jpeg", OutputFormat::Jpeg),
+    ("png", OutputFormat::Png),
+    ("webp", OutputFormat::Webp),
+    ("heic", OutputFormat::Heic),
+    ("avif", OutputFormat::Avif),
+    ("gif", OutputFormat::Gif),
 ];
 
 /// `storage-inputs`: the types previewed from the file itself.
@@ -81,6 +79,23 @@ const LOGOS: &[(&str, &str)] = &[
     ("video/x-msvideo", "storage/logos/video.png"),
     ("video/x-ms-wmv", "storage/logos/video.png"),
 ];
+
+/// Admits the previews that render at once by the memory they need: the container's, or the
+/// machine's without a limit.
+static MEMORY: LazyLock<Admission> = LazyLock::new(|| {
+    let memory = utopia_system::memory_use();
+    tracing::info!(limit = ?memory.map(|memory| memory.limit), "preview rendering memory");
+    Admission::new(utopia_system::memory_use)
+});
+
+/// A separate budget for stored bytes, decoded source bytes, and the header's copy.
+const SOURCE_UNIT: usize = 1024;
+static SOURCES: LazyLock<(Arc<Semaphore>, u32)> = LazyLock::new(|| {
+    let bytes = utopia_system::memory_use().map_or(256 << 20, |memory| memory.limit / 8);
+    let units = (bytes / SOURCE_UNIT as u64).clamp(1, u64::from(u32::MAX));
+    let units = units.min(Semaphore::MAX_PERMITS as u64) as u32;
+    (Arc::new(Semaphore::new(units as usize)), units)
+});
 
 /// `Autogravity\Detector::CACHE_TTL`: 180 days.
 const AUTO_GRAVITY_CACHE_TTL: i64 = 15_552_000;
@@ -158,7 +173,7 @@ pub const ROUTE: Route = appwrite_core::route!(
         // The action keeps its cache itself (see `response_cache`); `cache.negotiate` still
         // resolves `output=auto` (`Context::negotiated_params`).
         contract: Some(&SDK),
-        cache_negotiate: &[("output", OUTPUTS_AUTO)],
+        cache_negotiate: &[("output", response_cache::NEGOTIATED)],
         ..LABELS
     },
     action: action,
@@ -182,6 +197,10 @@ const LOADS: &str = "storage.cache.operations.load";
 /// attribute `storage.timing.rendering_seconds`; this histogram exports as
 /// `storage_timing_rendering_seconds`.
 const RENDERING: &str = "storage.timing.rendering";
+
+/// How long a preview waited for memory before it rendered, in seconds: exports as
+/// `storage_timing_rendering_wait_seconds`, with [`RENDERING`]'s buckets.
+const WAITING: &str = "storage.timing.rendering.wait";
 
 /// The bounds of [`RENDERING`]'s buckets, in seconds.
 const RENDERING_BUCKETS: [f64; 14] = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0];
@@ -221,7 +240,7 @@ impl PreviewRequest {
         )?);
         let rotation = int(context, "rotation", 0, &Range::new(-360, 360))?;
         let background = context.optional_str("background", "", &HexColor)?.unwrap_or_default();
-        let outputs: Vec<&str> = OUTPUTS.iter().map(|(name, _, _)| *name).chain(["auto"]).collect();
+        let outputs: Vec<&str> = OUTPUTS.iter().map(|(name, _)| *name).chain(["auto"]).collect();
         let output = context.optional_str("output", "", &WhiteList::strict(&outputs))?.unwrap_or_default();
         // Read by the `resourceToken` resource; validated as declared.
         context.optional_str("token", "", &Text::new(512))?;
@@ -282,23 +301,23 @@ fn resolve_output(
     if name.is_empty() {
         let mut ext = extension(source_path);
         // An extension that is not an output, and none at all, fall back to `jpg`.
-        if !ext.is_empty() && !OUTPUTS.iter().any(|(candidate, _, _)| *candidate == ext) {
+        if !ext.is_empty() && !OUTPUTS.iter().any(|(candidate, _)| *candidate == ext) {
             ext = "jpg".to_owned();
         }
         name = if ext.is_empty() {
-            OUTPUTS.iter().find(|(_, _, mime)| *mime == source_mime).map_or("jpg", |(n, _, _)| *n).to_owned()
+            OUTPUTS.iter().find(|(_, format)| format.mime_type() == source_mime).map_or("jpg", |(n, _)| *n).to_owned()
         } else {
             ext
         };
     }
 
-    let (_, format, mime) = OUTPUTS
+    let (_, format) = OUTPUTS
         .iter()
-        .find(|(candidate, _, _)| *candidate == name)
+        .find(|(candidate, _)| *candidate == name)
         .copied()
         .ok_or_else(|| Error::new(ErrorType::StorageFileTypeUnsupported))?;
 
-    Ok(OutputSpec { format, mime, negotiated: is_negotiated })
+    Ok(OutputSpec { format, mime: format.mime_type(), negotiated: is_negotiated })
 }
 
 /// The action, noting in `load` whether the cache entry was a hit or a miss.
@@ -310,7 +329,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
     let key = response_cache::identifier(
         context.request.uri(),
         &response_cache::keyed(context.request.params(), &negotiated),
-        CACHE_PARAMS,
+        Some(CACHE_PARAMS),
         context.request.header_or_empty("x-appwrite-project"),
     );
     let store = Store::of(&context.state.config.storage_cache, &context.project.id, &key)?;
@@ -325,9 +344,6 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
     let mut req = PreviewRequest::parse(context)?;
     let db = context.db()?;
     let (bucket, file) = contents::file(context, &db, &req.bucket_id, &req.file_id, true).await?;
-    if encryption::project_keyed(&file) {
-        return Err(refuse(context, contents::ProjectKey));
-    }
 
     let mime = file.string_or_empty(file_attr::MIME_TYPE);
     let use_logo =
@@ -339,8 +355,19 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
     }
 
     let output = resolve_output(&req.output, &negotiated, logo_relative.unwrap_or(&file_path), &mime)?;
-    let source = load_source(context, &file, &file_path, logo_relative).await?;
-    let data = render_preview(context, &req, source, output.format).await?;
+    let auto_gravity = req.gravity == "auto";
+    let input = reserve_source(context, &file, logo_relative, auto_gravity, false).await?;
+    let (source, input) = match load_source(context, &file, &file_path, logo_relative, &input).await {
+        Ok(source) => (source, input),
+        Err(error) if input.retry_at_limit && error.kind == ErrorType::StorageInvalidFileSize => {
+            // Release both the first attempt's buffers and its permit before waiting to retry.
+            drop(input);
+            let input = reserve_source(context, &file, logo_relative, auto_gravity, true).await?;
+            (load_source(context, &file, &file_path, logo_relative, &input).await?, input)
+        }
+        Err(error) => return Err(error),
+    };
+    let data = render_preview(context, &req, source, output.format, input.permit).await?;
 
     // A console user's view does not count as a transformation.
     if !privileged && !shadow {
@@ -373,70 +400,123 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
     Ok(response)
 }
 
+async fn reserve_source(
+    context: &Context,
+    file: &Document,
+    logo: Option<&str>,
+    auto_gravity: bool,
+    at_limit: bool,
+) -> Result<contents::PreviewRead> {
+    let (hint, decoded_limit, stored_limit, encrypted, compressed) = if let Some(logo) = logo {
+        let path = context.state.config.asset(&format!("app/config/{logo}"));
+        let metadata = utopia_async::fs::metadata(&path).await.map_err(source_error)?;
+        let size = usize::try_from(metadata.len()).map_err(|_| Error::new(ErrorType::StorageInvalidFileSize))?;
+        (size, size, size, false, false)
+    } else {
+        const MARGIN: usize = 1 << 20;
+        let positive = |size| usize::try_from(size).ok().filter(|size| *size > 0);
+        let limit = usize::try_from(preview_limit()).unwrap_or_default();
+        let encrypted = !file.string_or_empty(file_attr::OPENSSL_CIPHER).is_empty();
+        let compressed = matches!(file.string_or_empty(file_attr::ALGORITHM).as_str(), "gzip" | "zstd");
+        // Compression and encryption can add framing bytes to an input at the preview limit.
+        let stored_limit =
+            if encrypted || compressed { limit.saturating_add(MARGIN.max(limit.div_ceil(128))) } else { limit };
+        // Upload finalization and older rows can record different lengths. Start with a
+        // reservation covering both, then retry with the full bounds if the hint is too small.
+        let original = contents::int(file, file_attr::SIZE_ORIGINAL, 0);
+        let actual = contents::int(file, file_attr::SIZE_ACTUAL, 0);
+        let hint =
+            positive(original.max(actual)).map_or(stored_limit, |size| size.saturating_add(MARGIN).min(stored_limit));
+        (hint, limit, stored_limit, encrypted, compressed)
+    };
+    let hint = if at_limit { stored_limit } else { hint };
+    let copies = hint.saturating_mul(if auto_gravity { 3 } else { 2 });
+    let decoded = if compressed { hint.saturating_mul(if encrypted { 4 } else { 3 }) } else { copies };
+    let (semaphore, capacity) = &*SOURCES;
+    // Like a large canvas at the render gate, a large source can use the lane alone.
+    let permits = copies.max(decoded).div_ceil(SOURCE_UNIT).clamp(1, *capacity as usize);
+    let permit = semaphore
+        .clone()
+        .acquire_many_owned(permits as u32)
+        .await
+        .map_err(|error| Error::internal(error.to_string()))?;
+    Ok(contents::PreviewRead {
+        stored_limit: hint,
+        decoded_limit: decoded_limit.min(hint),
+        retry_at_limit: hint < stored_limit,
+        permit: Arc::new(permit),
+    })
+}
+
+fn source_error(error: std::io::Error) -> Error {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        Error::new(ErrorType::StorageFileNotFound)
+    } else {
+        Error::internal(error.to_string())
+    }
+}
+
 async fn load_source(
     context: &Context,
     file: &Document,
     file_path: &str,
     logo_relative: Option<&'static str>,
+    input: &contents::PreviewRead,
 ) -> Result<Bytes> {
     if let Some(relative) = logo_relative {
         let logo_path = context.state.config.asset(&format!("app/config/{relative}"));
-        let bytes = utopia_async::fs::read(&logo_path).await.map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                Error::new(ErrorType::StorageFileNotFound)
-            } else {
-                Error::internal(error.to_string())
-            }
-        })?;
-        return Ok(Bytes::from(bytes));
+        let bytes = utopia_async::fs::read(&logo_path).await.map_err(source_error)?;
+        return input.check(Bytes::from(bytes));
     }
-    let device = crate::device::files(&context.project.id).map_err(contents::storage_error)?;
-    if !device.exists(file_path).await.map_err(contents::storage_error)? {
-        return Err(Error::new(ErrorType::StorageFileNotFound));
-    }
-    contents::whole(context, device, file, file_path).await
+    let device = crate::device::files(&context.project.id)?;
+    contents::whole(context, device, file, file_path, input).await
 }
 
-/// Decodes, transforms, and encodes `source` off the async runtime.
+/// Reads the header of `source`, then decodes, transforms and encodes it, both off the async
+/// runtime.
 ///
-/// The common path (`gravity != "auto"`) runs decode + transform + encode in a single
-/// `spawn_blocking` hop. `gravity == "auto"` decodes on the blocking pool first so aspect-ratio
-/// and EXIF orientation are available before the async autogravity HTTP request.
-async fn render_preview(context: &Context, req: &PreviewRequest, source: Bytes, format: OutputFormat) -> Result<Bytes> {
-    let image_limits = limits();
+/// The header gives the size, format and EXIF orientation without decoding a pixel, so the focus
+/// of `gravity == "auto"` is asked for before any memory is taken. The pixels are decoded in
+/// `encode`, which runs once [`MEMORY`] has room for what the preview needs.
+async fn render_preview(
+    context: &Context,
+    req: &PreviewRequest,
+    source: Bytes,
+    format: OutputFormat,
+    source_permit: Arc<utopia_async::sync::OwnedSemaphorePermit>,
+) -> Result<Bytes> {
     let quality = req.quality;
-    let rendering = std::time::Instant::now();
+    let header = source.clone();
+    let header_permit = source_permit.clone();
+    let canvas = utopia_async::spawn_blocking(move || {
+        let _permit = header_permit;
+        Canvas::decode(&header, limits())
+    })
+    .await
+    .map_err(|error| Error::internal(error.to_string()))?
+    .map_err(|error| map_image_error(error, declared(&source)))?;
+    let focus = if req.gravity == "auto" { resolve_auto_focus(context, req, &canvas, &source).await? } else { None };
+    let canvas = canvas.apply(req.transform(focus)).map_err(|error| map_image_error(error, declared(&source)))?;
+    // Keep the source reservation until the render reservation covers the canvas.
+    let size = (canvas.width(), canvas.height());
+    drop(source);
 
-    let rendered = if req.gravity != "auto" {
-        let transform = req.transform(None);
-        let bytes = source.clone();
-        utopia_async::spawn_blocking(move || -> utopia_image::Result<Vec<u8>> {
-            Canvas::decode(&bytes, image_limits)?.apply(transform)?.encode(format, quality)
+    let asked = std::time::Instant::now();
+    let rendered = MEMORY
+        .run(canvas.memory(format), move || {
+            drop(source_permit);
+            let waited = asked.elapsed();
+            let rendering = std::time::Instant::now();
+            (canvas.encode(format, quality), waited, rendering.elapsed())
         })
-        .await
-        .map_err(|error| Error::internal(error.to_string()))?
-    } else {
-        let bytes = source.clone();
-        let canvas = utopia_async::spawn_blocking(move || Canvas::decode(&bytes, image_limits))
-            .await
-            .map_err(|error| Error::internal(error.to_string()))?
-            .map_err(|error| map_image_error(error, &source))?;
+        .await?;
 
-        let focus = resolve_auto_focus(context, req, &canvas, &source).await?;
-        let transform = req.transform(focus);
-        utopia_async::spawn_blocking(move || canvas.apply(transform)?.encode(format, quality))
-            .await
-            .map_err(|error| Error::internal(error.to_string()))?
-    };
-
-    match rendered {
-        Ok(data) => {
-            let histogram = context.state.telemetry.histogram(RENDERING, Some("s"), None, Some(&RENDERING_BUCKETS));
-            histogram.record(rendering.elapsed().as_secs_f64(), &[]);
-            Ok(Bytes::from(data))
-        }
-        Err(error) => Err(map_image_error(error, &source)),
-    }
+    let histogram = |name| context.state.telemetry.histogram(name, Some("s"), None, Some(&RENDERING_BUCKETS));
+    let (rendered, waited, rendering) = rendered;
+    histogram(WAITING).record(waited.as_secs_f64(), &[]);
+    let data = rendered.map_err(|error| map_image_error(error, size))?;
+    histogram(RENDERING).record(rendering.as_secs_f64(), &[]);
+    Ok(Bytes::from(data))
 }
 
 async fn resolve_auto_focus(
@@ -466,11 +546,16 @@ async fn resolve_auto_focus(
     Ok(None)
 }
 
-fn map_image_error(error: utopia_image::Error, source: &[u8]) -> Error {
+fn map_image_error(error: utopia_image::Error, size: (u32, u32)) -> Error {
     match error {
-        utopia_image::Error::LimitExceeded => resolution_exceeded(source),
+        utopia_image::Error::LimitExceeded => resolution_exceeded(size),
         other => Error::with_message(ErrorType::StorageFileTypeUnsupported, other.to_string()),
     }
+}
+
+/// The size `source`'s header declares; 0 by 0 when it cannot be read.
+fn declared(source: &[u8]) -> (u32, u32) {
+    Canvas::dimensions(source).unwrap_or((0, 0))
 }
 
 /// The init hook's hit: the cached bytes when the entry and its record exist and the caller
@@ -539,8 +624,7 @@ async fn hit(context: &mut Context, store: &Store, key: &str, negotiated: bool) 
         let mut updates = Document::default();
         updates.put(cache_attr::ACCESSED_AT, now.into());
         authorization.skip(db.update_document(schema::CACHE, log.id(), updates)).await?;
-        // Refreshes the entry's time, which the TTL reads.
-        store.save(key, &data).await;
+        store.refresh(key, &data).await;
     }
 
     let mime = log.string_or_empty(cache_attr::MIME_TYPE);
@@ -588,15 +672,14 @@ fn extension(path: &str) -> String {
 
 /// `storage-image-limits`: `_APP_IMAGES_LIMIT_WIDTH`, `_HEIGHT` and `_MEMORY`, each its
 /// default when unset or not positive.
-fn resolution_exceeded(source: &[u8]) -> Error {
-    let (width, height) = Canvas::dimensions(source).unwrap_or((0, 0));
+fn resolution_exceeded((width, height): (u32, u32)) -> Error {
     Error::with_message(
         ErrorType::StorageImageResolutionExceeded,
         format!("Image resolution {width}x{height} exceeds the maximum allowed for processing"),
     )
 }
 
-fn limits() -> Limits {
+pub fn limits() -> Limits {
     let limit = |name: &str, default: u64| {
         utopia_system::env(name)
             .map(|value| php_std::format::str_to_float(value.trim().as_bytes()) as i64)

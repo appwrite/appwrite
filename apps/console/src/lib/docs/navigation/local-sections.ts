@@ -124,6 +124,10 @@ const DOCS_TOOLING_SECTION_NAV: DocsNavTree = [
             label: 'Zenflow',
             href: '/docs/tooling/ai/vibe-coding/zenflow',
           },
+          {
+            label: 'Autohive',
+            href: '/docs/tooling/ai/vibe-coding/autohive',
+          },
         ],
       },
       {

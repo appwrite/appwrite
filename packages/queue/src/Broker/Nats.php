@@ -145,6 +145,9 @@ class Nats implements Synchronous, Consumer\Streaming, Bounded
     // timeout, so the caller waits at most this plus one request timeout.
     private const float PUBLISH_RETRY_BUDGET = 10.0;
 
+    // JetStream's error for a message whose id it is still storing from an earlier attempt.
+    private const int ERR_DUPLICATE_IN_PROCESS = 10158;
+
     // Most stranded messages one maintain() moves per queue, so a backlog of them
     // is worked off over several intervals rather than holding the commands
     // connection for one long sweep.
@@ -368,8 +371,6 @@ class Nats implements Synchronous, Consumer\Streaming, Bounded
         private readonly ?int $maxWaiting = null,
         private readonly ?float $inactiveThreshold = null,
         private readonly Provisioning $provisioning = Provisioning::Ensure,
-        // How an envelope is written and read; see Codec\Compat before changing
-        // it on a stream that already holds messages.
         private readonly Codec $codec = new Json(),
         private readonly float $releaseDelay = 5.0,
         private readonly float $strandedAfter = 60.0,
@@ -979,7 +980,7 @@ class Nats implements Synchronous, Consumer\Streaming, Bounded
      * Run a publish, repeating it while the failure says the server could not take
      * the message yet, rather than that it refused it.
      *
-     * Two failures say "yet". A socket the server has already closed -- an idle
+     * Three failures say "yet". A socket the server has already closed -- an idle
      * publisher whose pings went unanswered, or a server going away -- is found out
      * by the next publish in one of three shapes: the write fails, the write lands
      * and the PubAck never comes (a timeout), or the server's last word is a stale
@@ -987,7 +988,8 @@ class Nats implements Synchronous, Consumer\Streaming, Bounded
      * leads the stream: a server restarting, draining or being evicted. A single
      * immediate retry used to be all either got; it met the same server still going
      * away, and the message was dropped -- in production, an execution log lost
-     * behind an API 204.
+     * behind an API 204. And a message whose earlier attempt the stream is still
+     * storing: the next one learns whether it was.
      *
      * Retrying is safe because every envelope carries its own pid as msgId and the
      * work stream keeps a duplicate window (refused at construction if not positive),
@@ -1013,6 +1015,10 @@ class Nats implements Synchronous, Consumer\Streaming, Bounded
                 return $publish();
             } catch (NoRespondersException $error) {
                 // The server answered; no stream did. Nothing to rebuild, only to wait.
+            } catch (JetStreamException $error) {
+                if ($error->apiError?->errCode !== self::ERR_DUPLICATE_IN_PROCESS) {
+                    throw $error;
+                }
             } catch (ConnectionException|ProtocolException $error) {
                 if (!$this->lostConnection($error) || !$reconnect()) {
                     throw $error;
@@ -1058,10 +1064,8 @@ class Nats implements Synchronous, Consumer\Streaming, Bounded
      *
      * A header rather than something in the envelope, so a consumer can read it
      * without first decoding the bytes it describes -- including one in another
-     * language, and one reading the stream through a tool rather than this
-     * library. {@see Codec\Compat} still sniffs on the way in: messages
-     * published before this release carry no header at all, and the dead stream
-     * keeps them indefinitely.
+     * language, and one reading the stream directly. JSON messages written
+     * before this header was introduced are still decoded from their bytes.
      *
      * A fresh instance per message: JetStream::publish() writes Nats-Msg-Id into
      * whatever Headers it is handed, so a shared one would carry another

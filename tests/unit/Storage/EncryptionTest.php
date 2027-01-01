@@ -11,10 +11,13 @@ use Appwrite\Storage\Encryption;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
+use Utopia\Database\Adapter;
 use Utopia\Database\Adapter\Memory;
+use Utopia\Database\Adapter\SQLite;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Profiler\Log;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Psr7\Stream;
 use Utopia\Storage\Cipher;
@@ -44,7 +47,18 @@ final class EncryptionTest extends TestCase
         \putenv('_APP_OPENSSL_KEY_V1=first-key');
         \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
 
-        $this->dbForPlatform = (new Database(new Memory(), new Cache(new MemoryCache())))
+        $this->start(new Memory());
+
+        $this->root = \sys_get_temp_dir() . '/storage-encryption-test-' . \bin2hex(\random_bytes(4));
+        $this->device = new Local($this->root);
+    }
+
+    /**
+     * A platform database on the adapter, with the collections project keys are read from.
+     */
+    private function start(Adapter $adapter): void
+    {
+        $this->dbForPlatform = (new Database($adapter, new Cache(new MemoryCache())))
             ->setDatabase('appwrite')
             ->setNamespace('files')
             ->setAuthorization(new Authorization());
@@ -63,9 +77,6 @@ final class EncryptionTest extends TestCase
         ));
 
         $this->projectKeys = new Keys($this->dbForPlatform, new Env());
-
-        $this->root = \sys_get_temp_dir() . '/storage-encryption-test-' . \bin2hex(\random_bytes(4));
-        $this->device = new Local($this->root);
     }
 
     protected function tearDown(): void
@@ -85,55 +96,131 @@ final class EncryptionTest extends TestCase
         ];
         $file = $this->store($this->file('photo', $envelope), $cipher, 'pixels');
 
-        $this->assertSame('pixels', $this->read($file, $this->bucket('3'), $project));
+        $this->assertSame('pixels', $this->read($file, $project));
         $this->assertTrue($this->row('7-1')->isEmpty(), 'Reading a file wrapped by the master key creates no project key');
     }
 
     public function testAKeyWrappedByTheProjectKeyDecrypts(): void
     {
         $project = $this->project('7');
-        $bucket = $this->bucket('3');
-        [$envelope, $cipher] = $this->wrap($project, $bucket, 'photo');
+        [$envelope, $cipher] = $this->wrap($project);
         $file = $this->store($this->file('photo', $envelope), $cipher, 'pixels');
 
-        $this->assertSame('pixels', $this->read($file, $bucket, $project));
+        $this->assertSame('pixels', $this->read($file, $project));
     }
 
-    public function testAKeyCopiedToAnotherBucketDoesNotUnwrap(): void
+    public function testANewKeyIsWrappedByTheProjectKeyAndRoundTrips(): void
     {
-        $project = $this->project('7');
-        [$envelope] = $this->wrap($project, $this->bucket('3'), 'photo');
+        $project = $this->keyedProject('7');
 
-        $this->assertDoesNotUnwrap($envelope, $project, $this->bucket('4'), 'photo');
+        $envelope = Encryption::create($this->projectKeys, $project);
+
+        $this->assertSame(['key', 'projectKey'], \array_keys($envelope));
+        $this->assertSame('7:1', $envelope['projectKey']);
+
+        $file = $this->store($this->file('photo', $envelope), Encryption::cipher($envelope, $this->projectKeys, $project, 'photo'), 'pixels');
+
+        $this->assertSame('pixels', $this->read($file, $project));
     }
 
-    public function testAKeyCopiedToAnotherFileDoesNotUnwrap(): void
+    public function testANewKeyOfAProjectWithoutAKeyIsRefused(): void
     {
         $project = $this->project('7');
-        [$envelope] = $this->wrap($project, $this->bucket('3'), 'photo');
 
-        $this->assertDoesNotUnwrap($envelope, $project, $this->bucket('3'), 'other');
+        try {
+            Encryption::create($this->projectKeys, $project);
+            $this->fail('A file key was made for a project without a key');
+        } catch (Exception $error) {
+            $this->assertSame(Exception::GENERAL_SERVER_ERROR, $error->getType());
+            $this->assertStringContainsString('has no encryption key version', $error->getMessage());
+        }
+        $this->assertTrue($this->row('7-1')->isEmpty(), 'A write creates no project key');
+    }
+
+    public function testANewKeyIsWrappedByTheVersionTheProjectIsAt(): void
+    {
+        $project = $this->keyedProject('7');
+        $this->projectKeys->create($project, 2);
+        $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('projects', 'project7', new Document(['encryptionKeyVersion' => 2])));
+
+        $current = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projects', 'project7'));
+        $this->assertSame('7:2', Encryption::create($this->projectKeys, $current)['projectKey']);
+        $this->assertSame('7:1', Encryption::create($this->projectKeys, $project)['projectKey'], 'A project read before the rotation keeps its version, which still opens');
+    }
+
+    public function testANewKeyTakesItsVersionFromTheProjectWithoutReadingItsRow(): void
+    {
+        $this->start(new SQLite(new \PDO('sqlite::memory:', options: [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION])));
+        $project = $this->keyedProject('7');
+        $this->dbForPlatform->setProfiling(true);
+
+        $envelope = Encryption::create($this->projectKeys, $project);
+        Encryption::cipher($envelope, $this->projectKeys, $project, 'photo');
+
+        $this->assertSame('7:1', $envelope['projectKey']);
+        $this->assertSame([], $this->projectsQueries());
+    }
+
+    public function testAProjectReadWithoutItsVersionTakesItFromItsRow(): void
+    {
+        $this->start(new SQLite(new \PDO('sqlite::memory:', options: [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION])));
+        $this->keyedProject('7');
+        $this->dbForPlatform->setProfiling(true);
+
+        // Read with a select that left the version out, or cached before the project had a key
+        foreach ([[], ['encryptionKeyVersion' => 0]] as $version) {
+            $this->dbForPlatform->getProfiler()?->reset();
+            $project = new Document(['$id' => 'project7', '$sequence' => '7', ...$version]);
+
+            $this->assertSame('7:1', Encryption::create($this->projectKeys, $project)['projectKey']);
+            $this->assertCount(1, $this->projectsQueries());
+        }
+    }
+
+    public function testTheConsoleKeepsTheServerKey(): void
+    {
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+        $this->projectKeys->create($console, 1);
+
+        $envelope = Encryption::create($this->projectKeys, $console);
+
+        $this->assertSame(['key', 'version'], \array_keys($envelope));
+        $this->assertSame('1', $envelope['version']);
+        $this->assertArrayNotHasKey('projectKey', $envelope, 'Its own key, for its encrypted values, wraps no file key');
+    }
+
+    /**
+     * A file key is wrapped with no bound context: the same envelope opens for any file of its project.
+     */
+    public function testAKeyMovedToAnotherFileOfItsProjectUnwraps(): void
+    {
+        $project = $this->project('7');
+        [$envelope, $cipher] = $this->wrap($project);
+        $file = $this->store($this->file('photo', $envelope), $cipher, 'pixels');
+
+        $moved = Encryption::cipher($envelope, $this->projectKeys, $project, 'other');
+
+        $this->assertSame('pixels', $moved->decrypt((string) $this->device->read($file->getAttribute('path')), 0, true));
     }
 
     public function testAKeyCopiedToAnotherProjectDoesNotUnwrap(): void
     {
-        [$envelope] = $this->wrap($this->project('7'), $this->bucket('3'), 'photo');
+        [$envelope] = $this->wrap($this->project('7'));
         $other = $this->project('8');
         $this->projectKeys->create($other, 1);
 
-        $this->assertDoesNotUnwrap($envelope, $other, $this->bucket('3'), 'photo');
+        $this->assertDoesNotUnwrap($envelope, $other, 'photo');
         // Naming the other project's key does not help: the key it was wrapped with is project 7's
-        $this->assertDoesNotUnwrap(['projectKey' => '8:1'] + $envelope, $other, $this->bucket('3'), 'photo');
+        $this->assertDoesNotUnwrap(['projectKey' => '8:1'] + $envelope, $other, 'photo');
     }
 
     public function testAnEnvelopeWithOtherFieldsDoesNotUnwrap(): void
     {
         $project = $this->project('7');
-        $bucket = $this->bucket('3');
-        [$envelope] = $this->wrap($project, $bucket, 'photo');
+        [$envelope] = $this->wrap($project);
 
-        $this->assertDoesNotUnwrap($envelope + ['method' => 'aes-256-gcm'], $project, $bucket, 'photo');
-        $this->assertDoesNotUnwrap($envelope + ['version' => '1'], $project, $bucket, 'photo');
+        $this->assertDoesNotUnwrap($envelope + ['method' => 'aes-256-gcm'], $project, 'photo');
+        $this->assertDoesNotUnwrap($envelope + ['version' => '1'], $project, 'photo');
     }
 
     public function testAnEnvelopeWithAnyProjectKeyFieldNeverFallsBackToTheMasterKey(): void
@@ -143,20 +230,19 @@ final class EncryptionTest extends TestCase
 
         // As Rust does: a projectKey field, whatever its value, is a project envelope
         foreach ([null, '', 7, ['7', '1']] as $projectKey) {
-            $this->assertDoesNotUnwrap(['key' => $legacy['key'], 'projectKey' => $projectKey], $project, $this->bucket('3'), 'photo');
-            $this->assertDoesNotUnwrap($legacy + ['projectKey' => $projectKey], $project, $this->bucket('3'), 'photo');
+            $this->assertDoesNotUnwrap(['key' => $legacy['key'], 'projectKey' => $projectKey], $project, 'photo');
+            $this->assertDoesNotUnwrap($legacy + ['projectKey' => $projectKey], $project, 'photo');
         }
     }
 
     public function testRangesAndStreamsReadNewFilesSegmentBySegment(): void
     {
         $project = $this->project('7');
-        $bucket = $this->bucket('3');
-        [$envelope, $cipher] = $this->wrap($project, $bucket, 'video');
+        [$envelope, $cipher] = $this->wrap($project);
         // Three segments, the last one partial
         $plain = \random_bytes(Cipher::SEGMENT * 2 + 100);
         $file = $this->store($this->file('video', $envelope), $cipher, $plain);
-        $encryption = new Encryption($file, $bucket, $project, $this->projectKeys);
+        $encryption = new Encryption($file, $project, $this->projectKeys);
 
         $this->assertTrue($encryption->isSegmented());
         $this->assertSame(\substr($plain, Cipher::SEGMENT - 10, 20), $encryption->range($this->device, Cipher::SEGMENT - 10, Cipher::SEGMENT + 9));
@@ -171,22 +257,22 @@ final class EncryptionTest extends TestCase
     /**
      * @param array<string, mixed> $envelope
      */
-    private function assertDoesNotUnwrap(array $envelope, Document $project, Document $bucket, string $fileId): void
+    private function assertDoesNotUnwrap(array $envelope, Document $project, string $fileId): void
     {
         try {
-            Encryption::cipher($envelope, $this->projectKeys, $project, $bucket, $fileId);
-            $this->fail('The file key unwrapped outside the file it was created for');
+            Encryption::cipher($envelope, $this->projectKeys, $project, $fileId);
+            $this->fail('The file key unwrapped outside the project it was created for');
         } catch (Exception $error) {
             $this->assertSame(Exception::GENERAL_SERVER_ERROR, $error->getType());
         }
     }
 
     /**
-     * A file key wrapped by version 1 of the project's key, in the stored format: the envelope and the key.
+     * A file key wrapped by version 1 of the project's key with no additional authenticated data, in the stored format: the envelope and the key.
      *
      * @return array{array<string, string>, Cipher}
      */
-    private function wrap(Document $project, Document $bucket, string $fileId): array
+    private function wrap(Document $project): array
     {
         if ($this->row($project->getSequence() . '-1')->isEmpty()) {
             $this->projectKeys->create($project, 1);
@@ -194,8 +280,7 @@ final class EncryptionTest extends TestCase
         $key = \random_bytes(32);
         $iv = \random_bytes(12);
         $tag = '';
-        $aad = 'appwrite/file-key/1|' . $project->getSequence() . '|' . $bucket->getSequence() . '|' . $fileId;
-        $wrapped = \openssl_encrypt($key, 'aes-256-gcm', $this->projectKeys->get($project, 1), OPENSSL_RAW_DATA, $iv, $tag, $aad, 16);
+        $wrapped = \openssl_encrypt($key, 'aes-256-gcm', $this->projectKeys->get($project, 1), OPENSSL_RAW_DATA, $iv, $tag, '', 16);
 
         return [
             ['key' => \base64_encode($iv . $wrapped . $tag), 'projectKey' => $project->getSequence() . ':1'],
@@ -207,15 +292,26 @@ final class EncryptionTest extends TestCase
     {
         $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document([
             '$id' => 'project' . $sequence,
+            '$sequence' => $sequence,
             'encryptionKeyVersion' => 0,
         ])));
 
         return new Document(['$id' => 'project' . $sequence, '$sequence' => $sequence, 'encryptionKeyVersion' => 0]);
     }
 
-    private function bucket(string $sequence): Document
+    /**
+     * A project as creation makes it: key version 1, recorded on its row.
+     */
+    private function keyedProject(string $sequence): Document
     {
-        return new Document(['$id' => 'bucket' . $sequence, '$sequence' => $sequence]);
+        $project = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document([
+            '$id' => 'project' . $sequence,
+            '$sequence' => $sequence,
+            'encryptionKeyVersion' => 1,
+        ])));
+        $this->projectKeys->create($project, 1);
+
+        return $project;
     }
 
     /**
@@ -241,9 +337,21 @@ final class EncryptionTest extends TestCase
         return $file->setAttribute('sizeOriginal', \strlen($plain));
     }
 
-    private function read(Document $file, Document $bucket, Document $project): string
+    private function read(Document $file, Document $project): string
     {
-        return new Encryption($file, $bucket, $project, $this->projectKeys)->decrypt((string) $this->device->read($file->getAttribute('path')));
+        return new Encryption($file, $project, $this->projectKeys)->decrypt((string) $this->device->read($file->getAttribute('path')));
+    }
+
+    /**
+     * The statements run on the platform's `projects` table since profiling was turned on or reset.
+     *
+     * @return list<string>
+     */
+    private function projectsQueries(): array
+    {
+        $queries = \array_map(fn (Log $log): string => $log->query, $this->dbForPlatform->getProfiler()?->getLogs() ?? []);
+
+        return \array_values(\array_filter($queries, fn (string $query): bool => \str_contains($query, 'files_projects')));
     }
 
     private function row(string $id): Document

@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Tasks;
 
 use Appwrite\Event\Message\Messaging as MessagingMessage;
 use Appwrite\Event\Publisher\Messaging as MessagingPublisher;
+use Appwrite\Locking\Locks;
 use Appwrite\Schedule\Source;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
@@ -22,8 +23,7 @@ class ScheduleMessages extends Action
 {
     public const UPDATE_TIMER = 3; // seconds between reconciliations
 
-    /** @var callable(string, int, callable): mixed */
-    private $locks;
+    private Locks $locks;
 
     public function __construct()
     {
@@ -44,14 +44,14 @@ class ScheduleMessages extends Action
         return 'schedule-messages';
     }
 
-    public function action(MessagingPublisher $publisherForMessaging, callable $getIsResourceBlocked, Database $dbForPlatform, callable $getProjectDB, Telemetry $telemetry, callable $locks, Group $pools): void
+    public function action(MessagingPublisher $publisherForMessaging, callable $getIsResourceBlocked, Database $dbForPlatform, callable $getProjectDB, Telemetry $telemetry, Locks $locks, Group $pools): void
     {
         $this->locks = $locks;
 
         $source = new Source\Messages($dbForPlatform, $getProjectDB, $getIsResourceBlocked);
 
         // A Redis failure ends the loop that holds the connection; the pool drops it.
-        $pools->get('lock')->use(function (\Redis $redis) use ($source, $telemetry, $publisherForMessaging, $dbForPlatform): void {
+        $pools->get('lock')->use(function (\Redis $redis) use ($source, $telemetry, $publisherForMessaging, $dbForPlatform, $getIsResourceBlocked): void {
             $scheduler = new Scheduler(
                 source: $source,
                 store: new ClaimStore($redis, self::getName() . ':' . System::getEnv('_APP_REGION', 'default')),
@@ -68,7 +68,7 @@ class ScheduleMessages extends Action
                 },
             );
 
-            $scheduler->run(fn (array $occurrences): null => $this->dispatch($occurrences, $publisherForMessaging, $dbForPlatform));
+            $scheduler->run(fn (array $occurrences): null => $this->dispatch($occurrences, $publisherForMessaging, $dbForPlatform, $getIsResourceBlocked));
         });
 
         Span::init('schedule.messages.stopped');
@@ -88,7 +88,7 @@ class ScheduleMessages extends Action
             // Concurrent occurrences each carry their own project snapshot, so
             // every one of them reads the same stale accessedAt and would write
             // it. The lock keeps that to one write, as the request path does.
-            ($this->locks)(
+            $this->locks->withLock(
                 'lock:platform:projects:'.$project->getId().':accessedAt',
                 APP_PROJECT_ACCESS,
                 function () use ($dbForPlatform, $project, $now): void {
@@ -109,7 +109,7 @@ class ScheduleMessages extends Action
     /**
      * @param list<Occurrence> $occurrences
      */
-    private function dispatch(array $occurrences, MessagingPublisher $publisherForMessaging, Database $dbForPlatform): null
+    private function dispatch(array $occurrences, MessagingPublisher $publisherForMessaging, Database $dbForPlatform, callable $getIsResourceBlocked): null
     {
         $batch = \count($occurrences);
 
@@ -128,7 +128,21 @@ class ScheduleMessages extends Action
                 Span::add('occurrence.batch', $batch);
                 Span::add('occurrence.index', $index);
 
-                $this->updateProjectAccess($schedule['project'], $dbForPlatform);
+                // The schedule can outlive the project snapshot used to register it.
+                $project = $dbForPlatform->skipFilters(
+                    fn () => $dbForPlatform->getDocument('projects', $schedule['project']->getId()),
+                    \array_diff(APP_PROJECTS_SUBQUERIES, ['subQueryBlocks'])
+                );
+                if ($project->isEmpty() || $project->getSequence() !== $schedule['project']->getSequence()) {
+                    Span::add('message.skipped', 'project_not_found');
+                    continue;
+                }
+                if ($getIsResourceBlocked($project, RESOURCE_TYPE_MESSAGES, $schedule['resourceId'])) {
+                    Span::add('message.skipped', 'resource_blocked');
+                    continue;
+                }
+
+                $this->updateProjectAccess($project, $dbForPlatform);
 
                 $publisherForMessaging->enqueue(new MessagingMessage(
                     type: MESSAGE_SEND_TYPE_EXTERNAL,

@@ -92,10 +92,11 @@ fn jpeg(frame: &Frame, quality: Option<i64>) -> Result<Vec<u8>> {
 
 /// PNG: ImageMagick's PNG coder reads its quality (`zlib level * 10 + filter`)
 /// from the wand, never from the image, so the image quality `Image::output()`
-/// sets changes nothing: every PNG is written at the default 75, which is
-/// zlib level 7 with adaptive filtering.
+/// sets changes nothing here either. ImageMagick's default is zlib level 7 with
+/// adaptive filtering. Level 3 takes a quarter of the time for a photo, whose
+/// file grows by 3 to 5%.
 fn png(frame: &Frame) -> Result<Vec<u8>> {
-    let deflate = png::DeflateCompression::Level(7);
+    let deflate = png::DeflateCompression::Level(3);
     let filter = png::Filter::Adaptive;
     let mut out = Vec::new();
     {

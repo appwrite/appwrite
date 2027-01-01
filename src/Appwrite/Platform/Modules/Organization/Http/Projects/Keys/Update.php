@@ -72,6 +72,7 @@ class Update extends Action
             ->inject('team')
             ->inject('authorization')
             ->inject('apiKey')
+            ->inject('bearer')
             ->inject('auditContext')
             ->inject('request')
             ->callback($this->action(...));
@@ -90,6 +91,7 @@ class Update extends Action
         Document $team,
         Authorization $authorization,
         ?Key $apiKey,
+        ?object $bearer,
         AuditContext $auditContext,
         Request $request,
     ) {
@@ -103,16 +105,16 @@ class Update extends Action
             throw new Exception(Exception::KEY_CREATION_DENIED);
         }
 
+        // A key made through an OAuth2 token reaches no further than the grant behind it
+        if ($bearer !== null && !$bearer->mayCreate($apiKey?->getScopes() ?? [], $scopes, $expire)) {
+            throw new Exception(Exception::KEY_CREATION_DENIED, 'An OAuth2 token can only give a key scopes it holds and an expiry no later than its grant\'s.');
+        }
+
         $project = $this->getProject($projectId, $team, $dbForPlatform, $apiKey, self::SCOPE_WRITE);
 
         // The request may run through the console project; events and audits belong to the resolved project
         $queueForEvents->setProject($project);
         $auditContext->project = $project;
-        $key = $authorization->skip(fn () => $dbForPlatform->getDocument('keys', $keyId));
-
-        if ($key->isEmpty() || $key->getAttribute('resourceType', '') !== 'projects' || $key->getAttribute('resourceInternalId', '') !== $project->getSequence()) {
-            throw new Exception(Exception::KEY_NOT_FOUND);
-        }
 
         $updates = new Document([
             'name' => $name,
@@ -125,7 +127,31 @@ class Update extends Action
         }
 
         try {
-            $key = $authorization->skip(fn () => $dbForPlatform->updateDocument('keys', $key->getId(), $updates));
+            // Locked, so the key cannot be given more between the check and the write
+            $key = $authorization->skip(fn () => $dbForPlatform->withTransaction(function () use ($dbForPlatform, $project, $apiKey, $bearer, $keyId, $updates) {
+                $key = $dbForPlatform->getDocument('keys', $keyId, forUpdate: true);
+
+                if ($key->isEmpty() || $key->getAttribute('resourceType', '') !== 'projects' || $key->getAttribute('resourceInternalId', '') !== $project->getSequence()) {
+                    throw new Exception(Exception::KEY_NOT_FOUND);
+                }
+
+                // A key can change another key only if its own grant covers it
+                if ($apiKey !== null && !$apiKey->mayCreate(API_KEY_STANDARD, $key->getAttribute('scopes', []), $key->getAttribute('expire'))) {
+                    throw new Exception(Exception::KEY_CREATION_DENIED);
+                }
+
+                // An OAuth2 token can change a key only if its grant covers it
+                if ($bearer !== null && !$bearer->mayCreate($apiKey?->getScopes() ?? [], $key->getAttribute('scopes', []), $key->getAttribute('expire'))) {
+                    throw new Exception(Exception::KEY_CREATION_DENIED, 'An OAuth2 token can only change a key its grant covers.');
+                }
+
+                $key = $dbForPlatform->updateDocument('keys', $key->getId(), $updates);
+
+                // The cached project lists the key
+                $dbForPlatform->silent(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
+
+                return $key;
+            }));
         } catch (Duplicate) {
             throw new Exception(Exception::KEY_ALREADY_EXISTS);
         }

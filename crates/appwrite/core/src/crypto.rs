@@ -14,7 +14,8 @@
 use aes_gcm::aead::{AeadInPlace, KeyInit};
 use aes_gcm::{Aes128Gcm, Aes256Gcm, Nonce, Tag};
 use base64::Engine;
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use zeroize::Zeroizing;
 
@@ -32,7 +33,22 @@ struct Envelope {
     method: String,
     iv: String,
     tag: String,
+    #[serde(deserialize_with = "version")]
     version: String,
+}
+
+/// `(string) $value['version']`, as PHP turns a scalar into text: `2`, `2.0` and `"2"` name the
+/// same key, and so do `true` and `"1"`.
+fn version<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    match Value::deserialize(deserializer)? {
+        Value::String(version) => Ok(version),
+        Value::Bool(true) => Ok("1".to_owned()),
+        Value::Number(version) => match version.as_f64() {
+            Some(whole) if version.is_f64() && whole.fract() == 0.0 => Ok(format!("{whole:.0}")),
+            _ => Ok(version.to_string()),
+        },
+        _ => Err(D::Error::custom("the version names no key")),
+    }
 }
 
 /// Encrypts `plain` into the stored JSON document, recording the key's
@@ -57,9 +73,17 @@ pub fn encrypt(key: &str, version: &str, plain: &[u8]) -> String {
     serde_json::to_string(&envelope).expect("the envelope serializes")
 }
 
-/// The fields of a stored JSON document; `None` when it is not a JSON object.
+/// The fields of a stored JSON document; `None` when it has not the form of an encrypted value:
+/// it is not a JSON object, names no `method`, or has a list or an object for one of its fields.
+/// PHP throws on such a value, where one of this form that does not decrypt is `false`.
 pub fn fields(stored: &str) -> Option<Map<String, Value>> {
-    serde_json::from_str(stored).ok()
+    let fields: Map<String, Value> = serde_json::from_str(stored).ok()?;
+    // A value naming a project key has a form of its own.
+    let scalar = |name: &str| !matches!(fields.get(name), Some(Value::Array(_) | Value::Object(_)));
+    let formed = !matches!(fields.get("method"), None | Some(Value::Null | Value::Bool(false)))
+        && fields.get("method").and_then(Value::as_str) != Some("")
+        && ["data", "method", "iv", "tag"].into_iter().all(scalar);
+    (fields.contains_key("key") || formed).then_some(fields)
 }
 
 /// Decrypts a stored JSON document into the exact bytes it was made from, which need not be
@@ -90,26 +114,77 @@ pub fn decrypt_fields(fields: Map<String, Value>, keys: impl Fn(&str) -> Option<
     Some(buffer)
 }
 
-/// `openssl_decrypt($data, 'aes-256-gcm', $key, 0, $iv, $tag, $aad)`: the value encrypted
-/// with a project `key`, `data` being the base64 ciphertext ([`decode`]d as PHP reads it),
-/// authenticated with `aad`: the exact bytes, which need not be UTF-8. `None` when it does not open.
-pub fn open_with_project_key(key: &[u8; 32], data: &str, iv: &[u8; 12], tag: &[u8; 16], aad: &[u8]) -> Option<Vec<u8>> {
-    let mut buffer = decode(data.as_bytes())?;
+/// `openssl_decrypt($data, 'aes-256-gcm', $key, 0, $iv, $tag)`: the value encrypted with a
+/// project `key` and no additional authenticated data, `data` being the base64 ciphertext
+/// ([`decode`]d as PHP reads it): the exact bytes, which need not be UTF-8. `None` when it does
+/// not open.
+pub fn open_with_project_key(key: &[u8; 32], data: &str, iv: &[u8; 12], tag: &[u8; 16]) -> Option<Vec<u8>> {
+    open_bytes_with_project_key(key, decode(data.as_bytes())?, iv, tag)
+}
+
+/// [`open_with_project_key`] of raw `sealed` bytes.
+pub fn open_bytes_with_project_key(
+    key: &[u8; 32],
+    mut sealed: Vec<u8>,
+    iv: &[u8; 12],
+    tag: &[u8; 16],
+) -> Option<Vec<u8>> {
     Aes256Gcm::new(key.into())
-        .decrypt_in_place_detached(Nonce::from_slice(iv), aad, &mut buffer, Tag::from_slice(tag))
+        .decrypt_in_place_detached(Nonce::from_slice(iv), b"", &mut sealed, Tag::from_slice(tag))
         .ok()?;
-    Some(buffer)
+    Some(sealed)
+}
+
+/// `openssl_encrypt($plain, 'aes-256-gcm', $key, 0, $iv, $tag)`: the base64 ciphertext,
+/// the IV and the tag of the bytes `plain` encrypted with a project `key`, with no additional
+/// authenticated data.
+pub(crate) fn seal_with_project_key_iv(key: &[u8; 32], iv: &[u8; 12], plain: &[u8]) -> (String, [u8; 12], [u8; 16]) {
+    let mut buffer = plain.to_vec();
+    let tag = Aes256Gcm::new(key.into())
+        .encrypt_in_place_detached(Nonce::from_slice(iv), b"", &mut buffer)
+        .expect("AES-GCM encryption cannot fail for in-memory buffers");
+    let mut tag_bytes = [0u8; 16];
+    tag_bytes.copy_from_slice(&tag);
+    (base64::engine::general_purpose::STANDARD.encode(&buffer), *iv, tag_bytes)
+}
+
+/// `Wrapper\Env::wrap()`: `key` sealed with AES-256-GCM under `_APP_OPENSSL_KEY_V<version>`
+/// and authenticated with `context`, as base64 of IV, ciphertext and tag.
+pub fn wrap_project_key(key: &[u8; 32], version: &str, context: &str) -> Result<String, String> {
+    let master = master_key(version)?;
+    let mut iv = [0u8; 12];
+    iv.copy_from_slice(&utopia_auth::random_bytes(12));
+    wrap_key_iv(&master, &iv, key, context)
+}
+
+/// `key` sealed with AES-256-GCM under the 32-byte `wrapping` key and authenticated with `context`,
+/// as base64 of IV, ciphertext and tag.
+pub(crate) fn wrap_key_iv(wrapping: &[u8], iv: &[u8; 12], key: &[u8; 32], context: &str) -> Result<String, String> {
+    let mut sealed = Zeroizing::new(key.to_vec());
+    let tag = Aes256Gcm::new_from_slice(wrapping)
+        .map_err(|_| "Wrapping key is not 32 bytes.".to_owned())?
+        .encrypt_in_place_detached(Nonce::from_slice(iv), context.as_bytes(), &mut sealed)
+        .map_err(|_| "Failed to wrap key.".to_owned())?;
+    let mut bytes = iv.to_vec();
+    bytes.extend_from_slice(&sealed);
+    bytes.extend_from_slice(&tag);
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+/// `Wrapper\Env::master()`: `_APP_OPENSSL_KEY_V<version>`, 32 random bytes in base64.
+fn master_key(version: &str) -> Result<Zeroizing<Vec<u8>>, String> {
+    env_key(version)
+        .and_then(|master| base64::engine::general_purpose::STANDARD.decode(master.as_bytes()).ok())
+        .map(Zeroizing::new)
+        .filter(|master| master.len() == 32)
+        .ok_or_else(|| format!("_APP_OPENSSL_KEY_V{version} must be 32 random bytes in base64."))
 }
 
 /// `Wrapper\Env::unwrap()`: the project key sealed in `wrapped` (base64 of IV, ciphertext and
 /// tag) with AES-256-GCM under `_APP_OPENSSL_KEY_V<version>`, set to 32 random bytes in
 /// base64, and authenticated with `context`. Fails with `Wrapper\Env`'s messages.
 pub fn unwrap_project_key(wrapped: &str, version: &str, context: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-    let master = env_key(version)
-        .and_then(|master| base64::engine::general_purpose::STANDARD.decode(master.as_bytes()).ok())
-        .map(Zeroizing::new)
-        .filter(|master| master.len() == 32)
-        .ok_or_else(|| format!("_APP_OPENSSL_KEY_V{version} must be 32 random bytes in base64."))?;
+    let master = master_key(version)?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(wrapped.as_bytes())
         .ok()
@@ -212,6 +287,10 @@ pub fn key_version() -> String {
     utopia_system::env_or("_APP_OPENSSL_KEY_CURRENT", "1").into_owned()
 }
 
+/// `Wrapper\Env::VERSION`: the master key version every project key is wrapped with. Versions
+/// 1 and 2 encrypt data and never wrap.
+pub const WRAP_VERSION: &str = "3";
+
 /// Encrypts with the current key, `_APP_OPENSSL_KEY_V<current>`. A key that
 /// is not configured refuses to encrypt, with PHP's message.
 pub fn encrypt_env(plain: &[u8]) -> Result<String, String> {
@@ -226,6 +305,49 @@ pub fn encrypt_env(plain: &[u8]) -> Result<String, String> {
 mod tests {
     use super::*;
 
+    const VECTORS: &str = include_str!("../../../../tests/resources/encryption/project-key-vectors.json");
+
+    /// PHP's `Project\Cipher::encrypt()` and this seal give the same bytes for the same key,
+    /// IV and plain text: every vector PHP encrypted is reproduced exactly.
+    #[test]
+    fn seals_every_php_vector_byte_for_byte() {
+        let fixture: serde_json::Value = serde_json::from_str(VECTORS).unwrap();
+        let rows = fixture["projectKeys"].as_array().unwrap();
+        for vector in fixture["vectors"].as_array().unwrap() {
+            let stored: serde_json::Value = serde_json::from_str(vector["value"].as_str().unwrap()).unwrap();
+            let version: u64 = stored["key"].as_str().unwrap().rsplit_once(':').unwrap().1.parse().unwrap();
+            let row = rows
+                .iter()
+                .find(|row| row["projectInternalId"] == vector["projectInternalId"] && row["version"] == version)
+                .unwrap();
+            let key: [u8; 32] = hex::decode(row["key"].as_str().unwrap()).unwrap().try_into().unwrap();
+            let iv: [u8; 12] = hex::decode(vector["iv"].as_str().unwrap()).unwrap().try_into().unwrap();
+            let (data, _, tag) = seal_with_project_key_iv(&key, &iv, vector["plaintext"].as_str().unwrap().as_bytes());
+            assert_eq!(data, stored["data"].as_str().unwrap(), "{}", vector["name"]);
+            assert_eq!(hex::encode(tag), stored["tag"].as_str().unwrap(), "{}", vector["name"]);
+        }
+    }
+
+    /// A key wrapped here unwraps with the same master key and context, and with no other.
+    #[test]
+    fn wraps_project_keys_as_env_wrapper_does() {
+        let fixture: serde_json::Value = serde_json::from_str(VECTORS).unwrap();
+        let master = &fixture["masterKey"];
+        // SAFETY: the variable is only read by this test, with the fixture's value.
+        unsafe { std::env::set_var(master["variable"].as_str().unwrap(), master["value"].as_str().unwrap()) };
+        let row = &fixture["projectKeys"][0];
+        let key: [u8; 32] = hex::decode(row["key"].as_str().unwrap()).unwrap().try_into().unwrap();
+        let context = row["wrapContext"].as_str().unwrap();
+        let version = master["version"].as_str().unwrap();
+
+        // PHP's wrapped key opens here, and a key wrapped here opens to the same key.
+        assert_eq!(unwrap_project_key(row["wrappedKey"].as_str().unwrap(), version, context).unwrap().as_slice(), key);
+        let wrapped = wrap_project_key(&key, version, context).unwrap();
+        assert_ne!(wrapped, row["wrappedKey"].as_str().unwrap(), "a fresh IV each time");
+        assert_eq!(unwrap_project_key(&wrapped, version, context).unwrap().as_slice(), key);
+        assert!(unwrap_project_key(&wrapped, version, "appwrite/project-key/1|43|1").is_err());
+    }
+
     #[test]
     fn round_trip() {
         let stored = encrypt("your-secret-key", "1", b"hello/world");
@@ -239,6 +361,66 @@ mod tests {
     }
 
     #[test]
+    fn a_key_version_may_be_a_number() {
+        let stored = encrypt("next-key", "2", b"hello");
+        let keys = |version: &str| (version == "2").then(|| "next-key".to_owned());
+        let hello = Some(&b"hello"[..]);
+        for (version, plain) in [
+            ("2", hello),
+            ("2.0", hello),
+            ("2.5", None),
+            ("-2", None),
+            ("3", None),
+            ("true", None),
+            ("false", None),
+            ("null", None),
+            ("[2]", None),
+            (r#""2.0""#, None),
+        ] {
+            let stored = stored.replace(r#""version":"2""#, &format!(r#""version":{version}"#));
+            assert_eq!(decrypt(&stored, keys).as_deref(), plain, "{version}");
+        }
+        assert!(decrypt(&stored.replace(r#","version":"2""#, ""), keys).is_none());
+        // `(string) true` is `1`.
+        let first = encrypt("your-secret-key", "1", b"hello").replace(r#""version":"1""#, r#""version":true"#);
+        let keys = |version: &str| (version == "1").then(|| "your-secret-key".to_owned());
+        assert_eq!(decrypt(&first, keys).as_deref(), hello);
+    }
+
+    #[test]
+    fn a_value_that_does_not_decrypt_is_told_from_one_that_is_not_encrypted() {
+        // What PHP's `encrypt` filter throws on.
+        for stored in [
+            "private",
+            "",
+            "null",
+            "5",
+            "true",
+            r#""abc""#,
+            "[]",
+            "[1]",
+            "{}",
+            r#"{"data":"AAAA""#,
+            r#"{"data":"AAAA","iv":"","tag":"","version":"1"}"#,
+            r#"{"data":"AAAA","method":null,"iv":"","tag":"","version":"1"}"#,
+            r#"{"data":"AAAA","method":"","iv":"","tag":"","version":"1"}"#,
+            r#"{"data":[],"method":"aes-128-gcm","iv":"","tag":"","version":"1"}"#,
+            r#"{"data":"AAAA","method":"aes-128-gcm","iv":[],"tag":"","version":"1"}"#,
+        ] {
+            assert!(fields(stored).is_none(), "{stored}");
+        }
+        // What it reads as `false`, and a project key's value.
+        for stored in [
+            r#"{"data":"AAAA","method":"aes-128-gcm","iv":"zz","tag":"00","version":"1"}"#,
+            r#"{"method":"aes-128-gcm"}"#,
+            r#"{"data":1,"method":1,"iv":null,"tag":true,"version":[]}"#,
+            r#"{"data":"AAAA","iv":"","tag":"","key":"1:1"}"#,
+        ] {
+            assert!(fields(stored).is_some(), "{stored}");
+        }
+    }
+
+    #[test]
     fn round_trips_bytes_that_are_not_utf8() {
         let plain = b"\xff\xfe\x00 not utf-8 \xc3\x28";
         let stored = encrypt("your-secret-key", "1", plain);
@@ -248,18 +430,23 @@ mod tests {
     #[test]
     fn opens_project_key_values_byte_exact_and_lenient_base64() {
         let key = [7u8; 32];
-        let (iv, aad, plain) = ([1u8; 12], b"appwrite/1|42|users|secret", b"\xff\x00\xc3\x28");
-        let mut sealed = plain.to_vec();
-        let tag =
-            Aes256Gcm::new(&key.into()).encrypt_in_place_detached(Nonce::from_slice(&iv), aad, &mut sealed).unwrap();
-        let tag: [u8; 16] = tag.into();
-        let data = base64::engine::general_purpose::STANDARD.encode(&sealed);
-        assert_eq!(open_with_project_key(&key, &data, &iv, &tag, aad).as_deref(), Some(&plain[..]));
+        let (iv, plain) = ([1u8; 12], b"\xff\x00\xc3\x28");
+        let seal = |aad: &[u8]| {
+            let mut sealed = plain.to_vec();
+            let tag = Aes256Gcm::new(&key.into())
+                .encrypt_in_place_detached(Nonce::from_slice(&iv), aad, &mut sealed)
+                .unwrap();
+            (base64::engine::general_purpose::STANDARD.encode(&sealed), <[u8; 16]>::from(tag))
+        };
+        let (data, tag) = seal(b"");
+        assert_eq!(open_with_project_key(&key, &data, &iv, &tag).as_deref(), Some(&plain[..]));
         // `openssl_decrypt()` under options `0` reads base64 without its padding.
         let unpadded = data.trim_end_matches('=');
         assert_ne!(unpadded, data);
-        assert_eq!(open_with_project_key(&key, unpadded, &iv, &tag, aad).as_deref(), Some(&plain[..]));
-        assert!(open_with_project_key(&key, &data, &iv, &tag, b"appwrite/1|42|users|other").is_none());
+        assert_eq!(open_with_project_key(&key, unpadded, &iv, &tag).as_deref(), Some(&plain[..]));
+        // A value sealed with additional authenticated data is not this format.
+        let (bound, tag) = seal(b"appwrite/1|42|users|secret");
+        assert!(open_with_project_key(&key, &bound, &iv, &tag).is_none());
     }
 
     #[test]

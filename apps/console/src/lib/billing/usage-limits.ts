@@ -27,10 +27,31 @@ export type UsageLimit = {
   status: UsageLimitStatus
 }
 
-export function getUsageLimitStatus(percentage: number): UsageLimitStatus {
+/** Credits a normal review costs; keep in step with StrengthSelect and Cloud's billing. */
+const NORMAL_REVIEW_CREDITS = 50
+
+export function getUsageLimitStatus(
+  percentage: number,
+  approachingPercentage = USAGE_LIMIT_APPROACHING_PERCENTAGE,
+): UsageLimitStatus {
   if (percentage >= 100) return 'reached'
-  if (percentage >= USAGE_LIMIT_APPROACHING_PERCENTAGE) return 'approaching'
+  if (percentage >= approachingPercentage) return 'approaching'
   return 'ok'
+}
+
+/**
+ * Review credits go 50 at a time, so a small allowance would jump from under
+ * 80% to its cap: it is approaching once one normal review is left.
+ */
+export function getUsageLimitApproachingPercentage(
+  resourceId: string,
+  limit: number,
+): number {
+  if (resourceId !== 'reviewCredits') return USAGE_LIMIT_APPROACHING_PERCENTAGE
+  return Math.min(
+    USAGE_LIMIT_APPROACHING_PERCENTAGE,
+    ((limit - NORMAL_REVIEW_CREDITS) / limit) * 100,
+  )
 }
 
 /**
@@ -58,7 +79,10 @@ export function getUsageLimits(resources: UsageLimitSource[]): UsageLimit[] {
           limit,
           percentage,
           formatType: resource.formatType,
-          status: getUsageLimitStatus(percentage),
+          status: getUsageLimitStatus(
+            percentage,
+            getUsageLimitApproachingPercentage(resource.resourceId, limit),
+          ),
         },
       ]
     })

@@ -4,6 +4,7 @@ namespace Utopia\Cache\Adapter;
 
 use Throwable;
 use Utopia\Cache\Adapter;
+use Utopia\Cache\Adapter\Redis\TimeoutException;
 use Utopia\Cache\Exception\Unavailable;
 use Utopia\Cache\Feature;
 use Utopia\CircuitBreaker\CircuitBreaker as UtopiaCircuitBreaker;
@@ -171,14 +172,10 @@ class CircuitBreaker implements Adapter, Feature\Batchable, Feature\Telemetry, \
         return $this->adapter instanceof \Utopia\Cache\Feature\Versioned && $this->adapter->supportsVersioning();
     }
 
-    // OPEN and transport failures must throw, never masquerade as an evicted record.
     public function getVersion(string $key): string
     {
         /** @var string $result */
-        $result = $this->breaker->call(
-            open: fn (): never => throw new Unavailable('Versioned cache unavailable'),
-            close: fn (): string => $this->versionedAdapter()->getVersion($key),
-        );
+        $result = $this->versioned(fn (): string => $this->versionedAdapter()->getVersion($key));
 
         return $result;
     }
@@ -187,10 +184,7 @@ class CircuitBreaker implements Adapter, Feature\Batchable, Feature\Telemetry, \
     public function loadVersioned(string $key): array
     {
         /** @var array{version: string, value: mixed} $result */
-        $result = $this->breaker->call(
-            open: fn (): never => throw new Unavailable('Versioned cache unavailable'),
-            close: fn (): array => $this->versionedAdapter()->loadVersioned($key),
-        );
+        $result = $this->versioned(fn (): array => $this->versionedAdapter()->loadVersioned($key));
 
         return $result;
     }
@@ -199,12 +193,37 @@ class CircuitBreaker implements Adapter, Feature\Batchable, Feature\Telemetry, \
     public function compareAndSwap(string $key, array|string $data, string $hash, string $version): string|false
     {
         /** @var string|false $result */
-        $result = $this->breaker->call(
-            open: fn (): never => throw new Unavailable('Versioned cache unavailable'),
-            close: fn (): string|false => $this->versionedAdapter()->compareAndSwap($key, $data, $hash, $version),
-        );
+        $result = $this->versioned(fn (): string|false => $this->versionedAdapter()->compareAndSwap($key, $data, $hash, $version));
 
         return $result;
+    }
+
+    /**
+     * OPEN and transport failures must throw, never masquerade as an evicted record.
+     *
+     * @throws Unavailable without a previous exception when the breaker did not let the call through
+     */
+    private function versioned(callable $call): mixed
+    {
+        /** @var Throwable|null $failure */
+        $failure = null;
+
+        return $this->breaker->call(
+            open: function () use (&$failure): never {
+                $message = $failure instanceof TimeoutException ? 'Versioned cache timed out' : 'Versioned cache unavailable';
+
+                throw new Unavailable($message, previous: $failure);
+            },
+            close: function () use ($call, &$failure): mixed {
+                try {
+                    return $call();
+                } catch (Throwable $error) {
+                    $failure = $error;
+
+                    throw $error;
+                }
+            },
+        );
     }
 
     private function versionedAdapter(): \Utopia\Cache\Feature\Versioned

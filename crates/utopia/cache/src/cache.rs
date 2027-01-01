@@ -244,8 +244,8 @@ impl<A: Adapter + ?Sized> Cache<A> {
         Arc::as_ptr(&self.adapter).cast::<()>() as usize
     }
 
-    /// Drops the loads of `key` started ahead and not yet served: a write to it.
-    fn forget_ahead(&self, key: &str) {
+    /// Drops pending reads of `key` and its version in the current scope.
+    pub fn forget_ahead(&self, key: &str) {
         if ReadAhead::active() {
             ReadAhead::forget(self.address(), &self.key(key));
         }

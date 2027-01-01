@@ -4,6 +4,10 @@
 fn public_imports_resolve() {
     #[cfg(feature = "account")]
     use appwrite::account as _;
+    #[cfg(feature = "advisor")]
+    use appwrite::advisor as _;
+    #[cfg(feature = "alerts")]
+    use appwrite::alerts as _;
     #[cfg(feature = "core")]
     use appwrite::core as _;
     #[cfg(feature = "databases")]
@@ -16,6 +20,8 @@ fn public_imports_resolve() {
     use appwrite::locale as _;
     #[cfg(feature = "messaging")]
     use appwrite::messaging as _;
+    #[cfg(feature = "migrations")]
+    use appwrite::migrations as _;
     #[cfg(feature = "notifications")]
     use appwrite::notifications as _;
     #[cfg(feature = "php-std")]
@@ -32,6 +38,14 @@ fn public_imports_resolve() {
     use appwrite::sites as _;
     #[cfg(feature = "storage")]
     use appwrite::storage as _;
+    #[cfg(feature = "task-schedule-alerts")]
+    use appwrite::task_schedule_alerts as _;
+    #[cfg(feature = "task-schedule-executions")]
+    use appwrite::task_schedule_executions as _;
+    #[cfg(feature = "task-schedule-functions")]
+    use appwrite::task_schedule_functions as _;
+    #[cfg(feature = "task-schedule-messages")]
+    use appwrite::task_schedule_messages as _;
     #[cfg(feature = "task-stats-resources")]
     use appwrite::task_stats_resources as _;
     #[cfg(feature = "teams")]
@@ -96,8 +110,12 @@ fn public_imports_resolve() {
     use appwrite::utopia::user_agent as _;
     #[cfg(feature = "utopia-validators")]
     use appwrite::utopia::validators as _;
+    #[cfg(feature = "videos")]
+    use appwrite::videos as _;
     #[cfg(feature = "worker")]
     use appwrite::worker as _;
+    #[cfg(feature = "worker-functions")]
+    use appwrite::worker_functions as _;
 }
 
 // A re-export alone cannot supply the absolute paths emitted by procedural macros.

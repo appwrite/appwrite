@@ -12,43 +12,9 @@ RUN composer install --ignore-platform-reqs --optimize-autoloader \
     --no-plugins --no-scripts --prefer-dist \
     `if [ "$TESTING" != "true" ]; then echo "--no-dev"; fi`
 
-FROM appwrite/base:2.7.2@sha256:d40070536e51ea9595e963bb00e0f85b74d407c79faab240fa38b261804bcb29 AS ffmpeg
-
-# The FFmpeg line packages/video is written against (docs/design.md).
-# Alpine's apk ffmpeg is an older line.
-# GnuTLS gives ffmpeg its https protocol: the videos worker reads S3 sources over
-# a presigned URL, and without a TLS library ffmpeg has no https at all.
-# Cloned from the GitHub mirror at the release tag, like every other pinned source
-# the utopia libraries build; ffmpeg.org drops connections from CI runners.
-ARG FFMPEG_VERSION=8.1.2
-
-RUN apk add --no-cache \
-        build-base nasm pkgconf git \
-        x264-dev x265-dev libvpx-dev opus-dev lame-dev zlib-dev \
-        libtheora-dev libvorbis-dev gnutls-dev \
-    && git clone --depth 1 --branch "n${FFMPEG_VERSION}" https://github.com/FFmpeg/FFmpeg.git /tmp/ffmpeg \
-    && cd /tmp/ffmpeg \
-    && ./configure \
-        --prefix=/opt/ffmpeg \
-        --enable-gpl \
-        --enable-libx264 \
-        --enable-libx265 \
-        --enable-libvpx \
-        --enable-libopus \
-        --enable-libmp3lame \
-        --enable-libtheora \
-        --enable-libvorbis \
-        --enable-gnutls \
-        --disable-debug \
-        --disable-doc \
-        --disable-ffplay \
-    && make -j"$(nproc)" \
-    && make install \
-    && rm -rf /tmp/ffmpeg
-
 # The utopia extension, built against the base image's own PHP headers and
 # libheif so the ABI matches. The recipe is crates/extension/build.sh.
-FROM appwrite/base:2.7.2@sha256:d40070536e51ea9595e963bb00e0f85b74d407c79faab240fa38b261804bcb29 AS extension-toolchain
+FROM appwrite/base:2.7.5@sha256:e286f99d5a73379493388e42310bb3c194d39041b864bf80a24f2b1a82df5993 AS extension-toolchain
 
 WORKDIR /usr/local/src
 
@@ -61,9 +27,19 @@ FROM extension-toolchain AS spec-exporter
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
-# Cargo resolves the optional stats task in the appwrite manifest even for package builds.
+# Cargo resolves the optional tasks in the appwrite manifest even for package builds.
+COPY apps/task-schedule-alerts/Cargo.toml ./apps/task-schedule-alerts/
+COPY apps/task-schedule-alerts/src/lib.rs ./apps/task-schedule-alerts/src/
+COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
+COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
+COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
+COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
+COPY apps/task-schedule-messages/Cargo.toml ./apps/task-schedule-messages/
+COPY apps/task-schedule-messages/src/lib.rs ./apps/task-schedule-messages/src/
 COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
 COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
+COPY apps/worker-functions/Cargo.toml ./apps/worker-functions/
+COPY apps/worker-functions/src/lib.rs ./apps/worker-functions/src/
 # Use a dedicated cache so Cargo can build alongside the PHP extension.
 # The SDK tests run spec-routes and specs. Skip debug data and server optimizations.
 RUN --mount=type=cache,id=appwrite-spec-exporter,target=/usr/local/src/target \
@@ -72,14 +48,29 @@ RUN --mount=type=cache,id=appwrite-spec-exporter,target=/usr/local/src/target \
     && cargo build --locked --config profile.dev.debug=0 --config profile.dev.incremental=false -p appwrite-server \
     && cp target/debug/appwrite-rust /usr/local/bin/appwrite-rust
 
+# Published by route-exporter.yml, so a consumer need not compile the exporter.
+FROM scratch AS route-exporter
+
+COPY --from=spec-exporter /usr/local/bin/appwrite-rust /appwrite-rust
+
 FROM extension-toolchain AS extension-build
 
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
-# Cargo resolves the optional stats task in the appwrite manifest even for package builds.
+# Cargo resolves the optional tasks in the appwrite manifest even for package builds.
+COPY apps/task-schedule-alerts/Cargo.toml ./apps/task-schedule-alerts/
+COPY apps/task-schedule-alerts/src/lib.rs ./apps/task-schedule-alerts/src/
+COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
+COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
+COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
+COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
+COPY apps/task-schedule-messages/Cargo.toml ./apps/task-schedule-messages/
+COPY apps/task-schedule-messages/src/lib.rs ./apps/task-schedule-messages/src/
 COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
 COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
+COPY apps/worker-functions/Cargo.toml ./apps/worker-functions/
+COPY apps/worker-functions/src/lib.rs ./apps/worker-functions/src/
 
 # Stamped into phpversion('utopia') by the published image; empty here keeps the crate version.
 ARG UTOPIA_EXTENSION_VERSION=""
@@ -99,7 +90,7 @@ FROM scratch AS extension
 
 COPY --from=extension-build /usr/local/src/libutopia.so /utopia.so
 
-FROM appwrite/base:2.7.2@sha256:d40070536e51ea9595e963bb00e0f85b74d407c79faab240fa38b261804bcb29 AS base
+FROM appwrite/base:2.7.5@sha256:e286f99d5a73379493388e42310bb3c194d39041b864bf80a24f2b1a82df5993 AS base
 
 LABEL maintainer="team@appwrite.io"
 
@@ -113,24 +104,6 @@ ENV _APP_VERSION=$VERSION \
 RUN if [ "$DEBUG" == "true" ]; then \
     apk add boost boost-dev; \
     fi
-
-# Runtime libs for the source-built ffmpeg 8.1.2; mediainfo is unused by the
-# worker today (probe is ffprobe) but kept until that Dockerfile comment is retired.
-RUN apk add --no-cache \
-        mediainfo \
-        x264-libs \
-        x265-libs \
-        libvpx \
-        opus \
-        lame-libs \
-        libtheora \
-        libvorbis \
-        gnutls \
-        libstdc++ \
-    && rm -rf /var/cache/apk/*
-
-COPY --from=ffmpeg /opt/ffmpeg/bin/ffmpeg /usr/local/bin/ffmpeg
-COPY --from=ffmpeg /opt/ffmpeg/bin/ffprobe /usr/local/bin/ffprobe
 
 WORKDIR /usr/src/code
 
@@ -192,7 +165,6 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/schedule-functions && \
     chmod +x /usr/local/bin/schedule-executions && \
     chmod +x /usr/local/bin/schedule-messages && \
-    chmod +x /usr/local/bin/schedule-maintenance && \
     chmod +x /usr/local/bin/sdks && \
     chmod +x /usr/local/bin/specs && \
     chmod +x /usr/local/bin/ssl && \
@@ -210,11 +182,9 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/worker-certificates && \
     chmod +x /usr/local/bin/worker-databases && \
     chmod +x /usr/local/bin/worker-deletes && \
-    chmod +x /usr/local/bin/worker-maintenance && \
     chmod +x /usr/local/bin/worker-messaging && \
     chmod +x /usr/local/bin/worker-notifications && \
     chmod +x /usr/local/bin/worker-migrations && \
-    chmod +x /usr/local/bin/worker-videos && \
     chmod +x /usr/local/bin/worker-stats-resources && \
     chmod +x /usr/local/bin/worker-stats-usage
 
@@ -241,7 +211,7 @@ EXPOSE 80
 
 CMD [ "php", "app/http.php" ]
 
-FROM appwrite/base:2.7.2-xdebug@sha256:35a64f3f9343b9880e4641c5e9a98e197a90a89b72b2f661b27a29c48ccc7e65 AS xdebug
+FROM appwrite/base:2.7.5-xdebug@sha256:7d795c2d7a0df726e5cb2ef69132525b5b766c07fb5f7934c3a4168b8033e7b2 AS xdebug
 
 FROM base AS development
 

@@ -50,9 +50,7 @@ export function DowngradeFeedback({ value, onChange }: DowngradeFeedbackProps) {
       <div>
         <Label className="mb-2 block">{t('Feedback')}</Label>
         <p className="mb-4 text-[13px] text-muted-foreground">
-          {t(
-            "What wasn't working for you? Please share anything that influenced your decision to downgrade. This feedback helps us improve the platform.",
-          )}
+          {t("What's the main reason you're moving to Free?")}
         </p>
         <Label htmlFor="downgrade-message" className="text-[13px] font-medium">
           {t('Your feedback')} <span className="text-destructive">*</span>
@@ -76,7 +74,7 @@ export function DowngradeFeedback({ value, onChange }: DowngradeFeedbackProps) {
             className="mt-1.5 text-[13px] text-amber-700 dark:text-amber-400"
           >
             {t(
-              'Could you add a bit more detail? A sentence on what went wrong helps us fix it.',
+              'Could you add a bit more detail? For example, what changed for you?',
             )}
           </p>
         )}

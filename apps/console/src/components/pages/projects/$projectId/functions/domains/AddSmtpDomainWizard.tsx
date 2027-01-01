@@ -27,6 +27,7 @@ import {
   useCreateSmtpDomainRule,
   useProjectFunction,
   useProject,
+  useOrganizationPlan,
   useVerifyDomain,
   useDeleteDomain,
 } from '@/lib/react-query/hooks'
@@ -34,9 +35,11 @@ import {
   ensureApexDomainInOrganization,
   getDomainClaimReason,
   type DomainClaimReason,
+  isOrganizationDomainClaimError,
   isValidDomain,
 } from '@/lib/utils/proxy-domains'
 import {
+  isFunctionEmailAllowed,
   isFunctionEmailEnabled,
   suggestFunctionEmailLabel,
   type FunctionWithEmail,
@@ -45,9 +48,15 @@ import { useConsoleVariables } from '@/lib/react-query/hooks/console-variables'
 import type { SmtpProxyRule } from '@/lib/function-smtp-domain'
 import { toast } from 'sonner'
 import { useT } from '@/lib/i18n/translate'
-import { getErrorMessage } from '@/lib/utils/error-formatting'
+import {
+  getAppwriteErrorInfo,
+  getErrorMessage,
+} from '@/lib/utils/error-formatting'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import { isCloudProfile } from '@/lib/console-profiles'
+import {
+  getActiveProfileFeatures,
+  isCloudProfile,
+} from '@/lib/console-profiles'
 import { cn } from '@/lib/utils'
 
 type EmailDomainKind = 'appwrite' | 'custom'
@@ -69,6 +78,11 @@ export function AddSmtpDomainWizard() {
   const { data: func } = useProjectFunction(projectId, functionId)
   // Inbound email is Cloud-only.
   const { isCloud: enabled } = useConsoleProfile()
+  const { plan } = useOrganizationPlan(project?.teamId)
+  const emailAllowed = isFunctionEmailAllowed(
+    plan,
+    getActiveProfileFeatures().billing,
+  )
 
   const createMutation = useCreateSmtpDomainRule(projectId)
   const verifyMutation = useVerifyDomain(projectId, project?.region)
@@ -99,6 +113,7 @@ export function AddSmtpDomainWizard() {
   const [rule, setRule] = useState<SmtpProxyRule | null>(null)
   const [claimDomain, setClaimDomain] = useState<string | null>(null)
   const [claimReason, setClaimReason] = useState<DomainClaimReason>('pointed')
+  const [claimMessage, setClaimMessage] = useState('')
   const [registering, setRegistering] = useState(false)
 
   const fallbackPath = `/projects/${projectId}/functions/${functionId}/domains`
@@ -111,6 +126,7 @@ export function AddSmtpDomainWizard() {
   const emailEnabled = isFunctionEmailEnabled(
     func as FunctionWithEmail | undefined,
   )
+  const canAdd = emailEnabled && emailAllowed
 
   const leave = () => {
     navigate({
@@ -152,7 +168,7 @@ export function AddSmtpDomainWizard() {
     e.preventDefault()
     if (isPending) return
     if (effectiveKind === 'appwrite') {
-      if (!emailEnabled || !appwriteDomainValid) return
+      if (!canAdd || !appwriteDomainValid) return
       try {
         await createRule(appwriteDomain)
       } catch (err) {
@@ -170,7 +186,7 @@ export function AddSmtpDomainWizard() {
       setError(t('Please enter a valid domain'))
       return
     }
-    if (!emailEnabled) {
+    if (!canAdd) {
       return
     }
 
@@ -180,6 +196,12 @@ export function AddSmtpDomainWizard() {
         region: project?.region,
       })
     } catch (err: unknown) {
+      if (isOrganizationDomainClaimError(err)) {
+        setClaimReason('apex')
+        setClaimMessage(getAppwriteErrorInfo(err).message ?? '')
+        setClaimDomain(d)
+        return
+      }
       const e = err as { type?: string }
       if (e?.type !== 'domain_already_exists') {
         toast.error(getErrorMessage(err, 'Failed to register domain'))
@@ -205,10 +227,26 @@ export function AddSmtpDomainWizard() {
   const handleClaim = async () => {
     if (!claimDomain) return
     setVerificationError(null)
+    setRegistering(true)
     try {
+      if (claimReason === 'apex') {
+        await ensureApexDomainInOrganization(
+          project?.teamId ?? '',
+          claimDomain,
+          { region: project?.region },
+        )
+      }
       await createRule(claimDomain)
     } catch (err) {
+      const reason = getDomainClaimReason(err)
+      // The apex moved, and the rule asks for a record of its own.
+      if (claimReason === 'apex' && reason && reason !== 'apex') {
+        setClaimReason(reason)
+        return
+      }
       setVerificationError(domainVerificationError(t, err))
+    } finally {
+      setRegistering(false)
     }
   }
 
@@ -304,6 +342,8 @@ export function AddSmtpDomainWizard() {
           domain={claimDomain}
           reason={claimReason}
           projectId={projectId!}
+          organizationId={project?.teamId}
+          message={claimMessage}
           verificationError={verificationError}
         />
       </WizardLayout>
@@ -326,7 +366,7 @@ export function AddSmtpDomainWizard() {
             onClick={handleSubmit}
             disabled={
               isPending ||
-              !emailEnabled ||
+              !canAdd ||
               (effectiveKind === 'appwrite'
                 ? !appwriteDomainValid
                 : !domain.trim())
@@ -351,6 +391,9 @@ export function AddSmtpDomainWizard() {
             }
           }}
           emailEnabled={emailEnabled}
+          emailAllowed={emailAllowed}
+          emailLocked={!!plan && !emailAllowed}
+          orgId={project?.teamId}
           disabled={createMutation.isPending}
         />
         <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
@@ -402,7 +445,7 @@ export function AddSmtpDomainWizard() {
                   onValidChange={setAppwriteDomainValid}
                   baseDomain={emailDomain ?? ''}
                   placeholder="my-function"
-                  disabled={createMutation.isPending || !emailEnabled}
+                  disabled={createMutation.isPending || !canAdd}
                 />
                 <p className="text-[12px] text-muted-foreground">
                   {t(
@@ -428,7 +471,7 @@ export function AddSmtpDomainWizard() {
                     setError('')
                   }}
                   className={`font-mono mt-1.5 ${error ? 'border-destructive' : ''}`}
-                  disabled={createMutation.isPending || !emailEnabled}
+                  disabled={createMutation.isPending || !canAdd}
                 />
                 {error ? (
                   <p className="text-[11px] text-destructive mt-1">{error}</p>

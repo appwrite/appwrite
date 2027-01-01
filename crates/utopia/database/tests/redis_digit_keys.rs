@@ -12,7 +12,7 @@ use serde_json::json;
 use utopia_database::adapter::redis::Redis;
 use utopia_database::attribute::Attribute;
 use utopia_database::value::Value;
-use utopia_database::{Adapter, Change, Document};
+use utopia_database::{Adapter, Change};
 
 const DIGITS: &str = "digits";
 
@@ -55,7 +55,8 @@ async fn an_upsert_keeps_and_targets_the_all_digit_attributes() {
     let probe = probe_or_skip!();
     let adapter = database(&probe).await;
 
-    let change = Change::new(Document::empty(), doc(json!({"$id": "two", "333": "upserted", "$permissions": []})));
+    let stored = adapter.get_document(&collection(DIGITS), "two", vec![], false).await.unwrap();
+    let change = Change::new(stored, doc(json!({"$id": "two", "333": "upserted", "$permissions": []})));
     adapter.upserts().unwrap().upsert_documents(&collection(DIGITS), vec![change], None).await.unwrap();
     assert_eq!(values(&adapter, "two").await, expected("second", "nought", "upserted"));
 }

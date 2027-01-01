@@ -38,7 +38,8 @@
 //! | `Zone\File::import()`, `export()` | [`zone::import`], [`zone::export`] |
 //! | `Zone\Reader::read()` | [`zone::Reader::read`] (async) |
 //! | `Utopia\DNS\Batch` | none: [`zone::Reader`] awaits several [`Client`] queries at once |
-//! | `DNSSEC\Key`, `DNSSEC\Signer` | [`dnssec::Key`], [`dnssec::Signer`] |
+//! | `DNSSEC\Key`, `DNSSEC\PublicKey` | [`dnssec::Key`], [`dnssec::PublicKey`] |
+//! | `DNSSEC\Keyset`, `DNSSEC\Signer` | [`dnssec::Keyset`], [`dnssec::Signer`] |
 //! | `Utopia\DNS\Resolver` | [`resolver::Resolver`] |
 //! | `Resolver\Memory` | [`resolver::Memory`] |
 //! | `Resolver\Proxy`, `Cloudflare`, `Google` | [`resolver::Proxy`], [`resolver::Proxy::cloudflare`], [`resolver::Proxy::google`] |

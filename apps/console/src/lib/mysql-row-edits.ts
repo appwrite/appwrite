@@ -330,14 +330,20 @@ export function parseAndValidateMysqlCellInput(
     )
   }
 
-  if (meta.length != null && trimmed.length > meta.length) {
+  const value =
+    meta.typeId === 'text' ||
+    meta.typeId === 'varchar' ||
+    meta.typeId === 'char'
+      ? raw
+      : trimmed
+  if (meta.length != null && value.length > meta.length) {
     return {
       ok: false,
       error: `Maximum length is ${meta.length} characters.`,
     }
   }
 
-  return { ok: true, value: trimmed }
+  return { ok: true, value }
 }
 
 export function makeMysqlPendingEditKey(

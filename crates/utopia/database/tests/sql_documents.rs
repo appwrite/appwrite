@@ -1345,7 +1345,13 @@ mod upsert_new_document_operator {
             fx.adapter.create_document(&c, row("first", "a")).await.unwrap();
             let error = upsert_new(&fx, &c, "second", vec![("email", s("a"))]).await.unwrap_err();
             assert_eq!(error.kind(), Kind::Unique, "{engine:?} {shared}");
-            assert_eq!(error.previous().and_then(|e| e.driver_code()), Some(1242));
+            assert_eq!(error.previous().and_then(|e| e.driver_code()), Some(1062), "a create is a plain insert");
+            assert!(fx.adapter.get_document(&c, "second", vec![], false).await.unwrap().is_empty());
+
+            let gone = Change::new(row("second", "z"), row("second", "a"));
+            let error = Upserts::upsert_document(&fx.adapter, &c, gone).await.unwrap_err();
+            assert_eq!(error.kind(), Kind::Unique, "{engine:?} {shared}");
+            assert_eq!(error.previous().and_then(|e| e.driver_code()), Some(1242), "an update meets the guard");
             assert!(fx.adapter.get_document(&c, "second", vec![], false).await.unwrap().is_empty());
             assert_eq!(fx.adapter.get_document(&c, "first", vec![], false).await.unwrap().get("email"), Some(&s("a")));
 
@@ -1448,10 +1454,11 @@ mod upsert_document {
     async fn an_increase_adds_the_value_to_the_stored_one() {
         let (fx, c) = counters().await;
         for views in [2, 3] {
+            let old = fx.adapter.get_document(&c, "one", vec![], false).await.unwrap();
             Upserts::upsert_documents(
                 &fx.adapter,
                 &c,
-                vec![Change::new(Document::empty(), counter("one", "first", views))],
+                vec![Change::new(old, counter("one", "first", views))],
                 Some("views"),
             )
             .await
@@ -1464,14 +1471,10 @@ mod upsert_document {
     async fn without_an_increase_the_value_is_replaced() {
         let (fx, c) = counters().await;
         for views in [2, 3] {
-            Upserts::upsert_documents(
-                &fx.adapter,
-                &c,
-                vec![Change::new(Document::empty(), counter("one", "first", views))],
-                None,
-            )
-            .await
-            .unwrap();
+            let old = fx.adapter.get_document(&c, "one", vec![], false).await.unwrap();
+            Upserts::upsert_documents(&fx.adapter, &c, vec![Change::new(old, counter("one", "first", views))], None)
+                .await
+                .unwrap();
         }
         assert_eq!(stored(&fx, &c, "one").await, (s("first"), s("3")));
     }

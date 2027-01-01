@@ -1,10 +1,10 @@
 [package]
 name = "utopia-mongo"
 description = "MongoDB client: commands, CRUD, indexes, sessions and transactions with causal consistency, on the official driver."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository.workspace = true
 publish.workspace = true
 

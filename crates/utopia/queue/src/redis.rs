@@ -1,6 +1,7 @@
 //! A queue on Redis, as `Utopia\Queue\Broker\Redis` keeps it: the same keys, changed by the same
 //! Lua scripts (`redis/`, copied from `Broker/Redis/`), so PHP and Rust workers can share it.
 
+use std::borrow::Cow;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -12,6 +13,7 @@ use serde_json::value::RawValue;
 
 use crate::adaptive::{HINT_IO_TIMEOUT, HINT_TTL, Hint};
 use crate::consume::WAIT;
+use crate::json::{self, Plain, Text};
 use crate::{Delivery, Envelope, Error, Pull, Receipt, Result};
 
 /// The namespace every Appwrite queue runs under (`Utopia\Queue\Queue`'s default).
@@ -61,12 +63,18 @@ struct Stored {
 /// A claimed message's stored payload, as a sweep reads it to requeue it: the payload is kept as
 /// the bytes it was written with.
 #[derive(Deserialize)]
-struct Job<'a> {
+struct Job<T> {
     timestamp: i64,
     #[serde(default)]
     attempts: u64,
-    #[serde(borrow)]
-    payload: Option<&'a RawValue>,
+    payload: Option<T>,
+}
+
+fn job(stored: &[u8]) -> Option<Job<Text<'static>>> {
+    fn kept<T: Into<Text<'static>>>(Job { timestamp, attempts, payload }: Job<T>) -> Job<Text<'static>> {
+        Job { timestamp, attempts, payload: payload.map(Into::into) }
+    }
+    json::read::<Job<Box<RawValue>>>(stored).map(kept).or_else(|_| json::read::<Job<Plain>>(stored).map(kept)).ok()
 }
 
 /// `Broker\Redis::retryPayload()`: a fresh pid and timestamp, one more attempt.
@@ -75,7 +83,7 @@ struct Requeued<'a> {
     pid: String,
     queue: &'a str,
     timestamp: i64,
-    payload: &'a RawValue,
+    payload: Text<'a>,
     attempts: u64,
 }
 
@@ -172,7 +180,7 @@ impl Redis {
         let mut deliveries = Vec::new();
         let received = Instant::now();
         for raw in batch {
-            let Ok(stored) = serde_json::from_slice::<Stored>(&raw) else {
+            let Ok(stored) = json::read::<Stored>(&raw) else {
                 poison.push(raw);
                 continue;
             };
@@ -367,7 +375,7 @@ impl Redis {
             let job_key = self.message("jobs", &pid);
             let stored: Option<Vec<u8>> = redis::cmd("GET").arg(&job_key).query_async(commands).await?;
             let owner: Option<String> = redis::cmd("GET").arg(&owner_key).query_async(commands).await?;
-            let job = stored.as_deref().and_then(|stored| serde_json::from_slice::<Job>(stored).ok());
+            let job = stored.as_deref().and_then(job);
 
             let Some(job) = job else {
                 let Some(owner) = owner else {
@@ -390,19 +398,11 @@ impl Redis {
             }
 
             // PHP's Message reads a missing payload as an empty array.
-            let empty;
-            let payload = match job.payload {
-                Some(payload) => payload,
-                None => {
-                    empty = RawValue::from_string("[]".to_owned()).expect("valid JSON");
-                    &empty
-                }
-            };
             let requeue = serde_json::to_vec(&Requeued {
                 pid: crate::id::uniqid(),
                 queue: &self.queue,
                 timestamp: now(),
-                payload,
+                payload: job.payload.unwrap_or_else(|| Text::Read(Cow::Owned(serde_json::json!([])))),
                 attempts: job.attempts + 1,
             })
             .expect("an envelope serializes");

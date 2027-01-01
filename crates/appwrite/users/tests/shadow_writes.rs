@@ -9,16 +9,19 @@
 //! live one makes, and writes nothing: the databases, the cache, Redis and the broker are as
 //! they were, and no guard had anything to refuse.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
+use appwrite_core::bus::events::EmailVerified;
+use appwrite_core::bus::{Event, EventType, Listener, event};
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, BootError, BoxFuture, Hooks, Platform, State};
-use appwrite_core::queue::Broker;
+use appwrite_core::platform::{Backends, BootError, BoxFuture, Context, Hooks, Platform, State};
+use appwrite_core::queue::{Broker, PublishError};
 use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
 use http_body_util::BodyExt;
@@ -251,6 +254,7 @@ async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) {
             "projects",
             vec![
                 Attribute::string("name", 128),
+                Attribute::integer("encryptionKeyVersion"),
                 Attribute::string("database", 256),
                 Attribute::string("region", 128),
                 Attribute::string("teamInternalId", 64),
@@ -261,6 +265,7 @@ async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) {
         ))
         .await
         .unwrap();
+    project_keys(&platform).await;
     platform
         .create_collection(collection(
             "keys",
@@ -283,8 +288,11 @@ async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) {
     project.put("name", Value::from("Shadow"));
     project.put("database", Value::from("database_db_main"));
     project.put("region", Value::from("default"));
+    project.put("encryptionKeyVersion", Value::Int(1));
     let project = platform.create_document("projects", project).await.unwrap();
     let sequence = project.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    // Its key, made with it.
+    appwrite_core::database::project_keys::create(&platform, &sequence, "p1", 1).await.unwrap();
     let mut key = Document::default();
     key.put("$id", Value::from("k1"));
     key.put("resourceType", Value::from("projects"));
@@ -472,6 +480,8 @@ async fn seed_grace(db: &Database) {
                     ("emailVerification", Value::Bool(true)),
                     ("mfaRecoveryCodes", strings(&["aaaaaaaaaa", "bbbbbbbbbb"])),
                     ("prefs", r#"{"theme":"light"}"#.into()),
+                    ("password", "a-password-hash".into()),
+                    ("passwordUpdate", "2026-01-01T00:00:00.000+00:00".into()),
                 ],
             ),
         )
@@ -598,7 +608,7 @@ impl Recording {
 }
 
 impl Broker for Recording {
-    fn publish<'a>(&'a self, queue: &'a str, payload: &'a Json) -> BoxFuture<'a, Result<(), String>> {
+    fn publish<'a>(&'a self, queue: &'a str, payload: &'a Json) -> BoxFuture<'a, Result<(), PublishError>> {
         self.0.lock().unwrap().push((queue.to_owned(), payload.clone()));
         Box::pin(async { Ok(()) })
     }
@@ -610,6 +620,36 @@ impl Hooks for Supplying {
     fn broker<'a>(&'a self, _config: &'a Config) -> BoxFuture<'a, Result<Option<Arc<dyn Broker>>, BootError>> {
         let broker: Arc<dyn Broker> = self.0.clone();
         Box::pin(async move { Ok(Some(broker)) })
+    }
+
+    fn listeners(&self) -> Vec<Box<dyn Listener>> {
+        vec![Box::new(VerifiedEmails(self.0.clone()))]
+    }
+}
+
+/// Keeps the user of each `EmailVerified` among the jobs, as an edition's listener would queue it.
+struct VerifiedEmails(Arc<Recording>);
+
+impl Listener for VerifiedEmails {
+    fn name(&self) -> &'static str {
+        "verifiedEmails"
+    }
+
+    fn events(&self) -> &'static [EventType] {
+        const { &[event::<EmailVerified>()] }
+    }
+
+    fn handle<'a>(
+        &'a self,
+        _context: &'a mut Context,
+        event: &'a dyn Event,
+    ) -> BoxFuture<'a, appwrite_core::Result<()>> {
+        Box::pin(async move {
+            let event = (event as &dyn std::any::Any).downcast_ref::<EmailVerified>().unwrap();
+            assert_eq!(event.user.email_verification, Some(true));
+            self.0.0.lock().unwrap().push(("EmailVerified".to_owned(), json!(event.user.id)));
+            Ok(())
+        })
     }
 }
 
@@ -765,6 +805,7 @@ async fn platform(
         queue: Some(redis),
         pools: pools.clone(),
     };
+    let _turn = platform_turn();
     let state = State::with_backends(config, Arc::new(Supplying(jobs)), shadow, backends).await.unwrap();
     let state = state.with_telemetry(metrics);
     Platform::new(Arc::new(state)).module(&appwrite_users::Users)
@@ -1198,6 +1239,7 @@ async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it()
         ("POST", "/v1/users/u2/tokens", r#"{"length":3}"#),
         ("POST", "/v1/users/u2/tokens", r#"{"expire":59}"#),
         ("POST", "/v1/users/u2/jwts", r#"{"duration":3601}"#),
+        ("POST", "/v1/users/u2/jwts", r#"{"duration":0}"#),
         ("DELETE", "/v1/users/u2/mfa/authenticators/unknown", ""),
     ] {
         let denied = rig.dry_run(method, path, body).await;
@@ -1394,6 +1436,63 @@ async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_t
     rig.done();
 }
 
+/// An admin who verifies an address announces it once, and a dry run does not.
+#[utopia_async::test]
+async fn an_admin_s_verification_dispatches_email_verified_once() {
+    let rig = Rig::new("email-verified").await;
+    let path = "/v1/users/u2/verification";
+    let (unverify, verify) = (r#"{"emailVerification":false}"#, r#"{"emailVerification":true}"#);
+    let verified = |jobs: Vec<(String, Json)>| -> Vec<Json> {
+        jobs.into_iter().filter(|(name, _)| name == "EmailVerified").map(|(_, id)| id).collect()
+    };
+    let (status, body, jobs, _) = rig.live("PATCH", path, unverify).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(verified(jobs).is_empty());
+    assert_eq!(rig.dry_run("PATCH", path, verify).await["status"], 200);
+    assert!(rig.shadow_jobs.jobs().is_empty(), "the dry run ran the listener");
+    for expected in [vec![json!("u2")], Vec::new()] {
+        let (status, body, jobs, _) = rig.live("PATCH", path, verify).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(verified(jobs), expected);
+    }
+    rig.done();
+}
+
+/// A role leaves out the identifier `0`, so a user of that ID could not be stored.
+#[utopia_async::test]
+async fn a_new_user_cannot_have_the_id_zero() {
+    let rig = Rig::new("zero").await;
+    let creates: Vec<&Case> = CASES.iter().filter(|case| case.method == "POST" && !case.route.contains(':')).collect();
+    assert_eq!(creates.len(), 8);
+    let named = |case: &Case, id: &str| {
+        let mut body = parsed(case.body);
+        body["userId"] = id.into();
+        body["email"] = format!("{}@example.com", case.name).into();
+        body.as_object_mut().unwrap().remove("phone");
+        body.to_string()
+    };
+    let users = async || {
+        rig.project_db
+            .find("users", vec![utopia_database::Query::limit(100)], PermissionType::Read)
+            .await
+            .unwrap()
+            .len()
+    };
+    let before = users().await;
+    for case in &creates {
+        let (status, answer, jobs, _) = rig.live(case.method, case.target, &named(case, "0")).await;
+        assert_eq!((status, &parsed(&answer)["type"]), (400, &json!("general_argument_invalid")), "{}", case.name);
+        assert!(jobs.is_empty(), "{}: {jobs:?}", case.name);
+    }
+    assert_eq!(users().await, before, "a refused user was stored");
+    for (place, case) in creates.iter().enumerate() {
+        let id = if place == 0 { "0a".to_owned() } else { "0".repeat(place + 1) };
+        let (status, answer, ..) = rig.live(case.method, case.target, &named(case, &id)).await;
+        assert_eq!((status, &parsed(&answer)["$id"]), (201, &json!(id)), "{}", case.name);
+    }
+    rig.done();
+}
+
 #[utopia_async::test]
 async fn an_mfa_change_revokes_the_users_mqtt_connections_and_a_dry_run_records_it() {
     let rig = Rig::new("mfa-mqtt").await;
@@ -1576,6 +1675,61 @@ async fn check(name: &'static str) {
     rig.done();
 }
 
+#[utopia_async::test]
+async fn removing_a_target_or_an_identity_is_audited() {
+    let rig = Rig::new("removal_audits").await;
+    for (path, event, resource) in [
+        ("/v1/users/u2/targets/t-email", "target.delete", "target/t-email"),
+        ("/v1/users/identities/i1", "identity.delete", "identity/i1"),
+    ] {
+        let (status, body, jobs, _) = rig.live("DELETE", path, "").await;
+        assert_eq!(status, 204, "{body}");
+        let audits: Vec<_> = jobs.iter().filter(|(queue, _)| queue == "v1-audits").map(|(_, audit)| audit).collect();
+        assert_eq!(audits.len(), 1, "{path}");
+        assert_eq!((&audits[0]["event"], &audits[0]["resource"]), (&json!(event), &json!(resource)));
+    }
+    rig.done();
+}
+
+#[utopia_async::test]
+async fn a_password_reset_is_forced_until_a_new_password_is_set() {
+    let rig = Rig::new("password_reset").await;
+    // SQLite gives a boolean back as text.
+    let reset = async |id: &str| stored(&rig.project_db, "users", id).await["reset"] == json!("1");
+
+    let (status, body, jobs, purges) = rig.live("DELETE", "/v1/users/u2/password", "").await;
+    assert_eq!((status, body.as_str()), (204, ""));
+    assert!(reset("u2").await);
+    assert!(purges.iter().any(|key| key.contains("users:u2")), "the cached user stays: {purges:?}");
+    let audits: Vec<_> = jobs.iter().filter(|(queue, _)| queue == "v1-audits").map(|(_, audit)| audit).collect();
+    assert_eq!(audits.len(), 1);
+    assert_eq!((&audits[0]["event"], &audits[0]["resource"]), (&json!("password.delete"), &json!("user/u2")));
+    // The sessions stay.
+    assert!(!stored(&rig.project_db, "sessions", "s1").await.is_null());
+
+    // A new password lifts it, and so does clearing the password.
+    for password in ["correct-horse-battery", ""] {
+        rig.live("DELETE", "/v1/users/u2/password", "").await;
+        assert!(reset("u2").await);
+        let body = json!({ "password": password }).to_string();
+        let (status, body, ..) = rig.live("PATCH", "/v1/users/u2/password", &body).await;
+        assert_eq!(status, 200, "{body}");
+        assert!(!reset("u2").await, "{password:?}");
+    }
+
+    // A cleared password is none to reset, a user without one has none either, and an unknown user
+    // is not found.
+    let (status, ..) = rig.live("DELETE", "/v1/users/u2/password", "").await;
+    assert_eq!(status, 204);
+    assert!(!reset("u2").await);
+    let (status, ..) = rig.live("DELETE", "/v1/users/u1/password", "").await;
+    assert_eq!(status, 204);
+    assert!(!reset("u1").await);
+    let (status, body, ..) = rig.live("DELETE", "/v1/users/nobody/password", "").await;
+    assert_eq!((status, &parsed(&body)["type"]), (404, &json!("user_not_found")));
+    rig.done();
+}
+
 macro_rules! cases {
     ($($name:ident: $method:literal $route:literal as $target:literal, $body:expr, $status:literal, $generated:expr;)*) => {
         const CASES: &[Case] = &[$(Case {
@@ -1636,6 +1790,7 @@ cases! {
     name: "PATCH" "/v1/users/:userId/name" as "/v1/users/u2/name", r#"{"name":"Admiral"}"#, 200, NONE;
     password: "PATCH" "/v1/users/:userId/password" as "/v1/users/u2/password",
         r#"{"password":"correct-horse-battery"}"#, 200, ["password"];
+    password_delete: "DELETE" "/v1/users/:userId/password" as "/v1/users/u2/password", "", 204, NONE;
     email: "PATCH" "/v1/users/:userId/email" as "/v1/users/u2/email", r#"{"email":"hopper@example.com"}"#, 200, NONE;
     phone: "PATCH" "/v1/users/:userId/phone" as "/v1/users/u2/phone", r#"{"number":"+14155550122"}"#, 200, NONE;
     email_verification: "PATCH" "/v1/users/:userId/verification" as "/v1/users/u2/verification",
@@ -1683,7 +1838,7 @@ fn every_write_route_is_dry_run_and_checked() {
             (route.method().to_string(), route.path())
         })
         .collect();
-    assert_eq!(writes.len(), 34);
+    assert_eq!(writes.len(), 35);
     for (method, path) in &writes {
         assert!(
             CASES.iter().any(|case| case.method == method && case.route == *path),
@@ -1700,7 +1855,12 @@ async fn an_update_writes_the_encrypted_password_back_exactly() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     // SAFETY: set once, before this test reads the environment; no other test encrypts.
     ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", FIXTURE_KEY) });
+    hold_platform();
     let rig = Rig::new("encrypted-password").await;
+    // The shadowed state started last, so keys were read through its guard: one state per process
+    // reads them in production.
+    let platform = rig.platform_db.clone();
+    appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(platform.clone())));
     let db = &rig.project_db;
     let encrypted = utopia_database::attribute::Update {
         filters: Some(vec!["encrypt".into()]),
@@ -1728,4 +1888,55 @@ async fn an_update_writes_the_encrypted_password_back_exactly() {
     assert_eq!(stored.get("accessedAt"), Some(&Value::from("2026-12-02T00:00:00.000+00:00")));
     assert_eq!(stored.get("password"), Some(&password));
     rig.done();
+}
+
+/// Project keys are read from one platform database per process, the last one named.
+static PLATFORM: Mutex<()> = Mutex::new(());
+
+thread_local! {
+    static HELD: RefCell<Option<MutexGuard<'static, ()>>> = const { RefCell::new(None) };
+}
+
+/// Lets no other test name its platform database until this test's thread ends: one that
+/// encrypts reads its keys throughout.
+fn hold_platform() {
+    HELD.with_borrow_mut(|held| {
+        held.get_or_insert_with(|| PLATFORM.lock().unwrap_or_else(|e| e.into_inner()));
+    });
+}
+
+/// Waits to name a platform database, unless this test holds it.
+fn platform_turn() -> Option<MutexGuard<'static, ()>> {
+    HELD.with_borrow(Option::is_none).then(|| PLATFORM.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// What the `encrypt` filter writes with: the `projectKeys` collection, the master key its rows
+/// are wrapped with, and the platform database they are read from until the state starts and
+/// names its own.
+async fn project_keys(platform: &Database) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: set once, before anything reads the environment. 32 bytes in base64, as `Wrapper\Env` needs.
+    ONCE.call_once(|| unsafe {
+        std::env::set_var("_APP_OPENSSL_KEY_V3", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+    });
+    let mut attributes: Vec<Attribute> = [
+        "projectInternalId",
+        "projectId",
+        "wrappedKey",
+        "wrapper",
+        "wrapperVersion",
+        "algorithm",
+        "status",
+        "retiredAt",
+    ]
+    .into_iter()
+    .map(|key| Attribute::string(key, 1024))
+    .collect();
+    attributes.push(Attribute::integer("version"));
+    platform.create_collection(collection("projectKeys", attributes, vec![])).await.unwrap();
+    // The console's key, made on install.
+    appwrite_core::database::project_keys::create(platform, "console", "console", 1).await.unwrap();
+    let reader = platform.clone();
+    let _turn = platform_turn();
+    appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(reader.clone())));
 }

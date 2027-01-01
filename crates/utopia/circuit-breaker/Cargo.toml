@@ -1,10 +1,10 @@
 [package]
 name = "utopia-circuit-breaker"
 description = "Circuit breakers judged on a rolling failure rate, with half-open probes, state shared through Redis or an in-process table, and telemetry."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository = "https://github.com/utopia-rs/circuit-breaker"
 publish.workspace = true
 
@@ -14,6 +14,7 @@ default = ["redis"]
 redis = ["dep:redis"]
 
 [dependencies]
+event-listener.workspace = true
 hex.workspace = true
 php-std.workspace = true
 redis = { workspace = true, optional = true }

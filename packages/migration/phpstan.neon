@@ -8,6 +8,8 @@ parameters:
         - tests
     scanFiles:
         - bin/MigrationCLI.php
+    scanDirectories:
+        - vendor/swoole/ide-helper
     excludePaths:
         - tests/fixtures
     treatPhpDocTypesAsCertain: false

@@ -102,6 +102,7 @@ pub use futures_util::future::BoxFuture;
 pub use futures_util::stream::BoxStream;
 
 pub use consts::*;
+pub(crate) use documents::{Given, Working};
 pub use filters::Filter;
 pub use hooks::Hook;
 pub use transactions::{CommitOutcome, Context};
@@ -204,6 +205,21 @@ impl WeakDatabase {
     }
 }
 
+/// By identity, as a PHP `WeakMap` compares its keys: the clones of one database are one key.
+impl PartialEq for WeakDatabase {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+}
+
+impl Eq for WeakDatabase {}
+
+impl std::hash::Hash for WeakDatabase {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.as_ptr().hash(state);
+    }
+}
+
 impl std::fmt::Debug for WeakDatabase {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WeakDatabase").finish_non_exhaustive()
@@ -263,6 +279,9 @@ pub(crate) struct Toggles {
     /// Whether a read may select a relationship attribute's stored column (internal: the
     /// relationship hook's own reads, which skip population).
     pub(crate) relationship_columns: Scoped<bool>,
+    /// `$deferral`: what the documents a filter reads leave their encrypted values to while it
+    /// decodes, `None` when none does.
+    pub(crate) deferral: Scoped<Option<Arc<documents::encrypted::Encrypted>>>,
 }
 
 impl Default for Toggles {
@@ -280,6 +299,7 @@ impl Default for Toggles {
             grant_checking: Scoped::new(false),
             rewriting: Scoped::new(true),
             relationship_columns: Scoped::new(false),
+            deferral: Scoped::new(None),
         }
     }
 }
@@ -482,8 +502,6 @@ impl Database {
             None => Vec::new(),
         }
     }
-
-    // ---- Adapter passthroughs ------------------------------------------
 
     /// `setDatabase()`.
     pub fn set_database(&self, name: &str) -> &Self {

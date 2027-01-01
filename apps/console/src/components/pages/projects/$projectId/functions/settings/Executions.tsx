@@ -283,6 +283,8 @@ export function View() {
                 functionId={functionId}
                 region={project?.region}
                 func={func}
+                plan={plan}
+                orgId={project?.teamId}
                 disabled={executionsPending}
               />
             ),
