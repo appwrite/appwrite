@@ -41,15 +41,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     if function.is_empty() {
         return Err(appwrite_core::Error::new(appwrite_core::ErrorType::FunctionNotFound));
     }
-    let config = context.config();
-    if config.jobs_host.is_empty()
-        || config.jobs_secret.expose().is_empty()
-        || !appwrite_core::device::code_configured()
-        || context.is_shadow()
-        || appwrite_core::shadow::dry_run().is_some()
-    {
-        return Err(context.refuse(crate::unported::Unported::DeploymentAccess));
-    }
+    deployments::check_build_access(context, crate::unported::Unported::DeploymentAccess)?;
     let settings = CodePart::Function { entrypoint: params.entrypoint, commands: params.commands };
     deployments::upload_code(context, &function, settings, params.code, params.activate).await
 }

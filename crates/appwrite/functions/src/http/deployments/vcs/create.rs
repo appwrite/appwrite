@@ -37,6 +37,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     let timeout = deployments::budget(context).await?.timeout;
     let db = context.db()?;
     let resource = crate::http::find_function(&db, &params.function_id).await?;
+    deployments::check_build_access(context, crate::unported::Unported::DeploymentAccess)?;
     deployment_sources::connected(
         context,
         Resource::Function,

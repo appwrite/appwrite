@@ -6,6 +6,7 @@ use appwrite_core::database::documents::{query_text, resource_internal_id};
 use appwrite_core::device::{self, Code};
 use appwrite_core::platform::params::{Input, Parameter, Queries};
 use appwrite_core::platform::{ActionContext, Context};
+use appwrite_core::unported::Reason;
 use appwrite_executor::jobs::{self, Jobs};
 use serde_json::{Value, json};
 use utopia_database::{Database, Document, PermissionType, Query};
@@ -18,6 +19,20 @@ mod upload;
 
 pub use build::{assert_buildable, preview, submit, upload};
 pub use upload::{Archive, Budget, CodePart, FunctionId, Setting, budget, upload_code};
+
+/// Decline before the first side effect if the deployment cannot run here.
+pub fn check_build_access(context: &mut ActionContext<'_>, reason: impl Reason) -> Result<()> {
+    let config = context.config();
+    if config.jobs_host.is_empty()
+        || config.jobs_secret.expose().is_empty()
+        || !device::code_configured()
+        || context.is_shadow()
+        || appwrite_core::shadow::dry_run().is_some()
+    {
+        return Err(context.refuse(reason));
+    }
+    Ok(())
+}
 
 pub enum Field {
     TemplateText,

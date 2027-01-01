@@ -775,6 +775,9 @@ pub(super) async fn create(
     timeout: i64,
     remote: Option<Value>,
 ) -> appwrite_core::Result<()> {
+    if context.is_shadow() || appwrite_core::shadow::dry_run().is_some() {
+        return Err(Error::internal("Cannot submit a deployment build in a shadow or dry-run request."));
+    }
     let config = context.config();
     let site = resource.collection() == "sites";
     let version = if site { "v5".to_owned() } else { resource.string("version").unwrap_or_else(|| "v2".to_owned()) };

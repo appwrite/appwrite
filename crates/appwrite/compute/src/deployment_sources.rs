@@ -7,6 +7,7 @@ use appwrite_core::database::unique_id;
 use appwrite_core::device::{self, Code};
 use appwrite_core::platform::params::{Input, Parameter};
 use appwrite_core::platform::{ActionContext, Context};
+use appwrite_core::unported::Reason;
 use appwrite_core::{Error, ErrorType, Result};
 use serde_json::{Value as Json, json};
 use utopia_database::datetime::Timestamp;
@@ -216,6 +217,16 @@ pub async fn duplicate(
     if is_manual && !has_source {
         return Err(Error::new(ErrorType::DeploymentNotFound));
     }
+    let repository = Repository { owner: &owner, name: &name };
+    let provider = if !has_source && !original_installation.is_empty() {
+        let installation =
+            duplicate_installation(context, resource, &deployment, &original_installation, &repository).await?;
+        let adapter = provider_adapter(context, &installation).await?;
+        set_installation(&mut deployment, &installation);
+        Some(adapter)
+    } else {
+        None
+    };
     let id = unique_id();
     let size = if has_source {
         deployment.get("sourceSize").map_or(0, |value| match value {
@@ -257,10 +268,11 @@ pub async fn duplicate(
     }
     kind.settings(resource, &mut deployment);
 
-    let repository = Repository { owner: &owner, name: &name };
-    let deployment = if has_source {
+    let deployment = if let Some(adapter) = provider {
+        from_provider(context, resource, deployment, adapter.as_ref(), repository, true, timeout).await?
+    } else if has_source {
         deployments::submit(context, resource, deployment, timeout, None).await?
-    } else if original_installation.is_empty() {
+    } else {
         let reference = deployment.string_or_empty("providerBranch");
         let directory = deployment.string_or_empty("providerRootDirectory");
         deployments::submit(
@@ -271,12 +283,6 @@ pub async fn duplicate(
             Some(public_source(repository, &reference, &directory)),
         )
         .await?
-    } else {
-        let installation =
-            duplicate_installation(context, resource, &deployment, &original_installation, &repository).await?;
-        let adapter = vcs::adapter(context, &installation).await?;
-        set_installation(&mut deployment, &installation);
-        from_provider(context, resource, deployment, adapter.as_ref(), repository, true, timeout).await?
     };
     if kind == Resource::Site {
         deployments::preview(context, resource, &deployment, false).await?;
@@ -409,7 +415,7 @@ pub async fn connected(
     let platform = context.platform_db()?;
     let installation =
         platform.get_document("installations", &resource.string_or_empty("installationId"), Vec::new(), false).await?;
-    let adapter = vcs::adapter(context, &installation).await?;
+    let adapter = provider_adapter(context, &installation).await?;
     if template.is_some() {
         deployments::assert_buildable(context, resource)?;
     }
@@ -489,8 +495,7 @@ pub async fn connected(
             deployment.put("status", "waiting".into());
             deployment = deployments::upload(context, resource, deployment).await?;
         }
-        let message = build_message(context, resource, &deployment, template, None);
-        context.enqueue_required(&context.config().queue_builds, &message).await?;
+        enqueue_build(context, resource, &deployment, template, None).await?;
         deployment
     } else {
         from_provider(
@@ -523,7 +528,8 @@ async fn from_provider(
     let directory = resource.string_or_empty("providerRootDirectory");
     if !crate::inputs::valid_repository_directory(&directory) {
         let message = "Root directory must stay inside the repository.";
-        failed(context, deployment.id(), message).await?;
+        failed(context, vec![Query::equal("$id", [deployment.id()]), Query::not_equal("status", "canceled")], message)
+            .await?;
         return Err(Error::with_message(ErrorType::GeneralArgumentInvalid, message));
     }
     let commit = deployment.string_or_empty("providerCommitHash");
@@ -572,27 +578,18 @@ async fn from_provider(
 
     deployment.put("status", "waiting".into());
     let deployment = deployments::upload(context, resource, deployment).await?;
-    let message = build_message(context, resource, &deployment, json!([]), Some(timeout));
-    if let Err(error) = context.enqueue_required(&context.config().queue_builds, &message).await {
-        failed(
-            context,
-            deployment.id(),
-            "An internal error occurred while building. Please try again, and contact support if the problem persists.",
-        )
-        .await?;
-        return Err(error);
-    }
+    enqueue_build(context, resource, &deployment, json!([]), Some(timeout)).await?;
     Ok(deployment)
 }
 
-fn build_message(
-    context: &ActionContext<'_>,
+async fn enqueue_build(
+    context: &mut ActionContext<'_>,
     resource: &Document,
     deployment: &Document,
     template: Json,
     timeout: Option<i64>,
-) -> Json {
-    json!({
+) -> Result<()> {
+    let message = json!({
         "project": context.project().message_payload(),
         "resource": php_std::Value::Array(resource.array_copy()).to_json(),
         "deployment": php_std::Value::Array(deployment.array_copy()).to_json(),
@@ -600,26 +597,57 @@ fn build_message(
         "template": template,
         "platform": context.config().platform,
         "timeout": timeout,
-    })
+    });
+    if let Err(error) = context.enqueue_required(&context.config().queue_builds, &message).await {
+        // A lost acknowledgement can race the worker. Leave a claim, cancellation or
+        // completed build alone, and preserve the original publisher error.
+        let guards = vec![
+            Query::equal("$id", [deployment.id()]),
+            Query::equal("status", ["waiting"]),
+            Query::is_null("buildStartedAt"),
+        ];
+        if let Err(update) = failed(
+            context,
+            guards,
+            "An internal error occurred while building. Please try again, and contact support if the problem persists.",
+        )
+        .await
+        {
+            tracing::warn!(deployment = deployment.id(), error = %update, "Could not record a refused deployment build");
+        }
+        return Err(error);
+    }
+    Ok(())
 }
 
-async fn failed(context: &mut ActionContext<'_>, id: &str, reason: &str) -> Result<()> {
+async fn failed(context: &mut ActionContext<'_>, guards: Vec<Query>, reason: &str) -> Result<()> {
     let fields = Document::from_pairs([
         ("status", "failed".into()),
         ("buildLogs", format!("\n{reason}\n").as_str().into()),
         ("buildEndedAt", Timestamp::now().into()),
     ])?;
-    context
-        .db()?
-        .update_documents(
-            "deployments",
-            fields,
-            vec![Query::equal("$id", [id]), Query::not_equal("status", "canceled")],
-            1,
-            None,
-        )
-        .await?;
+    context.db()?.update_documents("deployments", fields, guards, 1, None).await?;
     Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct ProviderCredentials;
+
+impl Reason for ProviderCredentials {
+    fn name(self) -> &'static str {
+        "providerCredentials"
+    }
+
+    fn message(self) -> &'static str {
+        "The deployment's Git provider is not configured here."
+    }
+}
+
+async fn provider_adapter(context: &mut ActionContext<'_>, installation: &Document) -> Result<Box<dyn Git>> {
+    if !vcs::is_configured(context.config(), installation) {
+        return Err(context.refuse(ProviderCredentials));
+    }
+    vcs::adapter(context, installation).await
 }
 
 fn provider_error(error: utopia_vcs::Error) -> Error {

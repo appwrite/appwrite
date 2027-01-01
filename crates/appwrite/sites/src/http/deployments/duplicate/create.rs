@@ -35,5 +35,6 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     let timeout = deployments::budget(context).await?.timeout;
     let db = context.db()?;
     let resource = crate::http::site(&db, &params.site_id).await?;
+    crate::http::check_jobs(context)?;
     deployment_sources::duplicate(context, Resource::Site, &resource, &params.deployment_id, timeout).await
 }

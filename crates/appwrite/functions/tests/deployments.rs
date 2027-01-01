@@ -117,6 +117,7 @@ async fn function_code_is_submitted_with_the_requested_settings() {
     }
     let pools = support::pools("function_upload").await;
     let seeded = support::seed(&pools).await;
+    seeded.platform.create_collection(support::collection("installations", vec![])).await.unwrap();
     seeded
         .project
         .update_document("functions", "fn1", utopia_database::Document::from_pairs([("version", "v5".into())]).unwrap())
@@ -142,6 +143,7 @@ async fn function_code_is_submitted_with_the_requested_settings() {
     )
     .await;
     let credential = key(&["functions.write"]);
+    let mut uploaded = Value::Null;
     for (name, status) in [("code.zip", 400), ("code.tar", 202)] {
         let mut bytes = Vec::new();
         for (field, value) in [("activate", "true"), ("entrypoint", "other.js"), ("commands", "npm ci")] {
@@ -165,6 +167,7 @@ async fn function_code_is_submitted_with_the_requested_settings() {
             assert_eq!(answer.body["entrypoint"], "other.js");
             assert_eq!(answer.body["activate"], true);
             assert_eq!(answer.body["sourceSize"], 1024);
+            uploaded = answer.body["$id"].clone();
         }
     }
     let requests = jobs.received();
@@ -172,6 +175,28 @@ async fn function_code_is_submitted_with_the_requested_settings() {
     let payload: Value = serde_json::from_str(&requests[0].sql).unwrap();
     assert_eq!(payload["meta"]["resourceType"], "functions");
     assert!(payload["command"].as_str().unwrap().contains("npm ci"));
+    let headers = [("x-appwrite-key", credential.as_str()), ("content-type", "application/json")];
+    for (source, fields, status) in [
+        ("duplicate", json!({"deploymentId":uploaded}), 202),
+        (
+            "template",
+            json!({"type":"branch","reference":"main","repository":"template","owner":"fixture","rootDirectory":"app","activate":true}),
+            202,
+        ),
+        ("vcs", json!({"type":"branch","reference":"main"}), 404),
+    ] {
+        let path = format!("/v1/functions/fn1/deployments/{source}");
+        let reply = support::send_body(&api, "POST", &path, &headers, fields.to_string().into()).await;
+        assert_eq!(reply.status, status, "{source}: {}", reply.body);
+        if status == 202 {
+            assert_ne!(reply.body["$id"], uploaded);
+            assert_eq!(reply.body["resourceId"], "fn1");
+            assert_eq!(reply.body["status"], "waiting");
+        } else {
+            assert_eq!(reply.body["type"], "installation_not_found");
+        }
+    }
+    assert_eq!(jobs.received().len(), 3);
     remove_databases("function_upload");
     std::fs::remove_dir_all(root).unwrap();
 }

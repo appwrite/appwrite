@@ -1183,4 +1183,64 @@ async fn site_code_submits_once_after_all_parts_arrive() {
     assert_eq!(refused.status, 503, "{}", refused.body);
     assert_eq!(stack.stored("deployments", "refused").await.string_or_empty("status"), "failed");
     assert_eq!(jobs.received().len(), 3);
+
+    let base = "/v1/sites/st1/deployments";
+    let duplicate = stack.send("POST", &format!("{base}/duplicate"), json!({"deploymentId":"split"})).await;
+    assert_eq!(duplicate.status, 202, "{}", duplicate.body);
+    let copy = stack.stored("deployments", duplicate.body["$id"].as_str().unwrap()).await;
+    assert_ne!(copy.string_or_empty("sourcePath"), row.string_or_empty("sourcePath"));
+    assert_eq!(std::fs::read(copy.string_or_empty("sourcePath")).unwrap(), archive);
+    let template = json!({"type":"branch","reference":"main","repository":"template","owner":"fixture","rootDirectory":"app","activate":true});
+    let public = stack.send("POST", &format!("{base}/template"), template.clone()).await;
+    assert_eq!(public.status, 202, "{}", public.body);
+    assert_eq!(public.body["providerBranch"], "main");
+
+    let disabled = Stack::configured("site_without_jobs", |config| config.jobs_host.clear()).await;
+    let before = disabled.rows().await;
+    let declined = disabled.send("POST", &format!("{base}/template"), template.clone()).await;
+    assert_eq!(unported(&declined), Some("deploymentAccess"));
+    assert_eq!(disabled.rows().await, before);
+
+    let unavailable =
+        Document::from_pairs([("installationId", "gitlab".into()), ("providerRepositoryId", "77".into())]).unwrap();
+    stack.seeded.project.update_document("sites", "st1", unavailable).await.unwrap();
+    stack.platform.state().databases.cache().flush().await.unwrap();
+    let before = stack.rows().await;
+    let declined = stack.send("POST", &format!("{base}/vcs"), json!({"type":"branch","reference":"preview"})).await;
+    assert_eq!(unported(&declined), Some("providerCredentials"), "{}", declined.body);
+    assert_eq!(stack.rows().await, before);
+    assert!(stack.asked().is_empty());
+
+    let linked = Document::from_pairs([
+        ("installationId", "gitea".into()),
+        ("providerRepositoryId", "77".into()),
+        ("providerBranch", "production".into()),
+        ("providerRootDirectory", "app".into()),
+    ])
+    .unwrap();
+    stack.seeded.project.update_document("sites", "st1", linked).await.unwrap();
+    stack.platform.state().databases.cache().flush().await.unwrap();
+    let vcs = stack.send("POST", &format!("{base}/vcs"), json!({"type":"branch","reference":"preview"})).await;
+    assert_eq!(vcs.status, 202, "{}", vcs.body);
+    assert_eq!(vcs.body["providerBranch"], "preview");
+    assert_eq!(vcs.body["providerRepositoryName"], "web");
+    assert_eq!(jobs.received().len(), 6);
+
+    let connected = stack.send("POST", &format!("{base}/template"), template).await;
+    assert_eq!(connected.status, 202, "{}", connected.body);
+    let id = connected.body["$id"].as_str().unwrap();
+    let stored = stack.stored("deployments", id).await;
+    assert_eq!(stored.string_or_empty("providerBranch"), "production");
+    let rules = stack
+        .seeded
+        .platform
+        .find("rules", vec![Query::equal("deploymentId", [id])], PermissionType::Read)
+        .await
+        .unwrap();
+    assert!(!rules.is_empty());
+    let builds = messages(&stack.sent, "utopia-queue.queue.v1-builds");
+    assert_eq!(builds.len(), 1);
+    assert_eq!(builds[0]["payload"]["deployment"]["$id"], id);
+    assert_eq!(builds[0]["payload"]["template"]["referenceValue"], "main");
+    assert_eq!(jobs.received().len(), 6);
 }
