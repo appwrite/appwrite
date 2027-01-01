@@ -1743,6 +1743,73 @@ async fn bulk_operations_validate_access_and_stage_one_log_per_action() {
     remove_databases("tx-stage-bulk");
 }
 
+#[utopia_async::test]
+async fn documentsdb_bulk_queries_are_validated_before_staging() {
+    const TEST: &str = "tx-documentsdb-bulk-queries";
+    const TRANSACTIONS: &str = "/v1/documentsdb/transactions";
+    const DOCUMENTS: &str = "/v1/documentsdb/docs/collections/books/documents";
+
+    let pools = support::pools(TEST).await;
+    let seeded = support::seed(&pools).await;
+    transaction_collections(&seeded.db).await;
+    let sent = support::Arguments::default();
+    let redis = support::recording_redis(support::Commands::default(), sent.clone());
+    let platform = support::platform_configured(
+        &pools,
+        Arc::new(Memory::new()),
+        redis,
+        None,
+        "self-hosted",
+        Arc::new(appwrite_core::platform::DefaultHooks),
+        |config| config.ready_routes = true,
+    )
+    .await
+    .module(&appwrite_databases::Databases);
+    let stack = Stack { platform, seeded, sent };
+
+    let key = key(&["documentsdb.documents.read", "documentsdb.documents.write"]);
+    let headers = [("x-appwrite-key", key.as_str())];
+    let created = write(&stack, "POST", TRANSACTIONS, &headers, json!({})).await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    let id = created.body["$id"].as_str().unwrap();
+    let staged_path = format!("{TRANSACTIONS}/{id}/operations");
+    let join = Query::cross_join("fixture", "related").unwrap();
+    let nested = Query::and([Query::equal("title", ["Preview"]), join.clone()]).to_string().unwrap();
+    let join = join.to_string().unwrap();
+    let valid = json!({
+        "action": "create", "databaseId": "docs", "collectionId": "books",
+        "documentId": "preview", "data": {"title": "Preview"}
+    });
+
+    for (method, action, data, message) in [
+        (
+            "PATCH",
+            "bulkUpdate",
+            json!({"queries": [join], "data": {"title": "Preview"}}),
+            "Join queries are not supported for bulk updates",
+        ),
+        ("DELETE", "bulkDelete", json!({"queries": [nested]}), "Join queries are not supported for bulk deletes"),
+    ] {
+        let mut direct = data.clone();
+        direct["transactionId"] = json!(id);
+        let refused = write(&stack, method, DOCUMENTS, &headers, direct).await;
+        assert_eq!((refused.status, refused.kind()), (400, "general_query_invalid"), "{}", refused.raw);
+        assert_eq!(refused.body["message"], message);
+        assert_eq!(staged(&stack, id).await, (0, 0));
+
+        let invalid = json!({"action":action,"databaseId":"docs","collectionId":"books","data":data});
+        let refused = write(&stack, "POST", &staged_path, &headers, json!({"operations":[valid,invalid]})).await;
+        assert_eq!((refused.status, refused.kind()), (400, "general_query_invalid"), "{}", refused.raw);
+        assert_eq!(refused.body["message"], message);
+        assert_eq!(staged(&stack, id).await, (0, 0));
+    }
+
+    let accepted = write(&stack, "POST", &staged_path, &headers, json!({"operations":[valid]})).await;
+    assert_eq!(accepted.status, 201, "{}", accepted.raw);
+    assert_eq!(staged(&stack, id).await, (1, 1));
+    remove_databases(TEST);
+}
+
 /// Unsupported collections and dedicated databases leave earlier operations unstaged.
 #[utopia_async::test]
 async fn unported_operations_go_to_php() {

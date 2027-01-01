@@ -64,6 +64,7 @@ async fn update_documents(
     write::remove_readonly(api, &mut data, true);
 
     if let Some(transaction_id) = &target.transaction_id {
+        reject_staged_joins(api, "updates", || filters.iter().any(|query| query_has_join(query)))?;
         let mut staged = Array::new();
         staged.set(key("data"), Value::Array(data));
         staged.set(key("queries"), strings(&queries));
@@ -190,6 +191,7 @@ async fn delete_documents(
     let filters = Query::parse_queries(&queries, false)?;
 
     if let Some(transaction_id) = &target.transaction_id {
+        reject_staged_joins(api, "deletes", || filters.iter().any(|query| query_has_join(query)))?;
         let mut staged = Array::new();
         staged.set(key("queries"), strings(&queries));
         return stage(context, api, &db, &parents, transaction_id, "bulkDelete", staged, 0).await;
@@ -213,6 +215,21 @@ async fn delete_documents(
         refused(api, error)
     })?;
     finish(context, api, &parents, "delete", deleted, documents)
+}
+
+pub(crate) fn query_has_join(query: &utopia_query::Query) -> bool {
+    query.method().is_join() || query.nested().any(query_has_join)
+}
+
+/// Apply the bulk write's query restriction before storing a dedicated transaction operation.
+pub(crate) fn reject_staged_joins(api: Api, operation: &str, has_join: impl FnOnce() -> bool) -> Result<()> {
+    if api == Api::Documents && has_join() {
+        return Err(Error::with_message(
+            ErrorType::GeneralQueryInvalid,
+            format!("Join queries are not supported for bulk {operation}"),
+        ));
+    }
+    Ok(())
 }
 
 fn key(name: &str) -> ArrayKey {
