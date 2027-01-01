@@ -51,7 +51,7 @@ class ScheduleMessages extends Action
         $source = new Source\Messages($dbForPlatform, $getProjectDB, $getIsResourceBlocked);
 
         // A Redis failure ends the loop that holds the connection; the pool drops it.
-        $pools->get('lock')->use(function (\Redis $redis) use ($source, $telemetry, $publisherForMessaging, $dbForPlatform): void {
+        $pools->get('lock')->use(function (\Redis $redis) use ($source, $telemetry, $publisherForMessaging, $dbForPlatform, $getIsResourceBlocked): void {
             $scheduler = new Scheduler(
                 source: $source,
                 store: new ClaimStore($redis, self::getName() . ':' . System::getEnv('_APP_REGION', 'default')),
@@ -68,7 +68,7 @@ class ScheduleMessages extends Action
                 },
             );
 
-            $scheduler->run(fn (array $occurrences): null => $this->dispatch($occurrences, $publisherForMessaging, $dbForPlatform));
+            $scheduler->run(fn (array $occurrences): null => $this->dispatch($occurrences, $publisherForMessaging, $dbForPlatform, $getIsResourceBlocked));
         });
 
         Span::init('schedule.messages.stopped');
@@ -109,7 +109,7 @@ class ScheduleMessages extends Action
     /**
      * @param list<Occurrence> $occurrences
      */
-    private function dispatch(array $occurrences, MessagingPublisher $publisherForMessaging, Database $dbForPlatform): null
+    private function dispatch(array $occurrences, MessagingPublisher $publisherForMessaging, Database $dbForPlatform, callable $getIsResourceBlocked): null
     {
         $batch = \count($occurrences);
 
@@ -128,7 +128,21 @@ class ScheduleMessages extends Action
                 Span::add('occurrence.batch', $batch);
                 Span::add('occurrence.index', $index);
 
-                $this->updateProjectAccess($schedule['project'], $dbForPlatform);
+                // The schedule can outlive the project snapshot used to register it.
+                $project = $dbForPlatform->skipFilters(
+                    fn () => $dbForPlatform->getDocument('projects', $schedule['project']->getId()),
+                    \array_diff(APP_PROJECTS_SUBQUERIES, ['subQueryBlocks'])
+                );
+                if ($project->isEmpty() || $project->getSequence() !== $schedule['project']->getSequence()) {
+                    Span::add('message.skipped', 'project_not_found');
+                    continue;
+                }
+                if ($getIsResourceBlocked($project, RESOURCE_TYPE_MESSAGES, $schedule['resourceId'])) {
+                    Span::add('message.skipped', 'resource_blocked');
+                    continue;
+                }
+
+                $this->updateProjectAccess($project, $dbForPlatform);
 
                 $publisherForMessaging->enqueue(new MessagingMessage(
                     type: MESSAGE_SEND_TYPE_EXTERNAL,
