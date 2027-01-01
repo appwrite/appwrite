@@ -3083,7 +3083,8 @@ jobs:
     env:
       # The PHP lanes run the Rust API for the retired modules only (appwrite_server::RETIRED);
       # it declines every other module, which its fallback sends to PHP.
-      _APP_RUST_MODULES: retired
+      _APP_RUST_MODULES: ${{ matrix.database == 'MongoDB' && matrix.service.name == 'Identity' && 'all' || 'retired' }}
+      _APP_RUST_ROUTES_DISABLED: ${{ matrix.database == 'MongoDB' && matrix.service.name == 'Identity' && 'databases,functions,sites' || '' }}
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
       # Permit the 100 MiB native read/overwrite regression in Storage.
       _APP_STORAGE_LIMIT: 134217728

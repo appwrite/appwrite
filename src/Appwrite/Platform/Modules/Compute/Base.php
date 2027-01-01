@@ -21,6 +21,7 @@ use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
+use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate;
 use Utopia\Database\Id;
@@ -292,7 +293,7 @@ class Base extends Action
                 'status' => 'waiting',
             ]));
 
-            $publisherForBuilds->enqueue(new BuildMessage(
+            self::enqueueTemplateBuild($dbForProject, $publisherForBuilds, new BuildMessage(
                 project: $project,
                 resource: $function,
                 deployment: $deployment,
@@ -515,7 +516,7 @@ class Base extends Action
                 $site->getAttribute('providerRootDirectory', ''),
             );
         } else {
-            $publisherForBuilds->enqueue(new BuildMessage(
+            self::enqueueTemplateBuild($dbForProject, $publisherForBuilds, new BuildMessage(
                 project: $project,
                 resource: $site,
                 deployment: $deployment,
@@ -526,6 +527,32 @@ class Base extends Action
         }
 
         return $deployment;
+    }
+
+    private static function enqueueTemplateBuild(Database $dbForProject, BuildPublisher $publisherForBuilds, BuildMessage $message): void
+    {
+        try {
+            if ($publisherForBuilds->enqueue($message) === false) {
+                throw new Exception(Exception::GENERAL_UNKNOWN, 'Failed to queue the build.', 500);
+            }
+        } catch (\Throwable $error) {
+            $deployment = $message->deployment;
+
+            // The worker may have claimed the build before the acknowledgement was lost.
+            if ($deployment->getAttribute('status') === 'waiting' && $deployment->getAttribute('buildStartedAt') === null) {
+                try {
+                    Deployments::transitionBuild($dbForProject, $deployment, new Document([
+                        'status' => 'failed',
+                        'buildLogs' => "\nAn internal error occurred while building. Please try again, and contact support if the problem persists.\n",
+                        'buildEndedAt' => DateTime::now(),
+                    ]));
+                } catch (\Throwable) {
+                    Console::warning('Could not record a refused deployment build for ' . $deployment->getId());
+                }
+            }
+
+            throw $error;
+        }
     }
 
     /**

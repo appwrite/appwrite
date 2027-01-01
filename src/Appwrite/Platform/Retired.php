@@ -13,7 +13,7 @@ use Utopia\Psr7\Request\Factory;
 use Utopia\System\System;
 
 /**
- * The modules with no PHP code left: the Rust API serves them (`appwrite_server::RETIRED`, which
+ * The modules and routes with no PHP code left: the Rust API serves them (`appwrite_server::RETIRED`, which
  * crates/appwrite/server/tests/labels.rs holds to this list).
  *
  * A proxy sends their routes to the Rust API. What still reaches this process for one of them
@@ -24,6 +24,28 @@ use Utopia\System\System;
 final class Retired
 {
     public const array MODULES = ['users', 'storage', 'teams', 'locale', 's3', 'avatars', 'messaging', 'videos', 'tokens', 'presences', 'notifications'];
+
+    /**
+     * Routes retired one by one, as `METHOD path`, the form `_APP_RUST_FALLBACK_RETIRED` takes.
+     * A module with routes here is retired for these alone, whether or not `MODULES` names it.
+     * A `:` segment matches any one segment, and HEAD is served as GET.
+     */
+    private const array ROUTES = [
+        // Cloud also registers installations and SSO under /v1/teams.
+        'GET /v1/teams',
+        'POST /v1/teams',
+        'GET /v1/teams/:teamId',
+        'PUT /v1/teams/:teamId',
+        'DELETE /v1/teams/:teamId',
+        'GET /v1/teams/:teamId/prefs',
+        'PUT /v1/teams/:teamId/prefs',
+        'GET /v1/teams/:teamId/memberships',
+        'POST /v1/teams/:teamId/memberships',
+        'GET /v1/teams/:teamId/memberships/:membershipId',
+        'PATCH /v1/teams/:teamId/memberships/:membershipId',
+        'DELETE /v1/teams/:teamId/memberships/:membershipId',
+        'PATCH /v1/teams/:teamId/memberships/:membershipId/status',
+    ];
 
     /** Set by the Rust API on what it declines to this process: never sent back. */
     private const string DECLINED = 'x-appwrite-fallback';
@@ -45,7 +67,7 @@ final class Retired
             ->withTimeout(120);
     }
 
-    /** Whether `$request` is for a retired module and did not come from the Rust API. */
+    /** Whether `$request` is for a retired module or route and did not come from the Rust API. */
     public static function serves(Request $request): bool
     {
         if ($request->getHeaderLine(self::DECLINED) !== '') {
@@ -53,13 +75,16 @@ final class Retired
         }
 
         $uri = self::path($request);
+        $module = self::module($uri);
+        if ($module === null) {
+            return false;
+        }
 
-        return match (self::module($uri)) {
-            null => false,
-            // Cloud also registers installations and SSO under /v1/teams.
-            'teams' => self::servesTeams($request->getMethod(), $uri),
-            default => true,
-        };
+        $routes = \array_filter(self::ROUTES, static fn (string $route): bool => self::module(\explode(' ', $route, 2)[1]) === $module);
+
+        return $routes === []
+            ? \in_array($module, self::MODULES, true)
+            : self::matches($routes, $request->getMethod(), $uri);
     }
 
     /** The request's URI without a query. */
@@ -68,37 +93,36 @@ final class Retired
         return \explode('?', $request->getURI(), 2)[0];
     }
 
-    /** The retired module `$uri` is under. Empty segments are left out, as the router does: `/v1//locale` is `/v1/locale`. */
+    /** The module `$uri` is under. Empty segments are left out, as the router does: `/v1//locale` is `/v1/locale`. */
     private static function module(string $uri): ?string
     {
         $segments = \array_values(\array_filter(\explode('/', $uri), static fn (string $segment): bool => $segment !== ''));
-        $module = $segments[1] ?? '';
 
-        return ($segments[0] ?? '') === 'v1' && \in_array($module, self::MODULES, true) ? $module : null;
+        return ($segments[0] ?? '') === 'v1' ? $segments[1] ?? null : null;
     }
 
-    private static function servesTeams(string $method, string $uri): bool
+    /**
+     * Whether one of `$routes` is `$method` on `$uri`. A path with an empty segment is none of them.
+     *
+     * @param array<string> $routes
+     */
+    private static function matches(array $routes, string $method, string $uri): bool
     {
         if (\str_contains($uri, '//')) {
             return false;
         }
 
-        // Only the segments after /v1/teams distinguish these routes.
-        $segments = \array_slice(\explode('/', \rtrim($uri, '/')), 3);
-        $read = $method === 'GET' || $method === 'HEAD';
+        $method = $method === 'HEAD' ? 'GET' : $method;
+        $segments = \explode('/', \rtrim($uri, '/'));
 
-        return match (\count($segments)) {
-            0 => $read || $method === 'POST',
-            1 => $read || $method === 'PUT' || $method === 'DELETE',
-            2 => match ($segments[1]) {
-                'prefs' => $read || $method === 'PUT',
-                'memberships' => $read || $method === 'POST',
-                default => false,
-            },
-            3 => $segments[1] === 'memberships' && ($read || $method === 'PATCH' || $method === 'DELETE'),
-            4 => $segments[1] === 'memberships' && $segments[3] === 'status' && $method === 'PATCH',
-            default => false,
-        };
+        return \array_any($routes, static function (string $route) use ($method, $segments): bool {
+            [$verb, $path] = \explode(' ', $route, 2);
+            $pattern = \explode('/', $path);
+
+            return $verb === $method
+                && \count($pattern) === \count($segments)
+                && \array_all($pattern, static fn (string $part, int $index): bool => \str_starts_with($part, ':') || $part === $segments[$index]);
+        });
     }
 
     /** Returns the Rust API endpoint for `$request`, supporting split Storage deployments. */
