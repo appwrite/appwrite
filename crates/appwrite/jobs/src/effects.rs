@@ -33,6 +33,8 @@ pub trait Extension: Send + Sync {
         artifact.user_message(row.string_or_empty("type") == "vcs")
     }
 
+    fn enrich_usage(&self, _: &Project, _: &mut Value) {}
+
     async fn before_ready(&self, _: &Job<'_>, _: &Document, _: &Span) -> Result<()> {
         Ok(())
     }
@@ -128,7 +130,7 @@ impl<E: Extension> Effects for Appwrite<E> {
                     self.publish(
                         &self.state.config.queue_screenshots,
                         &json!({
-                            "project": job.project.message_payload(),
+                            "project": job.project.trimmed_payload(),
                             "deploymentId": row.id(),
                         }),
                     )
@@ -239,7 +241,9 @@ impl<E: Extension> Effects for Appwrite<E> {
         }
         add(&format!("{collection}.builds.compute"), duration);
         add(&format!("{collection}.builds.mbSeconds"), megabyte_seconds);
-        self.publish(&self.state.config.queue_usage, &event::usage_message(project.trimmed_payload(), &metrics)).await
+        let mut message = event::usage_message(project.trimmed_payload(), &metrics);
+        self.extension.enrich_usage(project, &mut message);
+        self.publish(&self.state.config.queue_usage, &message).await
     }
 }
 
