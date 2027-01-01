@@ -37,7 +37,10 @@ impl Providers {
             .collect::<Map<String, Value>>();
         let read = data.get("type").and_then(Value::as_str) == Some("read");
         let status = data.get("status").and_then(Value::as_str).unwrap_or_default();
-        let user = database.get_document("users", &recipient.address, Vec::new(), false).await?;
+        let user = database
+            .authorization()
+            .skip(database.get_document("users", &recipient.address, Vec::new(), false))
+            .await?;
         let prefs = user.json("prefs").unwrap_or_default();
         let beep = &prefs["beep"];
         let organization = data.get("organizationId").and_then(Value::as_str).unwrap_or_default();
@@ -62,7 +65,7 @@ impl Providers {
             Query::equal("expired", [false]),
             Query::limit(1_000),
         ];
-        let targets = database.find("targets", queries, PermissionType::Read).await?;
+        let targets = database.authorization().skip(database.find("targets", queries, PermissionType::Read)).await?;
         if targets.is_empty() {
             Span::add("push.skipped", "no_targets");
             return Ok(());
@@ -89,7 +92,10 @@ impl Providers {
                     Some(Status::Expired) => {
                         let mut changes = Document::default();
                         changes.put("expired", true.into());
-                        database.update_document("targets", target.id(), changes).await?;
+                        database
+                            .authorization()
+                            .skip(database.update_document("targets", target.id(), changes))
+                            .await?;
                         continue;
                     }
                     Some(Status::Failure(failure)) => failure.error.to_owned(),

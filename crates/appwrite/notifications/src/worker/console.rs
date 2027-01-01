@@ -58,7 +58,7 @@ pub async fn deliver(
         .put("status", status.into());
     ledger::fields(&mut row, message, recipient, project);
 
-    match database.create_document(ledger::COLLECTION, row.clone()).await {
+    match database.authorization().skip(database.create_document(ledger::COLLECTION, row.clone())).await {
         Ok(created) => broadcast(state, "create", &Notification::from(&created)).await,
         Err(error) if error.is_a(Kind::Duplicate) => {
             if !subject.is_empty() {
@@ -69,7 +69,8 @@ pub async fn deliver(
     }
 
     if status == "firing" {
-        let alert = database.get_document("monitorAlerts", subject, Vec::new(), false).await?;
+        let alert =
+            database.authorization().skip(database.get_document("monitorAlerts", subject, Vec::new(), false)).await?;
         if alert.get("acknowledgedAt").is_some_and(|value| *value != Value::Null) {
             let reader = alert.string_or_empty("acknowledgedBy");
             acknowledge(state, database, subject, (reader == recipient.resource_id).then_some(reader.as_str())).await?;
@@ -79,7 +80,8 @@ pub async fn deliver(
 }
 
 async fn advance(state: &State, database: &Database, id: &str, row: &Document) -> Result<()> {
-    let current = database.get_document(ledger::COLLECTION, id, Vec::new(), false).await?;
+    let current =
+        database.authorization().skip(database.get_document(ledger::COLLECTION, id, Vec::new(), false)).await?;
     if current.is_empty() || current.get("messageId").unwrap_or(&Value::Null) == row.get_or("messageId", &Value::Null) {
         return Ok(());
     }
@@ -95,7 +97,7 @@ async fn advance(state: &State, database: &Database, id: &str, row: &Document) -
         changes.put(field, row.get_or(field, &Value::Null).clone());
     }
     changes.put("read", false.into());
-    let updated = database.update_document(ledger::COLLECTION, id, changes).await?;
+    let updated = database.authorization().skip(database.update_document(ledger::COLLECTION, id, changes)).await?;
     broadcast(state, "update", &Notification::from(&updated)).await;
     Ok(())
 }

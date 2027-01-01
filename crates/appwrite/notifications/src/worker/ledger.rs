@@ -86,14 +86,17 @@ pub(super) fn fields(row: &mut Document, message: &Message<'_>, recipient: &Reci
 }
 
 pub(super) async fn exists(database: &Database, message_id: &str, recipient: &Recipient) -> Result<bool> {
-    let row = database.get_document(COLLECTION, &id(message_id, recipient), Vec::new(), false).await?;
+    let row = database
+        .authorization()
+        .skip(database.get_document(COLLECTION, &id(message_id, recipient), Vec::new(), false))
+        .await?;
     Ok(!row.is_empty())
 }
 
 /// Claims a delivery. Push writes before sending, while email and webhook
 /// write after successful dispatch.
 pub(super) async fn claim(database: &Database, row: Document) -> Result<bool> {
-    match database.create_document(COLLECTION, row).await {
+    match database.authorization().skip(database.create_document(COLLECTION, row)).await {
         Ok(_) => Ok(true),
         Err(error) if error.is_a(Kind::Duplicate) => Ok(false),
         Err(error) => Err(error.into()),
@@ -101,6 +104,6 @@ pub(super) async fn claim(database: &Database, row: Document) -> Result<bool> {
 }
 
 pub(super) async fn release(database: &Database, message_id: &str, recipient: &Recipient) -> Result<()> {
-    database.delete_document(COLLECTION, &id(message_id, recipient)).await?;
+    database.authorization().skip(database.delete_document(COLLECTION, &id(message_id, recipient))).await?;
     Ok(())
 }

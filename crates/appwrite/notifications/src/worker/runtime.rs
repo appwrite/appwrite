@@ -6,11 +6,11 @@ use super::{Dispatch, Failure as DispatchFailure, Message, Recipient};
 use super::{console, mail::MailboxSender, push::Providers, webhook};
 use appwrite_core::Result;
 use appwrite_core::config::Config;
-use appwrite_core::database::{Databases, Project};
+use appwrite_core::database::Project;
 use appwrite_core::platform::{Hooks, State};
 use serde_json::Value;
 use utopia_client::{Client, HyperAdapter, IpRange, PublicInternet};
-use utopia_database::Database;
+use utopia_database::{Authorization, Database};
 use utopia_dns::lookup::{PublicHostname, Recursive};
 use utopia_dsn::Dsn;
 use utopia_emails::{SmtpConfig, SmtpTransport, TemplateRegistry, Transport};
@@ -185,7 +185,7 @@ impl Channels {
     }
 
     async fn process(&self, payload: &Value) -> Result<(), DispatchFailure> {
-        let database = self.state.databases.platform(Databases::unchecked())?;
+        let database = self.state.databases.platform(Arc::new(Authorization::default()))?;
         let context = &payload["project"];
         let id = context["$id"].as_str().unwrap_or_default();
         let project = match id {
@@ -193,7 +193,8 @@ impl Channels {
             Project::CONSOLE => Project::console(&self.state.config.region),
             id => {
                 let row = database
-                    .get_document("projects", id, Vec::new(), false)
+                    .authorization()
+                    .skip(database.get_document("projects", id, Vec::new(), false))
                     .await
                     .map_err(appwrite_core::Error::from)?;
                 let project = Project::from(&row);
