@@ -38,8 +38,8 @@ pub async fn preview(
     deployment: &Document,
     include_search: bool,
 ) -> Result<()> {
-    let domains = env_or("_APP_DOMAIN_SITES", "");
-    let domain = format!("{}.{}", unique_id(), domains.split(',').next().unwrap_or_default());
+    let domains = context.config().platform["sitesDomain"].as_str().unwrap_or_default();
+    let domain = format!("{}.{}", unique_id(), domains);
     let id = if context.config().rules_md5 { hex::encode(Md5::digest(domain.as_bytes())) } else { unique_id() };
     let project = context.project();
     let mut rule = Document::from_pairs([

@@ -1,4 +1,4 @@
-use appwrite_compute::deployments::{self, Archive, CodePart, Setting};
+use appwrite_compute::deployments::{self, Archive, CodePart, FunctionId, Setting};
 use appwrite_core::platform::params::{RequiredBool, SdkOptions};
 use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
 use appwrite_core::{Result, params};
@@ -8,7 +8,7 @@ use utopia_validators::object::Boolean;
 use crate::{GROUPS, LABELS};
 
 params! { Params {
-    function_id: param!("functionId", deployments::FunctionId, "Function ID."),
+    function_id: param!("functionId", FunctionId, "Function ID."),
     entrypoint: param!("entrypoint", Setting::Entrypoint, "Entrypoint File."),
     commands: param!("commands", Setting::Command, "Build Commands."),
     code: param!("code", Archive, "Tar or gzip-compressed tar file with your code package. When used with the Appwrite CLI, pass the path to your code directory, and the CLI will automatically package your code. Use a path that is within the current directory."),

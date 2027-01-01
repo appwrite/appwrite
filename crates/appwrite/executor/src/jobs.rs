@@ -45,6 +45,9 @@ impl Jobs {
         if reply["id"].as_str().is_none() {
             return Err("Missing Jobs response ID".to_owned());
         }
+        if !matches!(reply["status"].as_str(), Some("accepted" | "running" | "completed" | "failed" | "cancelled")) {
+            return Err("Invalid Jobs response status".to_owned());
+        }
         Ok(())
     }
 
