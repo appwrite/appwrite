@@ -150,7 +150,7 @@ Both runtimes run on Java 25 and support:
 
 Appwrite Cloud now supports Java 25 (LTS) and Java 27 for serverless functions. If you're working with Java services, you can reuse existing business logic and libraries without introducing a new language to your backend.
 
-The new runtimes support Maven Central dependencies through Gradle, the Appwrite Java SDK with ephemeral API keys, and deployment using the CLI, Git, or manual uploads.
+The new runtimes support Maven Central dependencies through Gradle, Appwrite SDK access with ephemeral API keys, and deployment using the CLI, Git, or manual uploads.
 
 To get started, select Java 25 or Java 27 when creating a function in the Appwrite Console.
 
