@@ -12,6 +12,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Upload, Loader2, FileArchive } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -72,6 +74,7 @@ export function CreateManualDeploymentModal({
   const queryClient = useQueryClient()
   const inputRef = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
+  const [activate, setActivate] = useState(true)
   const [isDragging, setIsDragging] = useState(false)
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const [validationError, setValidationError] = useState<string | null>(null)
@@ -81,6 +84,7 @@ export function CreateManualDeploymentModal({
     setIsDragging(false)
     setUploadProgress(null)
     setValidationError(null)
+    setActivate(true)
     if (inputRef.current) {
       inputRef.current.value = ''
     }
@@ -129,7 +133,7 @@ export function CreateManualDeploymentModal({
         return await projectSdk.functions.createDeployment({
           functionId: resourceId,
           code: file,
-          activate: true,
+          activate,
           onProgress: (progress) => {
             if (progress.chunksTotal && progress.chunksTotal > 0) {
               setUploadProgress(
@@ -144,7 +148,7 @@ export function CreateManualDeploymentModal({
       return await projectSdk.sites.createDeployment({
         siteId: resourceId,
         code: file,
-        activate: true,
+        activate,
         onProgress: (progress) => {
           if (progress.chunksTotal && progress.chunksTotal > 0) {
             setUploadProgress(
@@ -170,7 +174,19 @@ export function CreateManualDeploymentModal({
           queryKey: ['site', 'project', projectId, resourceId],
         })
       }
-      toast.success(t('Deployment created successfully'))
+      if (activate) {
+        toast.success(
+          t(
+            'Deployment is in progress. It will be automatically activated after build step completes.',
+          ),
+        )
+      } else {
+        toast.success(
+          t(
+            'Deployment is in progress. You can activate it after build step completes.',
+          ),
+        )
+      }
       onSuccess?.()
     },
     onError: (err: Error) => {
@@ -290,6 +306,19 @@ export function CreateManualDeploymentModal({
               </span>
             </div>
           )}
+          <div className="mt-4 flex items-center gap-2">
+            <Checkbox
+              id="activate-after-build"
+              checked={activate}
+              onCheckedChange={(v) => setActivate(v === true)}
+            />
+            <Label
+              htmlFor="activate-after-build"
+              className="text-[13px] font-normal cursor-pointer"
+            >
+              {t('Activate deployment after build')}
+            </Label>
+          </div>
         </div>
         <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button
