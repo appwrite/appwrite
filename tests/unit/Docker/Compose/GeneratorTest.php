@@ -45,7 +45,7 @@ final class GeneratorTest extends TestCase
         // Only the modules the MongoDB lane tests run on Rust; PHP serves the rest that it still has.
         // Teams and Messaging have no PHP routes left, so they stay on Rust.
         $this->assertContains(
-            '_APP_RUST_ROUTES_DISABLED=${_APP_RUST_ROUTES_DISABLED:-account,databases,functions,sites}',
+            '_APP_RUST_ROUTES_DISABLED=${_APP_RUST_ROUTES_DISABLED:-databases,functions,sites}',
             $compose['services']['appwrite-rust']['environment'],
         );
     }
