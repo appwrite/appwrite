@@ -213,12 +213,12 @@ final class BuildsTest extends TestCase
         });
         $realtime = $this->createStub(Realtime::class);
         $notifications = [];
-        $realtime->method('setPayload')->willReturnCallback(static function (array $payload) use (&$currentStatus, $realtime) {
-            $currentStatus = $payload['status'] ?? null;
+        $realtime->method('setPayload')->willReturnCallback(static function (array $payload) use (&$currentPayload, $realtime) {
+            $currentPayload = $payload;
             return $realtime;
         });
-        $realtime->method('trigger')->willReturnCallback(static function () use (&$currentStatus, &$notifications): bool {
-            $notifications[] = $currentStatus;
+        $realtime->method('trigger')->willReturnCallback(static function () use (&$currentPayload, &$notifications): bool {
+            $notifications[] = $currentPayload;
             return true;
         });
         $run = fn (int $attempt) => (new Builds())->action(
@@ -284,11 +284,20 @@ final class BuildsTest extends TestCase
                 $this->assertSame('release', $jobId);
                 $this->assertSame('Release failed', $error->getMessage());
                 $this->assertSame('failed', $function->getAttribute('latestDeploymentStatus'));
-                $this->assertSame(['processing', 'failed'], $notifications);
+                $this->assertSame(['processing', 'failed'], \array_column($notifications, 'status'));
                 $this->assertSame(['failure'], $commitStates);
             }
         }
+        if ($jobId === 'claim-callback') {
+            $this->assertSame(['processing', 'failed'], \array_column($notifications, 'status'));
+        }
         if ($jobId === 'claim-timeout') {
+            $this->assertSame(['processing', 'failed', 'failed'], \array_column($notifications, 'status'));
+            $this->assertNull($notifications[1]['buildEndedAt']);
+            $this->assertNull($notifications[1]['buildDuration']);
+            $this->assertSame($deployment->getArrayCopy(), $notifications[2]);
+            $this->assertSame(['failure'], $commitStates);
+            $this->assertSame('failed', $function->getAttribute('latestDeploymentStatus'));
             $this->assertNotNull($deployment->getAttribute('buildEndedAt'));
             $this->assertSame(0, $deployment->getAttribute('buildDuration'));
             $this->assertSame(1, $metrics[METRIC_BUILDS_FAILED]);

@@ -286,7 +286,16 @@ class Builds extends Action
                     'buildDuration' => 0,
                 ]));
                 if ($failed !== null) {
-                    $this->sendUsage($resource, $failed, $project, $usage, $publisherForUsage);
+                    // Only the timing changed. Do not repeat the Git or resource status update.
+                    try {
+                        Span::add('deployment.status', 'failed');
+                        Span::add('build.duration', 0);
+                        $queueForRealtime
+                            ->setPayload($failed->getArrayCopy())
+                            ->trigger();
+                    } finally {
+                        $this->sendUsage($resource, $failed, $project, $usage, $publisherForUsage);
+                    }
                 }
             }
             throw $error;
