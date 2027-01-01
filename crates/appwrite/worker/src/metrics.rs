@@ -1,12 +1,13 @@
 //! The metrics the workers export.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
 use utopia_span::Failure;
-use utopia_telemetry::OtlpExporter;
+use utopia_telemetry::{NoTelemetry, OpenTelemetry, OtlpExporter, Telemetry};
 
 use crate::Config;
 
@@ -31,6 +32,14 @@ pub fn meters(config: &Config, service: &'static str) -> Result<Option<SdkMeterP
         .build();
     opentelemetry::global::set_meter_provider(meters.clone());
     Ok(Some(meters))
+}
+
+/// Uses the worker's provider for explicit Appwrite metrics as well as global instruments.
+pub fn telemetry(provider: Option<&SdkMeterProvider>) -> Arc<dyn Telemetry> {
+    match provider {
+        Some(provider) => Arc::new(OpenTelemetry::from_provider(provider.clone())),
+        None => Arc::new(NoTelemetry),
+    }
 }
 
 /// What the metrics of `service` are exported as.

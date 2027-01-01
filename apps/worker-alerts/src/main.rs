@@ -94,7 +94,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let code = match serve(&config, &start) {
+    let telemetry = appwrite_worker::telemetry(meters.as_ref());
+    let code = match serve(&config, &start, telemetry) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             start.finish_with(None, Some(error));
@@ -108,7 +109,7 @@ fn main() -> ExitCode {
     code
 }
 
-fn serve(config: &Config, start: &Span) -> Result<(), Failure> {
+fn serve(config: &Config, start: &Span, telemetry: Arc<dyn appwrite_worker::Telemetry>) -> Result<(), Failure> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -133,8 +134,9 @@ fn serve(config: &Config, start: &Span) -> Result<(), Failure> {
         } else {
             None
         };
-        let state =
-            State::new(core, Arc::new(DefaultHooks)).await.map_err(|error| Failure::from_error(error.as_ref()))?;
+        let state = State::new_with_telemetry(core, Arc::new(DefaultHooks), Some(telemetry))
+            .await
+            .map_err(|error| Failure::from_error(error.as_ref()))?;
         let handler = Handler::new(Arc::new(state), registry, regions, config_directory, meter);
         let worker = Worker::connect(&dsn, config.queue_name()).await.map_err(|error| Failure::from_error(&error))?;
 

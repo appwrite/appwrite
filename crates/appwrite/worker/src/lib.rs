@@ -10,5 +10,6 @@ mod metrics;
 mod span;
 
 pub use config::{Config, load};
-pub use metrics::meters;
+pub use metrics::{meters, telemetry};
 pub use span::{exporters, sample, span};
+pub use utopia_telemetry::Telemetry;
