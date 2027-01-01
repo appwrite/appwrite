@@ -5,7 +5,7 @@
 //! | File | PHP |
 //! |---|---|
 //! | `cache.rs` | the document cache: keys' epochs, purges, `withCache()`, the cached reads' helpers |
-//! | `read.rs` | `getDocument()`, `readDocument()`, `refetchDocuments()`, `applySelectFiltersToDocuments()`, the query validators |
+//! | `read.rs` | `getDocument()`, `get_documents()` (Rust only), `readDocument()`, `refetchDocuments()`, `applySelectFiltersToDocuments()`, the query validators |
 //! | `find.rs` | `find()`, `findOne()`, `count()`, `sum()`, `aggregate()`, `cursor()`, joins |
 //! | `cursors.rs` | `resolveCursor()` (`Trait\Cursors`) |
 //! | `create.rs` | `createDocument()`, `createDocuments()`, `prepareCreate()`, `createPrepared()`, `authorize*()` |
@@ -35,6 +35,8 @@ mod fills;
 mod find;
 #[cfg(test)]
 mod find_tests;
+#[cfg(all(test, feature = "sqlite", feature = "memory"))]
+mod get_documents_tests;
 mod identities;
 pub(crate) mod joins;
 #[cfg(all(test, feature = "memory"))]

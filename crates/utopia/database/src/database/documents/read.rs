@@ -1,5 +1,6 @@
 //! `getDocument()` and the reads writes make.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::super::keys::json;
@@ -115,6 +116,76 @@ impl Database {
         for_update: bool,
     ) -> BoxFuture<'a, Result<Document>> {
         Box::pin(async move { Ok(self.get_document_with_epoch(collection, id, queries, for_update).await?.0) })
+    }
+
+    /// Reads many documents by id, keyed by the id asked for (Rust only): one
+    /// query per [`Database::max_query_values`] distinct ids. An id without
+    /// a document the caller can read has no entry, as an empty one never
+    /// has. Two ids the engine matches to one document each have it.
+    ///
+    /// It reads the database rather than the document cache, so an absent
+    /// id is one the database just answered for. As one query failing fails
+    /// the read, absence never stands for an error.
+    ///
+    /// Fails as [`Database::find`] does.
+    ///
+    /// ```no_run
+    /// # async fn example(db: utopia_database::Database) -> utopia_database::Result<()> {
+    /// let teams = db.get_documents("teams", ["design", "sales", "design"]).await?;
+    /// match teams.get("design") {
+    ///     Some(team) => println!("{:?}", team.get("name")),
+    ///     None => println!("no such team"),
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn get_documents<'a>(
+        &'a self,
+        collection: &'a str,
+        ids: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> BoxFuture<'a, Result<HashMap<String, Document>>> {
+        // Collected here, so the future does not hold the caller's iterator.
+        let mut ids: Vec<String> =
+            ids.into_iter().filter(|id| !empty(id.as_ref())).map(|id| id.as_ref().to_owned()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        Box::pin(async move {
+            let mut documents = HashMap::with_capacity(ids.len());
+            for chunk in ids.chunks(usize::try_from(self.max_query_values()).unwrap_or(0).max(1)) {
+                let found = self.find_by_id(collection, chunk).await?;
+                if found.is_empty() {
+                    continue;
+                }
+                documents.extend(found.into_iter().map(|document| (document.id().to_owned(), document)));
+
+                // The engine compares ids in its own collation, which can ignore case and accents:
+                // `ABC` then finds the stored `abc`, keyed under the stored spelling. So the missed
+                // ids are read again on their own. A row that comes back is then a variant of one
+                // of them, and halving them finds which, passing over each half without a row.
+                let missed: Vec<String> = chunk.iter().filter(|id| !documents.contains_key(*id)).cloned().collect();
+                let mut unread = vec![missed.as_slice()];
+                while let Some(ids) = unread.pop() {
+                    if ids.is_empty() {
+                        continue;
+                    }
+                    let Some(variant) = self.find_by_id(collection, ids).await?.pop() else { continue };
+                    if let [id] = ids {
+                        documents.insert(id.clone(), variant);
+                    } else {
+                        let (left, right) = ids.split_at(ids.len() / 2);
+                        unread.extend([left, right]);
+                    }
+                }
+            }
+            // The stored spellings of variants, unless they were asked for too.
+            documents.retain(|id, _| ids.binary_search(id).is_ok());
+            Ok(documents)
+        })
+    }
+
+    async fn find_by_id(&self, collection: &str, ids: &[String]) -> Result<Vec<Document>> {
+        let queries = vec![Query::equal(document::ID, ids.to_vec()), Query::limit(ids.len() as i64)];
+        self.find(collection, queries, PermissionType::Read).await
     }
 
     /// [`Database::get_document`], with the document cache epoch of the
@@ -760,7 +831,7 @@ impl Database {
             })
             .collect::<Result<Vec<String>>>()?;
 
-        let mut refetched_map: std::collections::HashMap<String, Document> = std::collections::HashMap::new();
+        let mut refetched_map: HashMap<String, Document> = HashMap::new();
         let chunk_size = usize::try_from(self.max_query_values().max(1)).unwrap_or(1);
         for chunk in sequences.chunks(chunk_size) {
             let mut queries = vec![Query::equal(document::SEQUENCE, chunk.to_vec()), Query::limit(chunk.len() as i64)];

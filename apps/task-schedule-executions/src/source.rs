@@ -5,7 +5,7 @@
 //! batch, so many pending executions of a project stay compact in memory), deletes orphaned
 //! schedules for vanished projects, and constructs one-shot `At` triggers.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -118,11 +118,6 @@ impl<S, P> ExecutionsSource<S, P> {
     }
 }
 
-/// The value under `id`, or under an ID the database's case-insensitive collation matched to it.
-fn find<'a, T>(found: &'a HashMap<String, T>, id: &str) -> Option<&'a T> {
-    found.get(id).or_else(|| found.iter().find(|(key, _)| key.eq_ignore_ascii_case(id)).map(|(_, value)| value))
-}
-
 impl<S, P> Source for ExecutionsSource<S, P>
 where
     S: ExecutionScheduleStore + 'static,
@@ -143,16 +138,14 @@ where
     }
 
     async fn load(&self, rows: &[&Row<Self::Data>]) -> Result<Self::Loaded, BoxError> {
-        let ids: HashSet<&str> =
-            rows.iter().map(|row| row.data.project_id.as_str()).filter(|id| !id.is_empty()).collect();
-        let ids: Vec<String> = ids.into_iter().map(str::to_owned).collect();
+        let ids: Vec<&str> = rows.iter().map(|row| row.data.project_id.as_str()).collect();
         let projects: HashMap<String, Arc<ProjectRecord>> =
             self.store.get_projects(&ids).await?.into_iter().map(|(id, project)| (id, Arc::new(project))).collect();
 
         let mut loaded = HashMap::with_capacity(rows.len());
         for row in rows {
             let resource_id = &row.data.resource_id;
-            let project = match find(&projects, &row.data.project_id) {
+            let project = match projects.get(&row.data.project_id) {
                 Some(project) => {
                     match self.policy.is_resource_blocked(project, COLLECTION_EXECUTIONS, resource_id).await {
                         Ok(false) => Ok(Some(Arc::clone(project))),
@@ -228,7 +221,6 @@ mod tests {
         projects: Mutex<HashMap<String, ProjectRecord>>,
         deleted: Mutex<Vec<String>>,
         delete_error: Mutex<Option<String>>,
-        get_project_calls: Mutex<usize>,
         get_projects_calls: Mutex<usize>,
     }
 
@@ -251,28 +243,12 @@ mod tests {
             Ok(self.schedules.lock().unwrap().clone())
         }
 
-        async fn get_project(&self, project_id: &str) -> Result<Option<ProjectRecord>, String> {
-            *self.get_project_calls.lock().unwrap() += 1;
-            let projects = self.projects.lock().unwrap();
-            Ok(projects
-                .get(project_id)
-                .or_else(|| projects.iter().find(|(k, _)| k.eq_ignore_ascii_case(project_id)).map(|(_, v)| v))
-                .cloned())
-        }
-
-        async fn get_projects(&self, project_ids: &[String]) -> Result<HashMap<String, ProjectRecord>, String> {
+        async fn get_projects(&self, project_ids: &[&str]) -> Result<HashMap<String, ProjectRecord>, String> {
             *self.get_projects_calls.lock().unwrap() += 1;
             let projects = self.projects.lock().unwrap();
-            let mut out = HashMap::new();
-            for id in project_ids {
-                if let Some(project) = projects
-                    .get(id)
-                    .or_else(|| projects.iter().find(|(k, _)| k.eq_ignore_ascii_case(id)).map(|(_, v)| v))
-                {
-                    out.insert(project.id.clone(), project.clone());
-                }
-            }
-            Ok(out)
+            // As the database does: ids match in any case, and the project is under the id asked for.
+            let find = |id: &str| projects.values().find(|project| project.id.eq_ignore_ascii_case(id)).cloned();
+            Ok(project_ids.iter().filter_map(|id| Some(((*id).to_owned(), find(id)?))).collect())
         }
 
         async fn delete_schedule(&self, schedule_id: &str) -> Result<(), String> {
@@ -380,7 +356,6 @@ mod tests {
         // Both entries share the exact same Arc<ProjectRecord> allocation.
         assert!(Arc::ptr_eq(&entry1.payload.project, &entry2.payload.project));
         assert_eq!(*store.get_projects_calls.lock().unwrap(), 1);
-        assert_eq!(*store.get_project_calls.lock().unwrap(), 0);
     }
 
     #[tokio::test]
@@ -404,12 +379,10 @@ mod tests {
         assert!(errors.lock().unwrap().is_empty(), "a vanished project is not a failure");
         assert_eq!(store.deleted.lock().unwrap().as_slice(), &["s-orphan-1", "s-orphan-2"]);
         assert_eq!(*store.get_projects_calls.lock().unwrap(), 1);
-        assert_eq!(*store.get_project_calls.lock().unwrap(), 0);
 
         // Warm full reconcile with no changed rows issues zero project DB queries.
         scheduler.reconcile(true).await.unwrap();
         assert_eq!(*store.get_projects_calls.lock().unwrap(), 1);
-        assert_eq!(*store.get_project_calls.lock().unwrap(), 0);
     }
 
     #[tokio::test]
