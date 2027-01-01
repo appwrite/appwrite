@@ -69,7 +69,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
     // The deletes worker reads `$sequence` as a string (`DeleteMessage::toArray()`).
     let sequence = sequence_text(&deployment);
     deployment.put("$sequence", sequence.as_str().into());
-    context.queue_delete("document", php_std::Value::Array(deployment.plain_copy()).to_json());
+    context.enqueue_delete_required("document", php_std::Value::Array(deployment.plain_copy()).to_json()).await?;
 
     Ok(context.no_content())
 }
