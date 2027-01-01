@@ -1,0 +1,35 @@
+[package]
+name = "appwrite-jobs"
+description = "Appwrite deployment jobs callback processing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+appwrite-compute = { path = "../compute", features = ["api"] }
+appwrite-executor = { path = "../executor" }
+appwrite-core = { path = "../core" }
+appwrite-runtimes = { path = "../runtimes" }
+appwrite-worker = { path = "../worker" }
+async-trait = "0.1"
+futures-util = "0.3"
+php-std = { package = "utopia-php-std", path = "../../utopia/php-std", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip", "raw_value"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["fs", "rt-multi-thread", "time"] }
+tracing = "0.1"
+utopia-cache = { path = "../../utopia/cache" }
+utopia-config = { path = "../../utopia/config" }
+utopia-database = { path = "../../utopia/database", features = ["engine"] }
+utopia-detector = { path = "../../utopia/detector" }
+utopia-queue = { path = "../../utopia/queue", features = ["signal"] }
+utopia-span = { path = "../../utopia/span" }
+utopia-storage = { path = "../../utopia/storage" }
+utopia-validators = { path = "../../utopia/validators" }
+utopia-dsn = { path = "../../utopia/dsn" }
+
+[lints]
+workspace = true

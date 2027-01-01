@@ -232,6 +232,8 @@ pub fn files(project_id: &str) -> utopia_storage::Result<Arc<dyn Device>> {
 /// A folder of function and site code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Code {
+    /// `APP_STORAGE_FUNCTIONS`: the sources of function deployments.
+    Functions,
     /// `APP_STORAGE_SITES`: the sources of sites' deployments.
     Sites,
     /// `APP_STORAGE_BUILDS`: the output of every build, and the build caches.
@@ -251,6 +253,7 @@ pub fn code(folder: Code, project_id: &str) -> utopia_storage::Result<Arc<dyn De
     let base = env("_APP_RUST_STORAGE_CODE").filter(|root| !root.is_empty());
     let base = base.as_deref().unwrap_or("/storage");
     let folder = match folder {
+        Code::Functions => "functions",
         Code::Sites => "sites",
         Code::Builds => "builds",
     };
