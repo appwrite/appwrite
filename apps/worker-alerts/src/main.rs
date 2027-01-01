@@ -12,7 +12,7 @@ use serde_json::Value;
 use utopia_config::Secret;
 use utopia_queue::{Consume, Delivery, Worker};
 use utopia_span::{Failure, Span, Stdout, Task};
-use utopia_validators::{Range, Text};
+use utopia_validators::Text;
 
 const SERVICE: &str = "alerts";
 const QUEUE: &str = "v1-alerts";
@@ -22,6 +22,8 @@ const FLUSH: Duration = Duration::from_secs(2);
 struct Config {
     #[config]
     worker: appwrite_worker::Config,
+    #[config]
+    queue: appwrite_worker::QueueConfig,
     #[key(env = "_APP_ALERTS_QUEUE_NAME", path = "queue.name", Text::new(256), default = "v1-alerts")]
     queue_name: String,
     #[key(env = "_APP_QUEUE_NAME", path = "queue.override")]
@@ -30,12 +32,6 @@ struct Config {
     connection: Option<Secret<String>>,
     #[key(env = "_APP_CONNECTIONS_QUEUE", path = "connections.queue")]
     connections: Option<Secret<String>>,
-    #[key(env = "_APP_WORKERS_NUM", path = "queue.concurrency", Range::new(1, i64::MAX), default = 8)]
-    concurrency: u64,
-    #[key(env = "_APP_WORKER_PREFETCH", path = "queue.prefetch", Range::new(0, i64::MAX))]
-    prefetch: Option<u64>,
-    #[key(env = "_APP_WORKER_MAX_IN_FLIGHT", path = "queue.max_in_flight", Range::new(1, i64::MAX))]
-    max_in_flight: Option<u64>,
 }
 
 impl Config {
@@ -58,17 +54,6 @@ impl Config {
             "" => fallback,
             dsn => dsn.to_owned(),
         })
-    }
-
-    fn consume(&self) -> Consume {
-        let concurrency = usize::try_from(self.concurrency).unwrap_or(usize::MAX);
-        let prefetch = self.prefetch.and_then(|value| usize::try_from(value).ok()).unwrap_or(concurrency);
-        let max_in_flight = self
-            .max_in_flight
-            .and_then(|value| usize::try_from(value).ok())
-            .unwrap_or_else(|| concurrency.saturating_add(prefetch));
-        let concurrency = concurrency.min(max_in_flight);
-        Consume::fixed(concurrency, prefetch.min(max_in_flight - concurrency))
     }
 }
 
@@ -117,6 +102,7 @@ fn serve(config: &Config, start: &Span, telemetry: Arc<dyn appwrite_worker::Tele
     let result = runtime.block_on(async {
         let stop = utopia_queue::shutdown().map_err(|error| Failure::from_error(&error))?;
         let mut core = appwrite_core::config::Config::from_env();
+        let (concurrency, prefetch) = config.queue.limits(&core.edition, 8)?;
         core.telemetry_service = SERVICE.to_owned();
         let dsn = config.dsn(core.redis.queue.url())?;
         let config_directory = core.asset("app/config");
@@ -144,7 +130,7 @@ fn serve(config: &Config, start: &Span, telemetry: Arc<dyn appwrite_worker::Tele
         let action = format!("worker.{}", config.queue_name());
         worker
             .run(
-                config.consume(),
+                Consume::fixed(concurrency, prefetch),
                 stop,
                 |error| {
                     appwrite_worker::span(&config.worker, config.queue_name(), &action)
