@@ -40,6 +40,11 @@ abstract class OAuth2
     protected string $deviceId = '';
 
     /**
+     * Whether a request to the provider failed to arrive, which request() answers with an empty body.
+     */
+    private bool $unreachable = false;
+
+    /**
      * OAuth2 constructor.
      *
      * @param Client $client Carries every request to the provider; its destination decides which addresses it may reach
@@ -77,6 +82,11 @@ abstract class OAuth2
      * @return string
      */
     abstract public function getLoginURL(): string;
+
+    public function isUnreachable(): bool
+    {
+        return $this->unreachable;
+    }
 
     /**
      * @param string $code
@@ -264,6 +274,7 @@ abstract class OAuth2
         } catch (DestinationException $exception) {
             throw new Exception($exception->getMessage(), 400);
         } catch (ClientExceptionInterface) {
+            $this->unreachable = true;
             return '';
         }
 

@@ -54,6 +54,9 @@ impl Adapter for Providers {
         Box::pin(async move {
             let (url, status, body) = ANSWERS.with_borrow_mut(VecDeque::pop_front).expect("no request is expected");
             assert_eq!(request.uri().to_string(), url);
+            if status == 0 {
+                return Err(Error::Connection("refused".to_owned()));
+            }
             SENT.set(utopia_http::parse_query(std::str::from_utf8(request.body()).unwrap()));
             let mut response = Response::new(Bytes::from(body.to_string()));
             *response.status_mut() = status.try_into().unwrap();
@@ -190,6 +193,17 @@ async fn a_code_the_provider_refuses_goes_to_the_failure_url() {
         assert!(!logged.contains("The code expired."), "{logged}");
         let identity = stack.db.find_one("identities", vec![Query::equal("provider", [provider])]).await.unwrap();
         assert!(identity.is_empty(), "{provider}");
+    }
+    // A provider that cannot be reached, which status 0 stands for, is a provider failure too.
+    for (provider, url) in [("apple", APPLE_TOKEN), ("microsoft", MICROSOFT_TOKEN), ("discord", DISCORD_TOKEN)] {
+        answer_with(&[(url, 0, Json::Null)]);
+        let answer = sign_in(&platform, provider).await;
+        assert_eq!(answer.status, 301, "{provider}: {}", answer.body);
+        assert!(location(&answer).starts_with("http://localhost/fail?error="), "{provider}: {}", location(&answer));
+        let error: Json = serde_json::from_str(query(location(&answer))["error"].as_str().unwrap()).unwrap();
+        assert_eq!(error["type"], json!("user_oauth2_provider_failure"), "{provider}: {error}");
+        assert_eq!(error["code"], json!(424), "{provider}: {error}");
+        assert!(error["message"].as_str().unwrap().contains("could not be reached"), "{error}");
     }
     remove_databases("oauth2_refused_code");
 }

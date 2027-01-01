@@ -52,6 +52,7 @@ mod tokens;
 mod tradeshift_vipps;
 mod x;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
@@ -214,6 +215,9 @@ pub struct OAuth2 {
     pub scopes: Vec<String>,
     /// `setDeviceId()`: the device the provider reported on the callback.
     pub device_id: String,
+    /// Set once a request to the provider fails to arrive, which [`OAuth2::request`] answers with
+    /// an empty body.
+    pub unreachable: Arc<AtomicBool>,
 }
 
 impl OAuth2 {
@@ -234,6 +238,7 @@ impl OAuth2 {
             state,
             scopes: defaults.iter().map(|scope| (*scope).to_owned()).collect(),
             device_id: String::new(),
+            unreachable: Arc::default(),
         };
         for scope in scopes {
             base.add_scope(scope);
@@ -307,6 +312,7 @@ impl OAuth2 {
             Err(utopia_client::Error::Destination(message)) => return Err(Exception::new(&message, 400).into()),
             Err(error) => {
                 tracing::info!(error = error.php_class(), "OAuth2 provider request failed");
+                self.unreachable.store(true, Ordering::Relaxed);
                 return Ok(String::new());
             }
         };

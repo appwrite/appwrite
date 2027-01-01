@@ -1,6 +1,8 @@
 //! `GET /v1/account/sessions/oauth2/:provider/redirect`:
 //! `Modules/Account/Http/Account/Sessions/OAuth2/Redirect/Get.php`.
 
+use std::sync::atomic::Ordering;
+
 use serde_json::{Map, Value as Json};
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Kind, PermissionType, Query, Value};
@@ -387,6 +389,16 @@ pub async fn finish(
         Ok((access, refresh, expiry, id))
     }
     .await;
+    // A provider that could not be reached leaves nothing to sign in with, whatever reading its
+    // empty answer came to.
+    let named = matches!(&exchanged, Ok((_, _, _, id)) if !php_empty(id));
+    if !named && adapter.base_mut().unreachable.load(Ordering::Relaxed) {
+        tracing::warn!(provider, "OAuth2 provider could not be reached");
+        let detail = "The provider could not be reached.";
+        return Err(
+            failing.fail(context, Error::with_params(ErrorType::UserOauth2ProviderFailure, &[provider_name, detail]))
+        );
+    }
     let (access_token, refresh_token, access_token_expiry, oauth2_id) = match exchanged {
         Ok(exchanged) => exchanged,
         Err(Failure::Provider(exception)) => {
