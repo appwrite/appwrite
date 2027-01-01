@@ -41,7 +41,7 @@ Here's everything we shipped in our December product update.
 
 ![Introducing Utopia for Rust](/images/blog/december-product-update-rust-runtimes-and-more/utopia-for-rust.avif)
 
-Following [our announcement last month about moving Appwrite from PHP to Rust](/blog/post/november-product-update-rust-mcp1-and-more), we've open-sourced the building blocks behind that move.
+Following [our November announcement about moving Appwrite from PHP to Rust](/blog/post/november-product-update-rust-mcp1-and-more), we've open-sourced the building blocks behind that move.
 
 Utopia for Rust is a collection of 41 open-source Rust crates that power Appwrite's new Rust server. Each crate can be used independently in any Rust project.
 
