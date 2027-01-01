@@ -116,6 +116,7 @@ dependencies = [
  "bytes",
  "futures-util",
  "hex",
+ "md-5 0.10.6",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -128,6 +129,7 @@ dependencies = [
  "utopia-php-std",
  "utopia-query",
  "utopia-storage",
+ "utopia-system",
  "utopia-validators",
  "utopia-vcs",
 ]
