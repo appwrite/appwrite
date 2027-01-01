@@ -17,7 +17,7 @@ mod job;
 mod upload;
 
 pub use build::{assert_buildable, preview, submit, upload};
-pub use upload::{Archive, CodePart, FunctionId, Setting, upload_code};
+pub use upload::{Archive, Budget, CodePart, FunctionId, Setting, budget, upload_code};
 
 pub enum Field {
     TemplateText,

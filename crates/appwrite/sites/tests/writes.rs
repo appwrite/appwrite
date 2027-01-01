@@ -1180,7 +1180,7 @@ async fn site_code_submits_once_after_all_parts_arrive() {
     let single = part(&stack, "", "st1", "", last).await;
     assert_eq!(single.status, 202, "{}", single.body);
     let refused = part(&stack, "refused", "st1", "bytes 0-1023/1024", last).await;
-    assert_eq!(refused.status, 500, "{}", refused.body);
+    assert_eq!(refused.status, 503, "{}", refused.body);
     assert_eq!(stack.stored("deployments", "refused").await.string_or_empty("status"), "failed");
     assert_eq!(jobs.received().len(), 3);
 }

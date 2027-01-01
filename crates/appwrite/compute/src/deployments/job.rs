@@ -5,7 +5,7 @@ use appwrite_core::database::{Project, documents::Attributes};
 use appwrite_core::device::{self, Code};
 use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType};
-use appwrite_executor::jobs::{Jobs, build_id};
+use appwrite_executor::jobs::{CreateError, Jobs, build_id};
 use appwrite_runtimes::{RuntimeInfo, RuntimeRegistry, Specification, specification};
 use std::collections::BTreeMap;
 use utopia_database::{Document, datetime::Timestamp};
@@ -824,5 +824,10 @@ pub(super) async fn create(
     .request()
     .map_err(Error::internal)?;
     let body = serde_json::to_vec(&request).map_err(|_| Error::internal("Failed encoding build job"))?;
-    Jobs::new(config.jobs_host.clone(), config.jobs_secret.expose().clone()).create(body).await.map_err(Error::internal)
+    Jobs::new(config.jobs_host.clone(), config.jobs_secret.expose().clone()).create(body).await.map_err(|error| {
+        match error {
+            CreateError::Http(status) => Error::with_code(ErrorType::GeneralUnknown, "Jobs submission failed", status),
+            CreateError::Internal(message) => Error::internal(message),
+        }
+    })
 }
