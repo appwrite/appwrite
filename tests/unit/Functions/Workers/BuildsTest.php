@@ -78,7 +78,7 @@ final class BuildsTest extends TestCase
         $documents = ['function' => $function, 'deployment' => $deployment];
 
         $dbForProject = $this->createStub(Database::class);
-        $dbForProject->method('withTransaction')->willReturnCallback(static fn (callable $callback) => $callback());
+        $dbForProject->method('withTransaction')->willReturnCallback(static fn (callable $callback): mixed => $callback());
         $dbForProject->method('getDocument')->willReturnCallback(static fn (string $collection, string $id) => clone $documents[$id]);
         $dbForProject->method('findOne')->willReturnCallback(static fn () => clone $deployment);
         $dbForProject->method('updateDocument')->willReturnCallback(static function (string $collection, string $id, Document $update) use ($documents): Document {
