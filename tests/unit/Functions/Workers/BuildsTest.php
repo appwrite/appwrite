@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Unit\Functions\Workers;
 
 use Appwrite\Deployment\Deployments;
-use Appwrite\Deployment\UnconfirmedJob;
 use Appwrite\Event\Message\Usage as UsageMessage;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
@@ -15,6 +14,7 @@ use Appwrite\Platform\Modules\Compute\Specification;
 use Appwrite\Platform\Modules\Functions\Workers\Builds;
 use Appwrite\Usage\Context;
 use Appwrite\Vcs\Factory as VcsFactory;
+use OpenRuntimes\Orchestrator\Exception\ApiException;
 use OpenRuntimes\Orchestrator\Jobs;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
@@ -34,8 +34,14 @@ final class BuildsTest extends TestCase
 {
     #[TestWith(['canceled', 0, 'template'])]
     #[TestWith(['waiting', 0])]
+    #[TestWith(['waiting', 0, 'processing'])]
+    #[TestWith(['waiting', 0, 'retry'])]
+    #[TestWith(['canceled', 1, 'checkout'])]
     #[TestWith(['waiting', 0, 'project-deployment-build'])]
-    #[TestWith(['waiting', 0, 'different-build'])]
+    #[TestWith(['failed', 1, 'different-build'])]
+    #[TestWith(['failed', 1, 'unavailable'])]
+    #[TestWith(['failed', 0, 'artifact'])]
+    #[TestWith(['failed', 0, 'exit'])]
     #[TestWith(['failed', 1])]
     #[TestWith(['canceled', 1])]
     #[TestWith(['canceled', 1, 'unconfirmed'])]
@@ -91,7 +97,12 @@ final class BuildsTest extends TestCase
         $git = $this->createStub(Git::class);
         $git->method('getOwnerName')->willReturn('owner');
         $git->method('getRepositoryName')->willReturn('repository');
-        $git->method('generateCloneCommand')->willReturn(new Command('true'));
+        $git->method('generateCloneCommand')->willReturnCallback(static function () use ($jobId, $deployment): Command {
+            if ($jobId === 'checkout') {
+                $deployment->setAttributes(['status' => 'canceled', 'buildDuration' => 3]);
+            }
+            return new Command('true');
+        });
         $git->method('supportsRepositoryArchives')->willReturn(true);
         $git->method('getRepositoryPresignedUrl')->willReturn('https://example.com/archive.tar.gz');
         $git->method('updateCheck')->willReturnCallback(static function (string $owner, string $repository, string $sha, string $state) use (&$commitStates): void {
@@ -103,7 +114,7 @@ final class BuildsTest extends TestCase
         $vcsFactory->method('fromInstallation')->willReturn($git);
 
         $project = new Document(['$id' => 'project', '$sequence' => '5', 'name' => 'Project', 'region' => 'default']);
-        if ($status === 'failed') {
+        if ($status === 'failed' && $jobId === null) {
             $deployments = new readonly class (new Jobs($this->createStub(ClientInterface::class)), $dbForProject, $project, ['apiHostname' => 'localhost'], $this->createStub(BuildPublisher::class)) extends Deployments {
                 protected function admit(Document $resource, Document $deployment): void
                 {
@@ -116,20 +127,30 @@ final class BuildsTest extends TestCase
             $client->method('sendRequest')->willReturnCallback(static function (RequestInterface $request) use (&$requests, $jobId, $deployment, $status): Response {
                 $requests[] = $request->getMethod() . ' ' . $request->getUri()->getPath();
                 if ($status === 'canceled') {
-                    if ($request->getMethod() === 'GET') {
-                        return new Response(404, body: new Stream('{}'));
-                    }
-                    $deployment->setAttribute('status', 'canceled');
-                    $deployment->setAttribute('buildDuration', 3);
+                    $deployment->setAttributes(['status' => 'canceled', 'buildDuration' => 3]);
                     return new Response($jobId === 'unconfirmed' ? 503 : 400, body: new Stream('{}'));
                 }
+                if ($jobId === 'retry') {
+                    $code = match (\count($requests)) {
+                        1 => 503,
+                        2 => 409,
+                        3 => 404,
+                        default => 202,
+                    };
+                    if ($code !== 202) {
+                        return new Response($code, body: new Stream('{}'));
+                    }
+                }
                 if ($request->getMethod() === 'POST') {
-                    if ($jobId === null) {
+                    if (\in_array($jobId, [null, 'processing', 'retry'], true)) {
                         return new Response(202, body: new Stream('{"id":"project-deployment-build","status":"accepted"}'));
                     }
                     return new Response(409, body: new Stream('{}'));
                 }
-                return new Response(200, body: new Stream(\json_encode(['id' => $jobId ?? 'project-deployment-build', 'status' => 'running'], JSON_THROW_ON_ERROR)));
+                if ($jobId === 'unavailable' || $jobId === 'exit' || $jobId === 'artifact') {
+                    return new Response(503, body: new Stream('{}'));
+                }
+                return new Response(200, body: new Stream(\json_encode(['id' => $jobId === 'different-build' ? $jobId : 'project-deployment-build', 'status' => 'running'], JSON_THROW_ON_ERROR)));
             });
             $deployments = new readonly class (new Jobs($client), $dbForProject, $project, ['apiHostname' => 'localhost'], $this->createStub(BuildPublisher::class)) extends Deployments {
                 public static function buildPath(string $projectId, string $deploymentId): string
@@ -152,8 +173,15 @@ final class BuildsTest extends TestCase
         });
 
         $input = $deployment->getArrayCopy();
-        $run = fn () => (new Builds())->action(
-            new Message([
+        $limit = match ($jobId) {
+            'retry' => 3,
+            'unavailable', 'artifact', 'exit', 'checkout' => 5,
+            null => $status === 'failed' ? 5 : null,
+            default => null,
+        };
+        $run = fn (int $attempt) => (new Builds())->action(
+            (new Message([
+                'attempts' => $attempt,
                 'pid' => 'message',
                 'queue' => 'builds',
                 'timestamp' => \time(),
@@ -164,7 +192,7 @@ final class BuildsTest extends TestCase
                     'template' => [],
                     'platform' => ['apiHostname' => 'localhost'],
                 ],
-            ]),
+            ]))->setMaxAttempts($limit),
             $project,
             $dbForPlatform,
             $this->createStub(Realtime::class),
@@ -177,25 +205,48 @@ final class BuildsTest extends TestCase
             new FakeLocks(),
         );
 
-        if ($jobId === 'different-build') {
-            $this->expectException(UnconfirmedJob::class);
+        if ($jobId === 'processing') {
+            $deployment->setAttributes(['status' => 'processing', 'buildStartedAt' => '2026-01-01T00:00:00.000+00:00']);
         }
-        $run();
-        $run();
+        $attempts = $status === 'waiting' ? ($limit ?? 1) : ($limit ?? 1) + 1;
+        for ($i = 0; $i < $attempts; $i++) {
+            try {
+                $run($i);
+            } catch (ApiException $error) {
+                $this->assertSame('failed', $deployment->getAttribute('status'));
+                if ($limit !== null && $i + 1 < $limit) {
+                    $this->assertNull($deployment->getAttribute('buildDuration'));
+                    $this->assertNull($deployment->getAttribute('buildEndedAt'));
+                    $this->assertSame([], $metrics);
+                    // Jobs can finish between deliveries, including a zero-second exit.
+                    if ($jobId === 'exit') {
+                        $deployment->setAttribute('buildDuration', 0);
+                    } elseif ($jobId === 'artifact') {
+                        $deployment->setAttribute('buildEndedAt', '2026-01-01T00:00:01.000+00:00');
+                    }
+                } else {
+                    $this->assertNotNull($deployment->getAttribute('buildDuration'));
+                    $this->assertNotNull($deployment->getAttribute('buildEndedAt'));
+                }
+            }
+        }
         if ($status === 'canceled') {
             $this->assertSame(3000, $metrics[METRIC_BUILDS_COMPUTE]);
             $this->assertSame(1536, $metrics[METRIC_BUILDS_MB_SECONDS]);
-            $this->assertSame($jobId === 'unconfirmed' ? ['POST /v1/jobs', 'GET /v1/jobs/project-deployment-build'] : ['POST /v1/jobs'], $requests);
         }
-        if ($status === 'waiting') {
-            $expected = ['POST /v1/jobs', 'GET /v1/jobs/project-deployment-build'];
-            if ($jobId !== null) {
-                $expected[] = 'GET /v1/jobs/project-deployment-build';
-            }
-            $this->assertSame($expected, $requests);
+        if (isset($requests)) {
+            $post = 'POST /v1/jobs';
+            $get = 'GET /v1/jobs/project-deployment-build';
+            $this->assertSame(match ($jobId) {
+                'checkout' => [],
+                'retry' => [$post, $post, $get, $post],
+                'different-build', 'project-deployment-build', 'exit', 'artifact' => [$post, $get],
+                'unavailable' => \array_merge(...\array_fill(0, 5, [$post, $get])),
+                default => [$post],
+            }, $requests);
         }
         $this->assertSame($status, $deployment->getAttribute('status'));
-        if ($status === 'failed') {
+        if ($status === 'failed' && $jobId === null) {
             $this->assertStringContainsString('Deployment limit reached', (string) $deployment->getAttribute('buildLogs'));
             $this->assertStringNotContainsString('internal error', (string) $deployment->getAttribute('buildLogs'));
             $this->assertSame(['failure'], $commitStates, 'The commit must be reported as failed');

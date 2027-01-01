@@ -16,7 +16,6 @@ use OpenRuntimes\Orchestrator\Enum\ArchiveCompression;
 use OpenRuntimes\Orchestrator\Enum\CallbackEvent;
 use OpenRuntimes\Orchestrator\Enum\ReadFormat;
 use OpenRuntimes\Orchestrator\Exception\ApiException;
-use OpenRuntimes\Orchestrator\Exception\ClientException;
 use OpenRuntimes\Orchestrator\Jobs;
 use OpenRuntimes\Orchestrator\Model\Artifact\ArchiveArtifact;
 use OpenRuntimes\Orchestrator\Model\Artifact\CloneArtifact;
@@ -100,27 +99,13 @@ readonly class Deployments
                 || $current->getAttribute('status') !== $attempt->getAttribute('status')
                 || $current->getAttribute('buildStartedAt') !== $attempt->getAttribute('buildStartedAt')
                 || $current->getAttribute('buildPath') !== $attempt->getAttribute('buildPath')
+                || $current->getAttribute('buildEndedAt') !== $attempt->getAttribute('buildEndedAt')
                 || $current->getAttribute('buildDuration') !== $attempt->getAttribute('buildDuration')) {
                 return null;
             }
 
             return $database->updateDocument('deployments', $current->getId(), $changes);
         });
-    }
-
-    /** The status endpoint returns the original job ID, including its case. */
-    public function confirmJob(string $deploymentId): void
-    {
-        $id = static::id($this->project->getId(), $deploymentId);
-        try {
-            $job = $this->jobs->get($id);
-        } catch (\Throwable $error) {
-            throw new UnconfirmedJob('Unable to confirm the build job.', previous: $error);
-        }
-
-        if ($job->id !== $id) {
-            throw new UnconfirmedJob('Unexpected build job ID.');
-        }
     }
 
     /** The same service bound to another project. */
@@ -371,14 +356,14 @@ readonly class Deployments
         $attempt = $deployment;
         if ($this->worker) {
             if ($attempt->getAttribute('status') !== 'processing') {
-                throw new UnconfirmedJob('Deployment claim changed.');
+                throw new \RuntimeException('Deployment claim changed.');
             }
             // Only persist the source fields. A stale copy must not overwrite
             // the status or the start time of another attempt.
             $sourceFields = ['providerRootDirectory', 'sourcePath', 'sourceSize', 'totalSize', 'sourceChunksTotal', 'sourceChunksUploaded'];
             $fields = \array_intersect_key($deployment->getArrayCopy(), \array_flip($sourceFields));
             if (self::transitionBuild($this->dbForProject, $attempt, new Document($fields)) === null) {
-                throw new UnconfirmedJob('Deployment claim changed.');
+                throw new \RuntimeException('Deployment claim changed.');
             }
         } else {
             // The caller's copy may predate a cancellation.
@@ -425,7 +410,7 @@ readonly class Deployments
         if ($this->worker) {
             $deployment = self::transitionBuild($this->dbForProject, $attempt, $changes);
             if ($deployment === null) {
-                throw new UnconfirmedJob('Deployment claim changed.');
+                throw new \RuntimeException('Deployment claim changed.');
             }
             // Keep the failure guard tied to the phase this worker won.
             $attempt->setAttributes($deployment->getArrayCopy());
@@ -445,33 +430,33 @@ readonly class Deployments
         // live. Hand the claim back to exactly the deployments it was taken
         // from, and stop before submitting a job for a canceled deployment.
         $deactivated = $this->deactivateOthers($resource, $deployment);
-        if ($deactivated !== [] && $this->status($deployment->getId()) === 'canceled') {
+        if (($this->worker || $deactivated !== []) && $this->status($deployment->getId()) === 'canceled') {
             foreach ($deactivated as $other) {
                 $this->dbForProject->updateDocument('deployments', $other, new Document([
                     'activate' => true,
                 ]));
             }
 
+            if ($this->worker) {
+                throw new \RuntimeException('Deployment canceled.');
+            }
             return $this->dbForProject->getDocument('deployments', $deployment->getId());
         }
 
         try {
             $payload = static::payload($this->project, $resource, $deployment, $this->platform, $timeout, $source);
-            if ($this->worker && $payload['id'] !== static::id($this->project->getId(), $deployment->getId())) {
-                throw new UnconfirmedJob('Unexpected build job ID.');
-            }
             try {
                 $this->jobs->create(...$payload);
             } catch (ApiException $error) {
-                if (!$this->worker || ($error->statusCode !== 409 && $error->statusCode < 500)) {
+                if (!$this->worker || $error->statusCode !== 409) {
                     throw $error;
                 }
-                $this->confirmJob($deployment->getId());
-            } catch (ClientException $error) {
-                if (!$this->worker) {
+
+                // Jobs returns the original job ID, including its case.
+                $id = static::id($this->project->getId(), $deployment->getId());
+                if ($payload['id'] !== $id || $this->jobs->get($id)->id !== $id) {
                     throw $error;
                 }
-                $this->confirmJob($deployment->getId());
             }
         } catch (\Throwable $error) {
             if ($this->worker) {

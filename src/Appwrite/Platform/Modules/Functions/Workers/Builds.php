@@ -4,7 +4,6 @@ namespace Appwrite\Platform\Modules\Functions\Workers;
 
 use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\GitAction;
-use Appwrite\Deployment\UnconfirmedJob;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Extend\Exception as AppwriteException;
@@ -149,6 +148,7 @@ class Builds extends Action
                     $getIsResourceBlocked,
                     $deployments,
                     $locks,
+                    $message,
                     $platform,
                     (int) ($payload['timeout'] ?? System::getEnv('_APP_COMPUTE_BUILD_TIMEOUT', 900))
                 );
@@ -178,6 +178,7 @@ class Builds extends Action
         callable $getIsResourceBlocked,
         Deployments $deployments,
         Locks $locks,
+        Message $delivery,
         array $platform,
         int $timeout
     ): void {
@@ -219,18 +220,18 @@ class Builds extends Action
         if ($sequence !== null && (string) $sequence !== (string) $deployment->getSequence()) {
             throw new \Exception('Deployment not found');
         }
-        $sequence = $deployment->getSequence();
         $status = $deployment->getAttribute('status');
-        if (\in_array($status, ['ready', 'failed', 'building'], true)) {
+        // Jobs always records an end when it fails a build. Only our own
+        // unfinished failure may be reclaimed by a broker redelivery.
+        if ($status === 'failed' && ($delivery->getAttempts() === 0 || $sequence === null
+            || $deployment->getAttribute('buildEndedAt') !== null
+            || $deployment->getAttribute('buildDuration') !== null)) {
             return;
         }
-        if ($status === 'waiting' && $deployment->getAttribute('buildPath', '') !== '') {
-            $deployments->confirmJob($deployment->getId());
+        if (\in_array($status, ['ready', 'building'], true)) {
             return;
         }
-        if ($status === 'processing') {
-            throw new \Exception('Deployment is already processing');
-        }
+        $sequence = $deployment->getSequence();
 
         if ($resource->getCollection() === 'functions' && empty($deployment->getAttribute('entrypoint', ''))) {
             throw new BuildException('Entrypoint for your Appwrite Function is missing. Please specify it when making deployment or update the entrypoint under your function\'s "Settings" > "Configuration" > "Entrypoint".');
@@ -262,13 +263,16 @@ class Builds extends Action
 
         $deploymentId = $deployment->getId();
 
-        if ($status !== 'waiting') {
+        if (!\in_array($status, ['waiting', 'processing', 'failed'], true)) {
             throw new \Exception('Unexpected deployment status');
         }
-        $deployment = Deployments::transitionBuild($dbForProject, $deployment, new Document([
+        $claim = static fn () => Deployments::transitionBuild($dbForProject, $deployment, new Document([
             'buildStartedAt' => $startTime,
             'status' => 'processing',
         ]));
+        $deployment = $status === 'failed'
+            ? $locks->withLock(Deployments::lock($project->getSequence(), $deploymentId), 30, $claim, 10.0)
+            : $claim();
         if ($deployment === null) {
             $current = $dbForProject->getDocument('deployments', $deploymentId);
             if ($current->getAttribute('status') !== 'canceled') {
@@ -279,52 +283,44 @@ class Builds extends Action
             return;
         }
 
+        $resource = $this->updateLatestDeployment($dbForProject, $resource);
+
+        Span::add('deployment.status', 'processing');
+
+        $queueForRealtime
+            ->setPayload($deployment->getArrayCopy())
+            ->trigger();
+
+        $installationId = $deployment->getAttribute('installationId', '');
+        $providerRepositoryId = $deployment->getAttribute('providerRepositoryId', '');
+        $providerCommitHash = $deployment->getAttribute('providerCommitHash', '');
+        $owner = '';
+        $repositoryName = '';
+
+        // Every other build flow submits its job straight from the request, so
+        // only a deployment with a repository to clone - to push a template
+        // into, or because only this worker can fetch it - belongs here.
+        if (empty($providerRepositoryId)) {
+            throw new \Exception('Only repository deployments build through this worker');
+        }
+
+        $installation = $dbForPlatform->getDocument('installations', $installationId);
+        $providerInstallationId = $installation->getAttribute('providerInstallationId');
+
         try {
-            $resource = $this->updateLatestDeployment($dbForProject, $resource);
-
-            Span::add('deployment.status', 'processing');
-
-            $queueForRealtime
-                ->setPayload($deployment->getArrayCopy())
-                ->trigger();
-
-            $installationId = $deployment->getAttribute('installationId', '');
-            $providerRepositoryId = $deployment->getAttribute('providerRepositoryId', '');
-            $providerCommitHash = $deployment->getAttribute('providerCommitHash', '');
-            $owner = '';
-            $repositoryName = '';
-
-            // Every other build flow submits its job straight from the request, so
-            // only a deployment with a repository to clone - to push a template
-            // into, or because only this worker can fetch it - belongs here.
-            if (empty($providerRepositoryId)) {
-                throw new \Exception('Only repository deployments build through this worker');
+            $providerAdapter = $vcsFactory->fromInstallation($installation);
+        } catch (\Exception $e) {
+            if ($e->getCode() === 404
+                && $resource->getAttribute('installationId', '') === $installationId) {
+                $this->disconnectVcs($resource, $dbForProject, $dbForPlatform);
             }
-
-            $installation = $dbForPlatform->getDocument('installations', $installationId);
-            $providerInstallationId = $installation->getAttribute('providerInstallationId');
-
-            try {
-                $providerAdapter = $vcsFactory->fromInstallation($installation);
-            } catch (\Exception $e) {
-                if ($e->getCode() === 404
-                    && $resource->getAttribute('installationId', '') === $installationId) {
-                    $this->disconnectVcs($resource, $dbForProject, $dbForPlatform);
-                }
-                throw $e;
-            }
-        } catch (\Throwable $error) {
-            // No repository changes or job submission yet. Only this claim can be released.
-            Deployments::transitionBuild($dbForProject, $deployment, new Document([
-                'status' => 'waiting',
-                'buildStartedAt' => null,
-            ]));
-            throw $error;
+            throw $e;
         }
 
         Span::add('timings.setup', \round(\microtime(true) - $phaseStart, 3));
         $phaseStart = \microtime(true);
 
+        $workDirectory = '/tmp/builds/' . \bin2hex(\random_bytes(16));
         $publishUsage = false;
         $submitting = false;
         try {
@@ -338,7 +334,7 @@ class Builds extends Action
             );
 
             // VCS and VCS+Temaplte
-            $tmpDirectory = '/tmp/builds/' . $deploymentId . '/code';
+            $tmpDirectory = $workDirectory . '/code';
             $rootDirectory = $resource->getAttribute('providerRootDirectory', '');
             if (!(new Directory(\PHP_INT_MAX))->isValid($rootDirectory)) {
                 throw new BuildException('Root directory must stay inside the repository.');
@@ -373,12 +369,10 @@ class Builds extends Action
             $stdout = '';
             $stderr = '';
 
-            Console::execute((new Command('mkdir'))->flag('-p')->argument('/tmp/builds/' . $deploymentId), '', $stdout, $stderr);
+            Console::execute((new Command('mkdir'))->flag('-p')->argument($workDirectory), '', $stdout, $stderr);
 
             if ($dbForProject->getDocument('deployments', $deploymentId)->getAttribute('status') === 'canceled') {
-                $this->finalizeCanceledDeployment($deployment->getId(), $dbForProject, $queueForRealtime);
-
-                return;
+                throw new \RuntimeException('Deployment canceled.');
             }
 
             $exit = Console::execute($gitCloneCommand, '', $stdout, $stderr);
@@ -419,7 +413,7 @@ class Builds extends Action
 
             if (! empty($templateRepositoryName) && ! empty($templateOwnerName) && ! empty($templateReferenceType) && ! empty($templateReferenceValue)) {
                 // Clone template repo
-                $tmpTemplateDirectory = '/tmp/builds/' . $deploymentId . '/template';
+                $tmpTemplateDirectory = $workDirectory . '/template';
 
                 $gitCloneCommandForTemplate = $templateVcs->generateCloneCommand($templateOwnerName, $templateRepositoryName, $templateReferenceValue, $templateReferenceType, $tmpTemplateDirectory, $templateRootDirectory);
                 $exit = Console::execute($gitCloneCommandForTemplate, '', $stdout, $stderr);
@@ -477,7 +471,7 @@ class Builds extends Action
                     'providerCommitUrl' => $providerAdapter->getCommitUrl($cloneOwner, $cloneRepository, $providerCommitHash),
                 ]));
                 if ($saved === null) {
-                    throw new UnconfirmedJob('Deployment claim changed.');
+                    throw new \RuntimeException('Deployment claim changed.');
                 }
                 $deployment = $saved;
 
@@ -522,19 +516,14 @@ class Builds extends Action
             if ($deployment->isEmpty() || (string) $sequence !== (string) $deployment->getSequence()) {
                 throw $th;
             }
-            // Only a cancellation during this submission owns its usage.
-            if ($th instanceof UnconfirmedJob && !(
-                $attempt->getAttribute('status') === 'waiting'
-                && $deployment->getAttribute('status') === 'canceled'
-                && $deployment->getAttribute('buildStartedAt') === $attempt->getAttribute('buildStartedAt')
-                && $deployment->getAttribute('buildPath') === $attempt->getAttribute('buildPath')
-            )) {
-                throw $th;
-            }
             if ($deployment->getAttribute('status') === 'canceled') {
-                $publishUsage = true;
-                $this->finalizeCanceledDeployment($deployment->getId(), $dbForProject, $queueForRealtime);
-
+                // A cancellation can land during checkout or submission. Only
+                // the worker that held this attempt accounts for its duration.
+                if ($deployment->getAttribute('buildStartedAt') === $attempt->getAttribute('buildStartedAt')
+                    && $deployment->getAttribute('buildPath') === $attempt->getAttribute('buildPath')) {
+                    $publishUsage = true;
+                    $this->finalizeCanceledDeployment($deploymentId, $dbForProject, $queueForRealtime);
+                }
                 return;
             }
 
@@ -550,8 +539,14 @@ class Builds extends Action
                 Span::add('build.exception.message', $th->getMessage());
             }
 
-            $durationEnd = \microtime(true);
-            $updates = ['buildDuration' => \intval(\ceil($durationEnd - $durationStart))];
+            // Redis has no automatic failure retry. A bounded broker redelivers
+            // internal errors, so only its last attempt owns terminal usage.
+            $final = $isUserFacing || $delivery->getMaxAttempts() === null || $delivery->isLastAttempt();
+            $updates = [
+                'status' => 'failed',
+                'buildEndedAt' => $final ? DateTime::now() : null,
+                'buildDuration' => $final ? \intval(\ceil(\microtime(true) - $durationStart)) : null,
+            ];
 
             $message = $isUserFacing
                 ? $th->getMessage()
@@ -576,8 +571,6 @@ class Builds extends Action
                 $updates['buildLogs'] = $this->truncateBuildLogs($message);
             }
 
-            $updates['buildEndedAt'] = DateTime::now();
-            $updates['status'] = 'failed';
             if (!\in_array($attempt->getAttribute('status'), ['processing', 'waiting'], true)) {
                 return;
             }
@@ -594,9 +587,11 @@ class Builds extends Action
             }
 
             $deployment = $failed;
-            $publishUsage = true;
+            $publishUsage = $final;
             Span::add('deployment.status', 'failed');
-            Span::add('build.duration', $deployment->getAttribute('buildDuration'));
+            if ($final) {
+                Span::add('build.duration', $deployment->getAttribute('buildDuration'));
+            }
 
             $resource = $this->updateLatestDeployment($dbForProject, $resource);
 
@@ -611,6 +606,7 @@ class Builds extends Action
                 throw $th;
             }
         } finally {
+            Console::execute((new Command('rm'))->flag('-rf')->argument($workDirectory), '', $stdout, $stderr);
             if ($publishUsage) {
                 $this->sendUsage(
                     resource: $resource,
@@ -629,8 +625,6 @@ class Builds extends Action
                     ->setPayload($current->getArrayCopy())
                     ->trigger();
             }
-
-            Console::execute((new Command('rm'))->flag('-rf')->argument('/tmp/builds/' . $deploymentId), '', $stdout, $stderr);
         }
     }
 
