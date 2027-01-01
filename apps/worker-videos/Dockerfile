@@ -34,7 +34,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=private \
 
 FROM alpine:${ALPINE_VERSION} AS ffmpeg
 
-# The FFmpeg line crates/utopia/video is written against (packages/video/docs/design.md).
+# The FFmpeg line crates/utopia/video is written against.
 # Alpine's apk ffmpeg is an older line.
 # GnuTLS gives ffmpeg its https protocol: the worker reads S3 sources over a presigned
 # URL, and without a TLS library ffmpeg has no https at all.
