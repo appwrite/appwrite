@@ -26,7 +26,7 @@ const itemClassName =
   'h-full min-w-0 cursor-pointer gap-2 rounded-full px-4 text-[13px] font-medium text-muted-foreground first:rounded-full last:rounded-full hover:bg-transparent hover:text-foreground data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm dark:data-[state=on]:bg-accent'
 
 /**
- * Annual or monthly prices. What paying by the year saves is written on the
+ * Monthly or annual prices. What paying by the year saves is written on the
  * Annual side, so it reads the same whichever side is on.
  */
 export function BillingIntervalToggle({
@@ -66,6 +66,13 @@ export function BillingIntervalToggle({
       )}
     >
       <ToggleGroupItem
+        value="monthly"
+        className={cn(itemClassName, 'flex-auto')}
+        {...analyticsAttrs(ACTIONS[surface].monthly)}
+      >
+        {t('Monthly')}
+      </ToggleGroupItem>
+      <ToggleGroupItem
         value="annual"
         className={cn(itemClassName, 'flex-auto', savings > 0 && 'pe-1.5')}
         {...analyticsAttrs(ACTIONS[surface].annual)}
@@ -81,13 +88,6 @@ export function BillingIntervalToggle({
             {t('Save {percent}%').replace('{percent}', String(savings))}
           </span>
         ) : null}
-      </ToggleGroupItem>
-      <ToggleGroupItem
-        value="monthly"
-        className={cn(itemClassName, 'flex-auto')}
-        {...analyticsAttrs(ACTIONS[surface].monthly)}
-      >
-        {t('Monthly')}
       </ToggleGroupItem>
     </ToggleGroup>
   )
