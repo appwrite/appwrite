@@ -68,6 +68,7 @@ jobs:
           - worker-maintenance
           - worker-screenshots
           - worker-videos
+          - worker-notifications
           - worker-webhooks
           - task-schedule-maintenance
     steps:

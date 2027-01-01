@@ -588,6 +588,33 @@ impl State {
         utopia_cache::redis::cmd("PUBLISH").arg(channel).arg(message).query_async::<i64>(&mut pubsub).await.map(drop)
     }
 
+    /// Publishes a console user's own event to their realtime connections, now.
+    pub async fn console_event<T: serde::Serialize>(
+        &self,
+        pattern: &str,
+        params: &[(String, String)],
+        user_id: &str,
+        payload: &T,
+    ) {
+        let Ok(events) = crate::event::generate_events(pattern, params) else { return };
+        let Some(target) = crate::event::realtime_target(pattern, params, None) else { return };
+        let Ok(payload) = serde_json::to_string(payload).and_then(|json| crate::event::Text::new(&json)) else {
+            return;
+        };
+        let Some(message) = crate::event::realtime_message(
+            crate::database::Project::CONSOLE,
+            &target,
+            Some(user_id),
+            &events,
+            &payload,
+        ) else {
+            return;
+        };
+        if let Err(e) = self.publish("realtime", &message).await {
+            tracing::warn!(error = %e, "realtime publish failed");
+        }
+    }
+
     /// A connection of its own to the pub/sub server, for a process that subscribes. None with
     /// a `none://` server, which publishes nothing.
     pub async fn subscriber(&self) -> Option<utopia_cache::redis::RedisResult<utopia_cache::redis::aio::PubSub>> {

@@ -1,0 +1,19 @@
+[package]
+name = "worker-notifications"
+description = "Appwrite's notifications queue worker."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "BSD-3-Clause"
+repository = "https://github.com/appwrite/appwrite"
+publish = false
+
+[workspace]
+
+[dependencies]
+appwrite-core = { path = "../../crates/appwrite/core" }
+appwrite-notifications = { path = "../../crates/appwrite/notifications" }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

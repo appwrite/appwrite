@@ -55,6 +55,7 @@ jobs:
       worker-maintenance: ${{ steps.filter.outputs.worker-maintenance }}
       worker-screenshots: ${{ steps.filter.outputs.worker-screenshots }}
       worker-videos: ${{ steps.filter.outputs.worker-videos }}
+      worker-notifications: ${{ steps.filter.outputs.worker-notifications }}
       worker-webhooks: ${{ steps.filter.outputs.worker-webhooks }}
       services: ${{ steps.matrix.outputs.services }}
       shared: ${{ steps.matrix.outputs.shared }}
@@ -847,8 +848,11 @@ jobs:
               cargo fmt --all --check --manifest-path apps/worker-videos/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-videos/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-videos/Cargo.toml -- --include-ignored &&
+              cargo fmt --all --check --manifest-path apps/worker-notifications/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/worker-webhooks/Cargo.toml &&
+              cargo clippy --manifest-path apps/worker-notifications/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo clippy --manifest-path apps/worker-webhooks/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/worker-notifications/Cargo.toml &&
               cargo test --locked --manifest-path apps/worker-webhooks/Cargo.toml
               ;;
             tests)
@@ -930,7 +934,7 @@ jobs:
           SAME_REPO: ${{ needs.changes.outputs.same-repo }}
         run: |
           if [ "$SAME_REPO" != true ] || ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-schedule-messages apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-jobs apps/worker-mails apps/worker-alerts apps/worker-maintenance apps/worker-screenshots apps/worker-videos apps/worker-webhooks apps/task-schedule-maintenance app/config/locale/templates app/config/locale/languages.json; then
+            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-schedule-messages apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-jobs apps/worker-mails apps/worker-alerts apps/worker-maintenance apps/worker-screenshots apps/worker-videos apps/worker-notifications apps/worker-webhooks apps/task-schedule-maintenance app/config/locale/templates app/config/locale/languages.json; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -1200,6 +1204,22 @@ jobs:
               build-args: |
                 VERSION=dev
                 ${{ (needs.changes.outputs.worker-videos == 'true' || needs.changes.outputs.same-repo != 'true') && steps.rust.outputs.arguments || '' }}
+
+          - name: Build and push worker-notifications
+            if: matrix.group == 'Workers'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f
+            with:
+              context: .
+              file: apps/worker-notifications/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-notifications-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-notifications
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-notifications
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-notifications,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ (needs.changes.outputs.worker-notifications == 'true' || needs.changes.outputs.same-repo != 'true') && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-webhooks
             if: matrix.group == 'Workers'

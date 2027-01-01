@@ -461,6 +461,14 @@ worker-videos:
   - 'crates/utopia/{async,auth,cache,circuit-breaker,client,compression,config,database,dsn,mongo,php-std,pools,query,queue,span,storage,system,telemetry,validators,video}/**'
   - 'app/config/locale/languages.json'
 
+worker-notifications:
+  - 'Cargo.toml'
+  - 'Cargo.lock'
+  - 'rust-toolchain.toml'
+  - 'apps/worker-notifications/**'
+  - 'crates/**'
+  - 'app/config/**'
+
 worker-webhooks:
   - 'Cargo.toml'
   - 'rust-toolchain.toml'

@@ -595,11 +595,25 @@ name = "appwrite-notifications"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "appwrite-worker",
+ "hex",
+ "hmac 0.12.1",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "utopia-client",
  "utopia-database",
+ "utopia-dns",
+ "utopia-dsn",
+ "utopia-emails",
  "utopia-http",
+ "utopia-messaging",
  "utopia-php-std",
+ "utopia-queue",
+ "utopia-smtp",
+ "utopia-span",
+ "utopia-system",
  "utopia-validators",
 ]
 
