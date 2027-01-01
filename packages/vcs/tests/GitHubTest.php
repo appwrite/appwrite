@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Utopia\VCS\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use Utopia\Cache\Adapter\Memory;
 use Utopia\Cache\Adapter\None;
 use Utopia\Cache\Cache;
 use Utopia\VCS\Adapter\Git\GitHub;
@@ -396,6 +397,39 @@ final class GitHubTest extends Base
         $this->assertSame(1, $verified);
         $claims = json_decode(base64_decode(strtr($payload, '-_', '+/')), true);
         $this->assertSame(5678, $claims['iss']);
+    }
+
+    public function testInitializeVariablesCachesTheAccessTokenAlone(): void
+    {
+        $keyPair = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        $this->assertNotFalse($keyPair);
+        openssl_pkey_export($keyPair, $pem);
+        $this->assertIsString($pem);
+
+        $cache = new Cache(new Memory());
+        $adapter = new class ($cache) extends GitHub {
+            /** @var list<array{path: string, authorization: string}> */
+            public array $calls = [];
+
+            protected function call(string $method, string $path = '', array $headers = [], array $params = [], bool $decode = true, bool $followRedirects = true): array
+            {
+                $this->calls[] = ['path' => $path, 'authorization' => $headers['Authorization'] ?? ''];
+
+                return [
+                    'body' => ['token' => 'installation-token', 'repository_selection' => 'all'],
+                    'headers' => ['status-code' => 201],
+                ];
+            }
+        };
+
+        $adapter->initializeVariables('1234', $pem, '5678');
+        $this->assertSame('{"accessToken":"installation-token"}', $cache->load('1234', 60));
+
+        // The cached token is used again, and calls made as the app still carry a signed JWT
+        $adapter->initializeVariables('1234', $pem, '5678');
+        $this->assertTrue($adapter->hasAccessToAllRepositories());
+        $this->assertSame(['/app/installations/1234/access_tokens', '/app/installations/1234'], array_column($adapter->calls, 'path'));
+        $this->assertMatchesRegularExpression('/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/', $adapter->calls[1]['authorization']);
     }
 
     #[DataProvider('encodedPemProvider')]

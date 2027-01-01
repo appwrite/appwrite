@@ -128,10 +128,6 @@ impl Origin {
 
     /// Signs the EdDSA app JWT and exchanges it for an installation token.
     async fn generate_access_token(&mut self, private_key: &str, app_id: Option<&str>) -> Result<()> {
-        let app_id = match app_id {
-            Some(id) if php::filled(id) => id,
-            _ => return Err(Error::exception("Origin requires the app id to sign the app JWT.", 0)),
-        };
         self.jwt_token = self.app_jwt(private_key, app_id)?;
         let response = self
             .transport
@@ -171,7 +167,11 @@ impl Origin {
 
     /// The app JWT: EdDSA, `kid` and `iss` the app id, audience
     /// `origin-apps`.
-    fn app_jwt(&self, private_key: &str, app_id: &str) -> Result<String> {
+    fn app_jwt(&self, private_key: &str, app_id: Option<&str>) -> Result<String> {
+        let app_id = match app_id {
+            Some(id) if php::filled(id) => id,
+            _ => return Err(Error::exception("Origin requires the app id to sign the app JWT.", 0)),
+        };
         let secret = jwt::ed25519_private_key(private_key, "Origin")?;
         let iat = time::now();
         let header = object([("alg", s("EdDSA")), ("kid", s(app_id)), ("typ", s("JWT"))]);
@@ -1399,14 +1399,15 @@ impl Adapter for Origin {
         match self.cache.load(&key, APP_JWT_EXPIRY - 60, "").await? {
             Some(response @ Value::Str(_)) if !response.loose_eq(&Value::Bool(false)) => {
                 let parsed = array_or_empty(php::json_decode(&php::string(&response)).unwrap_or(Value::Null));
-                self.jwt_token = php::text(&php::string(&or(at(&parsed, "jwtToken"), "")));
+                // The app JWT acts for every installation, so it is signed again and never cached.
+                self.jwt_token = self.app_jwt(private_key, app_id)?;
                 self.access_token = php::text(&php::string(&or(at(&parsed, "accessToken"), "")));
             }
             _ => {
                 self.generate_access_token(private_key, app_id).await?;
-                let tokens = object([("jwtToken", s(&self.jwt_token)), ("accessToken", s(&self.access_token))]);
+                let tokens = object([("accessToken", s(&self.access_token))]);
                 let tokens = php::json_encode(&tokens).unwrap_or_else(|| "{}".into());
-                self.cache.save(&key, &s(tokens), "", 0).await?;
+                self.cache.save(&key, &s(tokens), "", APP_JWT_EXPIRY - 60).await?;
             }
         }
         Ok(())

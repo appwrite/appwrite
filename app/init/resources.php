@@ -4,6 +4,7 @@ use Appwrite\Certificates\Certificates;
 use Appwrite\Database\Factory as DatabaseFactory;
 use Appwrite\Encryption\CachePurge;
 use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\SealedCache;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Alert as AlertPublisher;
@@ -559,7 +560,7 @@ $container->set('servers', function () {
 $container->set('promiseAdapter', fn ($register) => $register->get('promiseAdapter'), ['register']);
 
 // The VCS endpoints are the operator's own (_APP_VCS_*), which may be on a private network
-$container->set('vcsFactory', fn (Cache $cache) => new VcsFactory($cache, new Client(new CurlAdapter())), ['cache']);
+$container->set('vcsFactory', fn (Cache $cache) => new VcsFactory(SealedCache::of($cache), new Client(new CurlAdapter())), ['cache']);
 $container->set('installationTokens', fn () => new InstallationTokens(), []);
 $container->set('repositoryWebhooks', fn (VcsFactory $vcsFactory) => new RepositoryWebhooks($vcsFactory), ['vcsFactory']);
 

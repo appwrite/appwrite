@@ -386,7 +386,7 @@ class Entire extends Git
             'accessToken' => $this->accessToken,
             'expiresAt' => $expiresAt === false ? 0 : $expiresAt,
             'permissions' => $this->permissions,
-        ]) ?: '{}');
+        ]) ?: '{}', ttl: self::TOKEN_CACHE_TTL);
     }
 
     /**

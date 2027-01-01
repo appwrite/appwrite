@@ -3,6 +3,7 @@
 namespace Utopia\VCS\Tests;
 
 use PHPUnit\Framework\TestCase;
+use Utopia\Cache\Adapter\Memory;
 use Utopia\Cache\Adapter\None;
 use Utopia\Cache\Cache;
 use Utopia\VCS\Adapter\Git\Origin;
@@ -622,5 +623,36 @@ final class OriginTest extends TestCase
         $this->markTestSkipped(
             'Origin cannot run the shared live suite: the partner API does not allow app installations to create repositories, and it has no repository deletion endpoint, so fixture repositories can neither be provisioned nor cleaned up.',
         );
+    }
+
+    public function testInitializeVariablesCachesTheAccessTokenAlone(): void
+    {
+        $key = base64_encode(random_bytes(SODIUM_CRYPTO_SIGN_SEEDBYTES));
+        $cache = new Cache(new Memory());
+        $adapter = new class ($cache) extends Origin {
+            /** @var list<string> */
+            public array $paths = [];
+
+            #[\Override]
+            protected function call(string $method, string $path = '', array $headers = [], array $params = [], bool $decode = true, bool $followRedirects = true): array
+            {
+                $this->paths[] = $path;
+
+                return ['body' => ['token' => 'installation-token'], 'headers' => ['status-code' => 201]];
+            }
+
+            public function jwt(): string
+            {
+                return $this->jwtToken;
+            }
+        };
+
+        $adapter->initializeVariables('i_1', $key, 'app_1');
+        $this->assertSame('{"accessToken":"installation-token"}', $cache->load('origin-i_1', 60));
+
+        // The cached token is used again, with a JWT signed for this instance
+        $adapter->initializeVariables('i_1', $key, 'app_1');
+        $this->assertSame(['/app/installations/i_1/access_tokens'], $adapter->paths);
+        $this->assertCount(3, explode('.', $adapter->jwt()));
     }
 }
