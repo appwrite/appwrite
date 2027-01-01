@@ -6,7 +6,7 @@
 //! ([`super::prepare_committed`]).
 //!
 //! The audit names the account the attempt was for when it is known: the
-//! user behind the request (an MFA challenge's session), or the one the
+//! signed-in caller (an MFA challenge's session), or the one the
 //! action found before failing ([`Attempted`]). Otherwise it names a keyed
 //! hash of the email, phone or user ID sent ([`hash`]), never the value, and
 //! never a password, secret, code or token.
@@ -123,7 +123,7 @@ pub(in crate::platform) fn prepare(context: &Context, error: &str, status: u16) 
         .filter(|(_, hash)| !hash.is_empty())
         .unwrap_or_default();
 
-    let account = match context.roles_user().filter(|user| !user.id.is_empty()) {
+    let account = match context.user.as_ref().filter(|user| !user.id.is_empty()) {
         Some(user) => Some(Attempted { id: user.id.clone(), sequence: user.sequence.clone(), kind: user.kind.clone() }),
         None => context.extensions.get::<Attempted>().cloned(),
     };
@@ -149,8 +149,10 @@ pub(in crate::platform) fn prepare(context: &Context, error: &str, status: u16) 
             (actor, resource)
         }
     };
+    // PHP records the impersonator only once the request got past the checks that refuse its writes.
+    let refused = error == crate::ErrorType::UserImpersonationReadOnly.name();
     let impersonator = match (&context.target_user, &context.user) {
-        (Some(_), Some(user)) => audits::impersonator(user, admin),
+        (Some(_), Some(user)) if !refused => audits::impersonator(user, admin),
         _ => crate::event::empty_user(),
     };
 
