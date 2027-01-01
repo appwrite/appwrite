@@ -86,17 +86,26 @@ fn main() -> ExitCode {
     Span::set_storage(Some(Arc::new(Task::new())));
     Span::set_exporters(appwrite_worker::exporters(&config.worker));
     let start = appwrite_worker::span(&config.worker, config.queue_name(), "process.start");
-    match serve(&config, &start) {
-        Ok(()) => {
-            Span::flush(FLUSH);
-            ExitCode::SUCCESS
-        }
+    let meters = match appwrite_worker::meters(&config.worker, SERVICE) {
+        Ok(meters) => meters,
         Err(error) => {
             start.finish_with(None, Some(error));
             Span::flush(FLUSH);
+            return ExitCode::FAILURE;
+        }
+    };
+    let code = match serve(&config, &start) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            start.finish_with(None, Some(error));
             ExitCode::FAILURE
         }
+    };
+    if let Some(meters) = meters {
+        let _ = meters.shutdown();
     }
+    Span::flush(FLUSH);
+    code
 }
 
 fn serve(config: &Config, start: &Span) -> Result<(), Failure> {
