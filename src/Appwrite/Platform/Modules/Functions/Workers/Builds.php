@@ -566,6 +566,10 @@ class Builds extends Action
 
     protected function sendUsage(Document $resource, Document $deployment, Document $project, Context $usage, UsagePublisher $publisherForUsage): void
     {
+        if ($deployment->getAttribute('status') !== 'failed') {
+            return;
+        }
+
         BuildUsage::publish($usage, $resource, $deployment, $project, $publisherForUsage);
     }
 
