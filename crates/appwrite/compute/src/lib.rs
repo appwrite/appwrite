@@ -18,6 +18,8 @@ mod comment;
 #[cfg(feature = "api")]
 pub mod configuration;
 #[cfg(feature = "api")]
+pub mod deployment_sources;
+#[cfg(feature = "api")]
 pub mod deployments;
 pub mod executions;
 #[cfg(feature = "api")]

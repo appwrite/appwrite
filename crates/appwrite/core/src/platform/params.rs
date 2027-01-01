@@ -374,6 +374,10 @@ impl<'a> ActionContext<'a> {
         self.0.auth_device().await
     }
 
+    pub fn is_cli(&self) -> bool {
+        self.0.request.header_or_empty("x-sdk-language") == "cli"
+    }
+
     /// Effective request scopes for jobs that continue under the caller's grant.
     pub fn request_scopes(&self) -> &[String] {
         &self.0.scopes

@@ -182,7 +182,7 @@ fn runtimes() -> WhiteList {
 
 /// `Appwrite\Vcs\Validator\Directory`: a directory inside a repository checkout, relative to its
 /// root. A leading `/` or `./` anchors at the root; a `..` segment would leave the checkout.
-struct DirectoryRule;
+pub(crate) struct DirectoryRule;
 
 impl DirectoryRule {
     const LENGTH: usize = 128;
@@ -197,12 +197,13 @@ impl Validator for DirectoryRule {
     }
 
     fn is_valid(&self, value: &Value) -> bool {
-        value.as_str().is_some_and(|value| {
-            value.chars().count() <= Self::LENGTH
-                && !value.bytes().any(|byte| byte.is_ascii_control())
-                && value.split('/').all(|segment| segment != ".." && !segment.eq_ignore_ascii_case(".git"))
-        })
+        value.as_str().is_some_and(|value| value.chars().count() <= Self::LENGTH && valid_repository_directory(value))
     }
+}
+
+pub(crate) fn valid_repository_directory(value: &str) -> bool {
+    !value.bytes().any(|byte| byte.is_ascii_control())
+        && value.split('/').all(|segment| segment != ".." && !segment.eq_ignore_ascii_case(".git"))
 }
 
 #[cfg(test)]

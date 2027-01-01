@@ -62,8 +62,34 @@ pub async fn adapter_for(
         return Err(Error::new(ErrorType::InstallationNotFound));
     }
 
+    let (mut adapter, private_key, app_id) = provider_adapter(config, cache, &provider)?;
+    let access_token = installation.string_or_empty("personalAccessToken");
+    let refresh_token = installation.string_or_empty("personalRefreshToken");
+    adapter
+        .initialize(&provider_installation_id, private_key, Some(app_id), Some(&access_token), Some(&refresh_token))
+        .await
+        .map_err(failure)?;
+    Ok(adapter)
+}
+
+/// Repository URL as rendered by the uninitialized PHP provider adapter.
+pub(crate) fn provider_url(
+    context: &ActionContext<'_>,
+    provider: &str,
+    owner: &str,
+    repository: &str,
+) -> Result<String> {
+    let (adapter, _, _) = provider_adapter(context.config(), context.cache(), provider)?;
+    Ok(adapter.repository_url(owner, repository))
+}
+
+fn provider_adapter<'a>(
+    config: &'a Config,
+    cache: Arc<utopia_cache::Cache>,
+    provider: &str,
+) -> Result<(Box<dyn Git>, &'a str, &'a str)> {
     let vcs = &config.vcs;
-    let (mut adapter, private_key, app_id): (Box<dyn Git>, &str, &str) = match provider.as_str() {
+    let adapter: (Box<dyn Git>, &str, &str) = match provider {
         "github" => (Box::new(GitHub::new(cache)), vcs.github_private_key.expose(), &vcs.github_app_id),
         "gitlab" => {
             let mut adapter = GitLab::new(cache);
@@ -92,12 +118,6 @@ pub async fn adapter_for(
             return Err(Error::with_message(ErrorType::GeneralArgumentInvalid, message));
         }
     };
-    let access_token = installation.string_or_empty("personalAccessToken");
-    let refresh_token = installation.string_or_empty("personalRefreshToken");
-    adapter
-        .initialize(&provider_installation_id, private_key, Some(app_id), Some(&access_token), Some(&refresh_token))
-        .await
-        .map_err(failure)?;
     Ok(adapter)
 }
 
