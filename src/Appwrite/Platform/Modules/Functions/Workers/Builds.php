@@ -516,12 +516,19 @@ class Builds extends Action
                     $this->confine($tmpDirectory, $rootDirectory),
                 );
             }
-        } catch (UnconfirmedJob $error) {
-            throw $error;
         } catch (\Throwable $th) {
             $attempt = $deployment;
             $deployment = $dbForProject->getDocument('deployments', $deploymentId);
             if ($deployment->isEmpty() || (string) $sequence !== (string) $deployment->getSequence()) {
+                throw $th;
+            }
+            // Only a cancellation during this submission owns its usage.
+            if ($th instanceof UnconfirmedJob && !(
+                $attempt->getAttribute('status') === 'waiting'
+                && $deployment->getAttribute('status') === 'canceled'
+                && $deployment->getAttribute('buildStartedAt') === $attempt->getAttribute('buildStartedAt')
+                && $deployment->getAttribute('buildPath') === $attempt->getAttribute('buildPath')
+            )) {
                 throw $th;
             }
             if ($deployment->getAttribute('status') === 'canceled') {

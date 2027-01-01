@@ -6,10 +6,12 @@ namespace Tests\Unit\Functions\Workers;
 
 use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\UnconfirmedJob;
+use Appwrite\Event\Message\Usage as UsageMessage;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Extend\Exception;
+use Appwrite\Platform\Modules\Compute\Specification;
 use Appwrite\Platform\Modules\Functions\Workers\Builds;
 use Appwrite\Usage\Context;
 use Appwrite\Vcs\Factory as VcsFactory;
@@ -36,6 +38,7 @@ final class BuildsTest extends TestCase
     #[TestWith(['waiting', 0, 'different-build'])]
     #[TestWith(['failed', 1])]
     #[TestWith(['canceled', 1])]
+    #[TestWith(['canceled', 1, 'unconfirmed'])]
     public function testTemplateBuildOutcomeAndUsage(string $status, int $publications, ?string $jobId = null): void
     {
         $function = new Document([
@@ -43,6 +46,7 @@ final class BuildsTest extends TestCase
             '$sequence' => '10',
             '$collection' => 'functions',
             'name' => 'Starter',
+            'buildSpecification' => Specification::S_1VCPU_512MB,
             'runtime' => array_key_first(Config::getParam('runtimes-v2')),
         ]);
         $deployment = new Document([
@@ -112,8 +116,12 @@ final class BuildsTest extends TestCase
             $client->method('sendRequest')->willReturnCallback(static function (RequestInterface $request) use (&$requests, $jobId, $deployment, $status): Response {
                 $requests[] = $request->getMethod() . ' ' . $request->getUri()->getPath();
                 if ($status === 'canceled') {
+                    if ($request->getMethod() === 'GET') {
+                        return new Response(404, body: new Stream('{}'));
+                    }
                     $deployment->setAttribute('status', 'canceled');
-                    return new Response(400, body: new Stream('{}'));
+                    $deployment->setAttribute('buildDuration', 3);
+                    return new Response($jobId === 'unconfirmed' ? 503 : 400, body: new Stream('{}'));
                 }
                 if ($request->getMethod() === 'POST') {
                     if ($jobId === null) {
@@ -137,8 +145,13 @@ final class BuildsTest extends TestCase
         }
 
         $usage = $this->createMock(UsagePublisher::class);
-        $usage->expects($this->exactly($publications))->method('enqueue')->willReturn(true);
+        $metrics = [];
+        $usage->expects($this->exactly($publications))->method('enqueue')->willReturnCallback(static function (UsageMessage $message) use (&$metrics): bool {
+            $metrics = \array_column($message->metrics, 'value', 'key');
+            return true;
+        });
 
+        $input = $deployment->getArrayCopy();
         $run = fn () => (new Builds())->action(
             new Message([
                 'pid' => 'message',
@@ -147,7 +160,7 @@ final class BuildsTest extends TestCase
                 'payload' => [
                     'type' => BUILD_TYPE_DEPLOYMENT,
                     'resource' => $function->getArrayCopy(),
-                    'deployment' => $deployment->getArrayCopy(),
+                    'deployment' => $input,
                     'template' => [],
                     'platform' => ['apiHostname' => 'localhost'],
                 ],
@@ -168,8 +181,11 @@ final class BuildsTest extends TestCase
             $this->expectException(UnconfirmedJob::class);
         }
         $run();
-        if ($status !== 'canceled') {
-            $run();
+        $run();
+        if ($status === 'canceled') {
+            $this->assertSame(3000, $metrics[METRIC_BUILDS_COMPUTE]);
+            $this->assertSame(1536, $metrics[METRIC_BUILDS_MB_SECONDS]);
+            $this->assertSame($jobId === 'unconfirmed' ? ['POST /v1/jobs', 'GET /v1/jobs/project-deployment-build'] : ['POST /v1/jobs'], $requests);
         }
         if ($status === 'waiting') {
             $expected = ['POST /v1/jobs', 'GET /v1/jobs/project-deployment-build'];
