@@ -1,0 +1,188 @@
+---
+layout: post
+title: "How we automated the runtime lifecycle on Appwrite"
+description: How Appwrite retires end-of-life Functions and Sites runtimes on a published schedule, with one stage file, a dry run, and automatic upgrades that stick.
+date: 2026-12-31
+cover: /images/blog/automating-runtime-lifecycle/cover.avif
+timeToRead: 9
+author: levi-van-noort
+category: products
+featured: false
+faqs:
+  - question: "When do deprecated runtimes stop building on Appwrite Cloud?"
+    answer: "When the version is frozen, two months after its end of life. Versions that were already past their end of life when we announced the schedule in December 2026 count from the announcement instead. For that first group, which includes Node.js 18 and 20, Python 3.8 to 3.10, and .NET 6 to 8, builds stop on February 28, 2027. Active deployments keep serving traffic after the freeze. The [runtime lifecycle page](/docs/products/functions/runtimes/lifecycle) lists the dates for every version."
+  - question: "What happens to my Appwrite function if I don't upgrade its runtime?"
+    answer: "Four months after the version's end of life, Appwrite switches the function to the replacement version and rebuilds it from its active deployment. For versions that were already past their end of life when we announced the schedule in December 2026, that happens on April 30, 2027. If the rebuild fails, Appwrite doesn't switch back, so check the build logs, fix the cause, and redeploy."
+  - question: "Will my static site go down when its runtime is frozen?"
+    answer: "No. A site that serves static output keeps serving through every stage, because serving files doesn't use the runtime. Only its next build needs a supported version, which you set in the site's **Settings**. See the [Sites runtime lifecycle](/docs/products/sites/runtime-lifecycle)."
+  - question: "Why does my runtime change back after a CLI push or Terraform apply?"
+    answer: "Your configuration still names the old version. Update the runtime in `appwrite.config.json` or your Terraform configuration. The Appwrite API, the latest Appwrite CLI, and the Terraform provider all recognize a version that migration already replaced, and keep the function or site on its new runtime."
+  - question: "How does Appwrite pick the version a runtime migrates to?"
+    answer: "It picks the newest version of the same language that's enabled on Appwrite Cloud and supported for longer, and prefers an LTS release. A version never migrates to an older one, or to one that reaches its end of life sooner. You can switch to any supported version yourself before the migration date."
+  - question: "Does the runtime lifecycle apply to self-hosted Appwrite?"
+    answer: "No. By default, self-hosted Appwrite never deprecates, freezes, or migrates runtimes. You choose which runtimes are enabled, and you can opt in to the same schedule by setting `_APP_COMPUTE_RUNTIME_STAGES` to `enabled`."
+---
+
+Until December 2026, a runtime version that landed on Appwrite Cloud never left. The catalog grew to 105 versions with no rule for when any of them should go. Some were years past the point where their language stopped shipping security fixes. Node.js 14 reached its end of life in April 2023, and you could still pick it for a new function more than three years later.
+
+Retiring a version meant editing runtime lists by hand, once per environment, with no notice and no path for anyone to follow. So in practice, versions didn't go away.
+
+We replaced that with a **runtime lifecycle**. Appwrite Cloud now supports every [Functions](/docs/products/functions) and [Sites](/docs/products/sites) runtime version for as long as its language does. After its end of life, the version moves through stages with dates we publish in advance. One generated file holds every date. The API enforces it, the docs render it, and the Console, build logs, emails, CLI, and Terraform provider all read from it. New language versions now reach us as automated pull requests, so the catalog moves forward on a schedule too.
+
+# Why retiring a runtime is harder than it looks
+
+A runtime version such as `node-18.0` packages one version of a language with an operating system and its libraries. When the language stops supporting that version, the image stops getting fixes, and so does everything built on it.
+
+Turning one off sounds like deleting a line from a list. In practice, every version is serving someone's production traffic, and a retirement that breaks deployments overnight is worse than the security problem it fixes. It needs notice, warnings where people actually look, and a safety net for anyone who misses them.
+
+The dates also have to agree everywhere. If the docs say February and the API refuses builds in January, someone pushes a fix during an incident and gets a refused build nobody warned them about. That ruled out keeping the schedule in more than one place.
+
+# Five stages with fixed dates
+
+Every runtime version goes through the same stages, counted from its upstream end-of-life (EOL) date:
+
+- **Supported** until EOL. You can create functions and sites on it and deploy. We rebuild its image regularly with security fixes.
+- **Deprecated** at EOL. You can't pick it for a new function or site, or switch to it. Everything already on it keeps building and running.
+- **Frozen** two months after EOL. New builds fail. Your active deployment keeps serving traffic, and you can still activate an older deployment, because activating doesn't build.
+- **Migrated** four months after EOL. Anything still on the version moves to a supported version of the same language and is rebuilt from its active deployment.
+- **Removed** after the migration settles. The version is no longer listed. No version has a removal date yet.
+
+Versions that were already past their end of life when we announced the schedule count from the announcement on December 22, 2026, instead. Node.js 18 reached its end of life in April 2025, so its stages start from December 22, 2026, not from April 2025.
+
+Sites use the same runtimes and the same stages as functions, with one difference. A site that serves static output keeps serving through every stage, because serving files doesn't touch the runtime. Only its next build needs a supported version. Server-side rendered sites run on their build runtime, so they move through the stages exactly like a function.
+
+# One stage file holds every date
+
+The whole schedule lives in one JSON file, keyed by runtime version. Here is one entry:
+
+```json
+{
+  "node-18.0": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "node-26"
+  }
+}
+```
+
+Nobody types these dates. The docs keep a data file with each version's upstream end-of-life date. A generator reads it and writes the tables on the [runtime lifecycle page](/docs/products/functions/runtimes/lifecycle) and the stage file the server ships with, in the same run. The dates you read and the dates the API enforces come from the same code, so they can't drift apart. The file is also public at [appwrite.io/runtime-stages.json](https://appwrite.io/runtime-stages.json) if you want to build your own checks on it.
+
+A few rules in the generator do more work than they look like:
+
+- **Freeze and migration dates land on the last day of the month.** The docs give those dates as months, so "frozen in February 2027" becomes February 28. A freeze can't arrive before the two months the docs promise. Deprecation starts on the exact end-of-life date.
+- **The replacement is computed.** It's the newest version of the same runtime that's enabled on Cloud and supported for longer, preferring an LTS release. A version never migrates to an older one, or to one that loses support first. Java 27 is newer than Java 25 but reaches its end of life sooner, so Java 25 will never migrate to it.
+- **The server validates the file at startup.** A malformed date, stages out of order, or a version that replaces itself stops the server from booting. A typo fails loudly instead of scheduling nothing.
+
+The server compares the current time against the file on every request, so a scheduled date takes effect on its own, with no deploy that day. A change to the dates ships with the next server release, and so does the list of versions Cloud offers, which used to be edited by hand for each environment.
+
+# Enforcement starts with a dry run
+
+Stage enforcement has three modes, set with the `_APP_COMPUTE_RUNTIME_STAGES` environment variable:
+
+- `disabled` schedules nothing. It's the default, which is why self-hosted Appwrite never retires a runtime unless its operator opts in.
+- `announce` reports every stage in runtime lists, build logs, and the Console banner, but refuses nothing.
+- `enabled` reports every stage and enforces it.
+
+We ran Cloud in `announce` mode first. That showed us what enforcement would refuse, and whose functions and sites it would hit, before it refused anything. Turning enforcement on is a switch, not a code change.
+
+Once enforced, the API checks the stage at three points:
+
+- **Creating a function or site, or switching its runtime**, fails on a deprecated version. Clients resend the runtime on every save, so the API only checks an actual switch, and a function on a deprecated version stays editable.
+- **Creating a deployment** on a frozen version fails before the build is queued. The deployment is marked failed with the reason in its logs, and the active deployment stays live.
+- **Git builds** get checked again before the builds worker clones the repository, so a refused build leaves nothing behind.
+
+Every refusal names the stage, the date it started, the replacement, and a link to the lifecycle docs.
+
+For emergencies, a second variable overrides the dates of single versions. If a runtime has an actively exploited critical vulnerability with no upstream fix, the [release policy](/docs/apis/release-policy#runtime-versioning) lets us freeze or migrate it early, with at least 14 days' notice.
+
+# Automatic upgrades that stick
+
+Migration is the safety net. On the migration date, every function and site still on the version switches to its replacement and rebuilds from its active deployment. If the rebuild fails, we don't switch back, because the old version is the thing being retired.
+
+Keeping the upgrade turned out to be the harder part. Many of you manage functions with the [Appwrite CLI](/docs/tooling/command-line/installation) or [Terraform](/docs/tooling/terraform), where the config still says `node-18.0`. The next `appwrite push` or `terraform apply` sends that value back, which would move the function onto a frozen version and fail its next build.
+
+The API now recognizes that case. When an update resends a version that migration moved the function away from, it follows the chain of replacements and keeps the current runtime:
+
+```php
+// Clients written before a migration resend the version it moved the function from.
+if (empty($runtime) || RuntimeStages::current()->migrated($runtime, $function->getAttribute('runtime'), new \DateTimeImmutable())) {
+    $runtime = $function->getAttribute('runtime');
+}
+```
+
+The tools follow the same rule:
+
+- **The Appwrite CLI** no longer undoes an upgrade on `push`, and warns about retiring versions in `init` and `push`.
+- **The Terraform provider** warns during `plan` and names the replacement. It exposes each version's `stage` and `replacement` as attributes, and replaces a deployment on a frozen version without an outage.
+
+Still update the runtime in your `appwrite.config.json` or Terraform configuration, so the config matches what's running.
+
+# Warnings before anything changes
+
+None of this works if the first sign of a retirement is a failed build. So the same stage data drives a warning everywhere you'd look:
+
+- **The Console** shows a banner on each function and site on a version nearing or past its end of life, linking to its runtime settings. Deprecated versions are hidden from runtime pickers and templates.
+- **Build logs** open with a warning on every build on a deprecated version, naming the freeze date and the replacement.
+- **Emails and Console notifications** go out before a version is frozen, and again before it's migrated. Each person gets one email per round that lists everything affected across all their organizations, never one email per runtime.
+
+This is the warning every build on `node-18.0` prints until its freeze:
+
+```text
+Warning: runtime "node-18.0" has reached its end of life and is deprecated. From February 28, 2027, new builds on it will be refused. Switch to a supported version, such as "node-26", before then. See https://appwrite.io/docs/products/functions/runtimes/lifecycle
+```
+
+# New runtime versions arrive on a schedule
+
+Retiring versions is half the lifecycle. The other half is shipping new ones, with their end dates known from day one.
+
+That starts in [open-runtimes](https://github.com/open-runtimes/open-runtimes), the open-source project that builds Appwrite's runtime images. A runtime lifecycle workflow runs there every day and reads each language's release data from [endoflife.date](https://endoflife.date):
+
+- When a language ships a new release line, the workflow opens a pull request that adds the version, and the test suite runs on it like any other change.
+- It records each version's end-of-life date in the build configuration and keeps it in line with upstream. When a language extends support for a version, our dates move with it.
+
+[Renovate](https://docs.renovatebot.com) handles the smaller updates. It offers patch releases of each runtime's base image on their own, so a version picks up fixes without changing its release line.
+
+A date takes one path from upstream to your function. The language project publishes it, open-runtimes records it, a sync script copies it into the docs data, the generator turns it into stages, and the server enforces them.
+
+# The first 22 versions to retire
+
+The first group is every version that was already past its end of life, or reached it in December 2026, when we announced the schedule. They were deprecated on December 22, 2026, and PHP 8.2 followed on December 31. Builds on them stop on February 28, 2027, and anything still on them migrates on April 30, 2027.
+
+| Runtime | Retiring versions | Migrated to |
+| ------- | ----------------- | ----------- |
+| Node.js | 14.5, 16.0, 18.0, 19.0, 20.0, 21.0, 23, 25 | `node-26` |
+| Python | 3.8, 3.9, 3.10 | `python-3.15` |
+| PHP | 8.0, 8.1, 8.2 | `php-8.4` |
+| Ruby | 3.0, 3.1, 3.2 | `ruby-4.0` |
+| .NET | 6.0, 7.0, 8.0 | `dotnet-10` |
+| Java | 18.0, 22 | `java-25` |
+
+You can switch to any supported version before then. The last column is only what migration picks if you don't.
+
+Node.js 22 is next, and it's the most used runtime on Appwrite Cloud. It's deprecated on April 30, 2027, the same day the first group migrates, and builds on it stop on June 30, 2027. Sites framework defaults have already moved to Node.js 26, and that's the version to pick for anything new. The lifecycle page lists the [dates for every later version](/docs/products/functions/runtimes/lifecycle#scheduled).
+
+# Upgrade before the migration
+
+When you upgrade yourself, you choose the version, test it first, and decide when the change goes live. Start by finding what's affected. Look for the banner in the Console, or use the CLI to list a project's functions on a given version:
+
+```sh
+appwrite functions list --where 'runtime=node-18.0'
+```
+
+Then deploy the same code on the new version to a second function or site, or to a separate project. Once it builds and runs, switch the runtime in the original's **Settings** and create a new deployment.
+
+That new deployment matters. The runtime belongs to the function or site, not to the deployment, so switching it applies immediately, including to an active deployment built on the old version. Version files in your repository, such as `.nvmrc`, don't decide the version either.
+
+Most failed builds after an upgrade come from dependencies. Node.js 26 brings npm 12, which skips dependency install scripts, so packages such as `sharp` or `prisma` may need theirs allowed. It also refuses Git dependencies and remote tarballs.
+
+# Plan your runtime upgrades with the lifecycle docs
+
+You should be able to plan around a runtime, with a date for each step and warning before every one. The stage file gives us that without anyone editing a list.
+
+The same data has one more job coming. We're planning to have our edge preload runtime images based on what each region actually runs, so supported versions start faster. It's the next step after our [cold start work on Appwrite Sites](/blog/post/reducing-cold-starts-appwrite-sites).
+
+- [Runtime lifecycle](/docs/products/functions/runtimes/lifecycle) lists every version's stage dates and walks through upgrading a function.
+- [Sites runtime lifecycle](/docs/products/sites/runtime-lifecycle) covers build runtimes, framework defaults, and upgrading a site.
+- [Functions runtimes](/docs/products/functions/runtimes) lists every runtime version with its end of life and architectures.
+- [Sign up for Appwrite Cloud](/sign-up) to deploy your next function on a supported runtime.
