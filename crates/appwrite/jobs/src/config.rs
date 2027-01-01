@@ -8,6 +8,8 @@ use utopia_dsn::list;
 pub struct Config {
     #[config]
     pub worker: appwrite_worker::Config,
+    #[config]
+    pub queue: appwrite_worker::QueueConfig,
     #[key(env = "_APP_JOBS_QUEUE_NAME", path = "queue.name")]
     pub queue_name: Option<String>,
     #[key(env = "_APP_QUEUE_NAME")]
@@ -16,12 +18,6 @@ pub struct Config {
     pub queue_override: Option<Secret<String>>,
     #[key(env = "_APP_CONNECTIONS_QUEUE", path = "queue.connections")]
     pub queue_connections: Option<Secret<String>>,
-    #[key(env = "_APP_WORKER_MAX_COROUTINES", path = "queue.concurrency", default = 8)]
-    pub concurrency: usize,
-    #[key(env = "_APP_WORKER_PREFETCH", path = "queue.prefetch")]
-    pub prefetch: Option<usize>,
-    #[key(env = "_APP_WORKER_MAX_IN_FLIGHT", path = "queue.max_in_flight")]
-    pub max_in_flight: Option<usize>,
     #[key(env = "_APP_WORKER_SHUTDOWN_TIMEOUT_JOBS", path = "queue.shutdown_timeout", default = 30.0)]
     pub shutdown_timeout: f64,
 }

@@ -35,20 +35,21 @@ pub struct Options {
 }
 
 pub fn run(config: Config, hooks: Arc<dyn Hooks>, options: Options) -> ExitCode {
-    let common = match appwrite_worker::load::<appwrite_worker::Config>() {
-        Ok(common) => common,
+    let worker: appwrite_worker::QueueWorkerConfig = match appwrite_worker::load() {
+        Ok(config) => config,
         Err(error) => {
             Span::set_exporters(vec![Arc::new(Stdout::new())]);
             Span::new("process.start").finish_with(None, Some(Failure::from_error(&error)));
             return ExitCode::FAILURE;
         }
     };
+    let common = &worker.worker;
     Span::set_storage(Some(Arc::new(Task::new())));
-    Span::set_exporters(appwrite_worker::exporters(&common));
+    Span::set_exporters(appwrite_worker::exporters(common));
     let queue = env_or("_APP_NOTIFICATIONS_QUEUE_NAME", QUEUE);
     let queue = env_or("_APP_QUEUE_NAME", &queue);
-    let start = appwrite_worker::span(&common, &queue, "process.start");
-    let meters = match appwrite_worker::meters(&common, SERVICE) {
+    let start = appwrite_worker::span(common, &queue, "process.start");
+    let meters = match appwrite_worker::meters(common, SERVICE) {
         Ok(meters) => meters,
         Err(error) => {
             start.finish_with(None, Some(error));
@@ -57,7 +58,7 @@ pub fn run(config: Config, hooks: Arc<dyn Hooks>, options: Options) -> ExitCode 
         }
     };
     let telemetry = appwrite_worker::telemetry(meters.as_ref());
-    let code = match serve(&common, &queue, &start, config, hooks, options, telemetry) {
+    let code = match serve(&worker, &queue, &start, config, hooks, options, telemetry) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             start.finish_with(None, Some(error));
@@ -72,7 +73,7 @@ pub fn run(config: Config, hooks: Arc<dyn Hooks>, options: Options) -> ExitCode 
 }
 
 fn serve(
-    common: &appwrite_worker::Config,
+    worker_config: &appwrite_worker::QueueWorkerConfig,
     queue: &str,
     start: &Span,
     mut config: Config,
@@ -80,6 +81,8 @@ fn serve(
     options: Options,
     telemetry: Arc<dyn appwrite_worker::Telemetry>,
 ) -> Result<(), Failure> {
+    let common = &worker_config.worker;
+    let (concurrency, prefetch) = worker_config.queue.limits(&config.edition, 1)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -111,7 +114,7 @@ fn serve(
         start.finish();
         worker
             .run(
-                Consume::fixed(1, 1),
+                Consume::fixed(concurrency, prefetch),
                 stop,
                 |error| {
                     appwrite_worker::span(common, queue, &action).finish_with(None, Some(Failure::from_error(&error)))

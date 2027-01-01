@@ -71,6 +71,7 @@ fn serve<E: Extension>(
     extension: impl AsyncFnOnce(Arc<State>) -> Result<E, Failure>,
     start: &Span,
 ) -> Result<(), Failure> {
+    let (concurrency, prefetch) = config.queue.limits(&platform.edition, 8)?;
     let meters = appwrite_worker::meters(&config.worker, "jobs")?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -97,9 +98,6 @@ fn serve<E: Extension>(
         let worker =
             Worker::connect(&dsn, config.queue()).await.map_err(|error| Failure::new("queue", error.to_string()))?;
         let stop = utopia_queue::shutdown().map_err(|error| Failure::from_error(&error))?;
-        let concurrency = config.concurrency.max(1);
-        let prefetch = config.prefetch.unwrap_or(concurrency);
-        let prefetch = prefetch.min(config.max_in_flight.unwrap_or(usize::MAX).saturating_sub(concurrency));
         let timeout = Duration::try_from_secs_f64(config.shutdown_timeout)
             .ok()
             .filter(|duration| !duration.is_zero())
