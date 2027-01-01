@@ -230,15 +230,6 @@ impl BuildJob<'_> {
     /// The request that creates the job, matching `Deployments::payload()`.
     fn request(&self) -> Result<CreateJobRequest, String> {
         let Self { config, signing_key, project, resource, deployment, runtime, spec, variables, .. } = *self;
-        for key in variables.values.keys() {
-            if !is_env_var_name(key) {
-                return Err(format!(
-                    "Variable key {} is not a valid environment variable name. Update or delete this variable, then retry the deployment.",
-                    serde_json::to_string(key).unwrap_or_else(|_| format!("\"{key}\""))
-                ));
-            }
-        }
-
         let is_site = resource.collection() == "sites";
         let min_memory = if matches!(resource.string_or_empty("framework").as_str(), "analog" | "tanstack-start") {
             4096
@@ -250,9 +241,8 @@ impl BuildJob<'_> {
         let memory = spec.memory.max(min_memory);
 
         let endpoint = utopia_system::env("_APP_JOBS_ENDPOINT")
-            .clone()
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| format!("http://{}", config.domain));
+            .unwrap_or_else(|| format!("http://{}", config.platform["apiHostname"].as_str().unwrap_or(&config.domain)));
 
         let (mut artifacts, stage_cmd) = self.source_artifacts(&endpoint)?;
 
@@ -663,17 +653,16 @@ impl Variables {
     }
 }
 
-fn build_command(resource: &Document, deployment: &Document) -> String {
+fn build_command(context: &ActionContext<'_>, resource: &Document, deployment: &Document) -> String {
     if resource.collection() != "sites" {
         return deployment.string_or_empty("buildCommands");
     }
-    let frameworks: Value =
-        serde_json::from_str(include_str!("../../../../../app/config/frameworks.json")).unwrap_or_default();
-    let framework = &frameworks[resource.string_or_empty("framework").as_str()];
+    let key = resource.string_or_empty("framework");
+    let framework = context.site_frameworks().and_then(|list| list.iter().find(|f| f.key == key));
     [
-        framework["envCommand"].as_str().unwrap_or_default(),
+        framework.map_or("", |f| &f.env_command),
         &deployment.string_or_empty("buildCommands"),
-        framework["bundleCommand"].as_str().unwrap_or_default(),
+        framework.map_or("", |f| &f.bundle_command),
     ]
     .into_iter()
     .filter(|command| !matches!(*command, "" | "0"))
@@ -795,6 +784,18 @@ pub(super) async fn create(
         Error::with_message(ErrorType::FunctionRuntimeUnsupported, format!("Runtime \"{key}\" is not supported"))
     })?;
     let variables = Variables::from_resource(resource).map_err(Error::internal)?;
+    for key in variables.values.keys() {
+        if !is_env_var_name(key) {
+            return Err(Error::with_message(
+                ErrorType::VariableInvalidKey,
+                format!(
+                    "Variable key {} is not a valid environment variable name. Update or delete this variable, then retry the deployment.",
+                    serde_json::to_string(key).unwrap_or_else(|_| format!("\"{key}\""))
+                ),
+            ));
+        }
+    }
+
     let mut scopes = resource.strings("scopes");
     if !site {
         scopes = appwrite_runtimes::function_scopes(&scopes);
@@ -812,7 +813,7 @@ pub(super) async fn create(
         deployment,
         runtime,
         spec: specification(&resource.string_or_empty("buildSpecification")),
-        build_command: &build_command(resource, deployment),
+        build_command: &build_command(context, resource, deployment),
         notice: notice.as_deref(),
         scopes: &scopes,
         variables: &variables,
@@ -821,7 +822,7 @@ pub(super) async fn create(
         storage: &storage,
     }
     .request()
-    .map_err(|reason| Error::with_message(ErrorType::VariableInvalidKey, reason))?;
+    .map_err(Error::internal)?;
     let body = serde_json::to_vec(&request).map_err(|_| Error::internal("Failed encoding build job"))?;
     Jobs::new(config.jobs_host.clone(), config.jobs_secret.expose().clone()).create(body).await.map_err(Error::internal)
 }
