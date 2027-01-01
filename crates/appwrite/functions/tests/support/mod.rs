@@ -371,7 +371,7 @@ async fn user(db: &Database, id: &str, session: &str, fields: &[(&str, Value)]) 
 
 /// The collections of a project's users and sessions, and its functions, deployments and
 /// variables.
-async fn project_collections(db: &Database) {
+async fn project_collections(db: &Database, deployment_schema: Option<Vec<Attribute>>) {
     let users = vec![
         Attribute::string("name", 128),
         Attribute::string("email", 320),
@@ -397,7 +397,6 @@ async fn project_collections(db: &Database) {
         Attribute::boolean("enabled"),
         Attribute::boolean("live"),
         Attribute::string("runtime", 128),
-        Attribute::string("version", 16),
         Attribute::string("deploymentId", 64),
         Attribute::string("deploymentInternalId", 64),
         Attribute::string("execute", 128).array(true),
@@ -412,17 +411,21 @@ async fn project_collections(db: &Database) {
         filtered("vars", "subQueryVariables"),
         filtered("varsProject", "subQueryProjectVariables"),
     ];
-    let config: Json =
-        serde_json::from_slice(include_bytes!("../../../../../app/config/collections/projects.json")).unwrap();
-    let deployments = config["deployments"]["attributes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|attribute| {
-            let Value::Array(values) = Value::from_json(attribute) else { panic!("{attribute}") };
-            Attribute::from_array(&values).unwrap()
-        })
-        .collect();
+    let deployments = vec![
+        Attribute::string("resourceId", 64),
+        Attribute::string("resourceInternalId", 64),
+        Attribute::string("resourceType", 64),
+        Attribute::string("type", 64),
+        Attribute::string("entrypoint", 256),
+        Attribute::integer("sourceSize"),
+        Attribute::integer("buildSize"),
+        Attribute::integer("totalSize"),
+        Attribute::integer("buildDuration"),
+        Attribute::boolean("activate"),
+        Attribute::string("status", 32),
+        Attribute::string("buildLogs", 16384),
+        Attribute::string("search", 16384),
+    ];
     let variables = vec![
         Attribute::string("resourceType", 64),
         Attribute::string("resourceId", 64),
@@ -436,7 +439,7 @@ async fn project_collections(db: &Database) {
         ("users", users),
         ("sessions", sessions),
         ("functions", functions),
-        ("deployments", deployments),
+        ("deployments", deployment_schema.unwrap_or(deployments)),
         ("variables", variables),
         ("authenticators", vec![Attribute::string("userInternalId", 64)]),
         (
@@ -474,6 +477,14 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
 }
 
 pub async fn seed_with_admin(pools: &HashMap<String, Connections>, admin: bool) -> Seeded {
+    seed_with_schema(pools, admin, None).await
+}
+
+pub async fn seed_with_schema(
+    pools: &HashMap<String, Connections>,
+    admin: bool,
+    deployment_schema: Option<Vec<Attribute>>,
+) -> Seeded {
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
     let databases =
         Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), std::time::Duration::ZERO);
@@ -527,7 +538,7 @@ pub async fn seed_with_admin(pools: &HashMap<String, Connections>, admin: bool) 
         ("auths", Value::from("{}")),
     ];
     if admin {
-        project_collections(&platform).await;
+        project_collections(&platform, None).await;
         platform.create_collection(collection("teams", vec![Attribute::string("name", 64)])).await.unwrap();
         let team = platform.create_document("teams", document("org", &[], &[("name", "Test".into())])).await.unwrap();
         fields.push(("teamInternalId", sequence(&team).as_str().into()));
@@ -557,7 +568,7 @@ pub async fn seed_with_admin(pools: &HashMap<String, Connections>, admin: bool) 
     p1.database = "database_db_main".to_owned();
     let db = databases.project(&p1, Databases::unchecked()).unwrap();
     db.create(None).await.unwrap();
-    project_collections(&db).await;
+    project_collections(&db, deployment_schema).await;
     user(&db, "u1", "s1", &[("name", Value::from("Ada")), ("email", Value::from("ada@example.com"))]).await;
 
     let hello = [

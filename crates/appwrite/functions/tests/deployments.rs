@@ -116,7 +116,23 @@ async fn function_code_is_submitted_with_the_requested_settings() {
         std::env::set_var("_APP_RUST_STORAGE_CODE", &root);
     }
     let pools = support::pools("function_upload").await;
-    let seeded = support::seed(&pools).await;
+    // Upload writes the full deployment. Execution tests use a smaller schema
+    // and add the fields they exercise themselves.
+    let config: Value =
+        serde_json::from_slice(include_bytes!("../../../../app/config/collections/projects.json")).unwrap();
+    let deployments = config["deployments"]["attributes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|attribute| {
+            let utopia_database::Value::Array(values) = utopia_database::Value::from_json(attribute) else {
+                panic!("{attribute}")
+            };
+            utopia_database::Attribute::from_array(&values).unwrap()
+        })
+        .collect();
+    let seeded = support::seed_with_schema(&pools, false, Some(deployments)).await;
+    seeded.project.create_attribute("functions", utopia_database::Attribute::string("version", 16)).await.unwrap();
     seeded.platform.create_collection(support::collection("installations", vec![])).await.unwrap();
     seeded
         .project
