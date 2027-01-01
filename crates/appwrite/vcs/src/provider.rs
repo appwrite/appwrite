@@ -79,9 +79,12 @@ impl Provider {
             "gitea" => {
                 let mut adapter = Gitea::new(cache);
                 let endpoint = env_or("_APP_VCS_GITEA_ENDPOINT", "");
-                if !endpoint.is_empty() {
-                    adapter.set_endpoint(endpoint.trim_end_matches('/'));
+                // PHP requires a configured Gitea endpoint. Never send a personal
+                // installation token to the adapter's development default.
+                if endpoint.trim().is_empty() {
+                    return Err(ctx.refuse(Unported::Provider));
                 }
+                adapter.set_endpoint(endpoint.trim_end_matches('/'));
                 Client::Other(Box::new(adapter))
             }
             "gitlab" => {
