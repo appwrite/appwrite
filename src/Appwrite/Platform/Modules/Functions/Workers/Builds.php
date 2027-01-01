@@ -566,7 +566,7 @@ class Builds extends Action
 
     protected function sendUsage(Document $resource, Document $deployment, Document $project, Context $usage, UsagePublisher $publisherForUsage): void
     {
-        if ($deployment->getAttribute('status') !== 'failed') {
+        if (!\in_array($deployment->getAttribute('status'), ['failed', 'canceled'], true)) {
             return;
         }
 
