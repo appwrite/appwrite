@@ -370,6 +370,9 @@ readonly class Deployments
     {
         $attempt = $deployment;
         if ($this->worker) {
+            if ($attempt->getAttribute('status') !== 'processing') {
+                throw new UnconfirmedJob('Deployment claim changed.');
+            }
             // Only persist the source fields. A stale copy must not overwrite
             // the status or the start time of another attempt.
             $sourceFields = ['providerRootDirectory', 'sourcePath', 'sourceSize', 'totalSize', 'sourceChunksTotal', 'sourceChunksUploaded'];
@@ -460,7 +463,7 @@ readonly class Deployments
             try {
                 $this->jobs->create(...$payload);
             } catch (ApiException $error) {
-                if (!$this->worker || $error->statusCode !== 409) {
+                if (!$this->worker || ($error->statusCode !== 409 && $error->statusCode < 500)) {
                     throw $error;
                 }
                 $this->confirmJob($deployment->getId());

@@ -279,38 +279,47 @@ class Builds extends Action
             return;
         }
 
-        $resource = $this->updateLatestDeployment($dbForProject, $resource);
-
-        Span::add('deployment.status', 'processing');
-
-        $queueForRealtime
-            ->setPayload($deployment->getArrayCopy())
-            ->trigger();
-
-        $installationId = $deployment->getAttribute('installationId', '');
-        $providerRepositoryId = $deployment->getAttribute('providerRepositoryId', '');
-        $providerCommitHash = $deployment->getAttribute('providerCommitHash', '');
-        $owner = '';
-        $repositoryName = '';
-
-        // Every other build flow submits its job straight from the request, so
-        // only a deployment with a repository to clone - to push a template
-        // into, or because only this worker can fetch it - belongs here.
-        if (empty($providerRepositoryId)) {
-            throw new \Exception('Only repository deployments build through this worker');
-        }
-
-        $installation = $dbForPlatform->getDocument('installations', $installationId);
-        $providerInstallationId = $installation->getAttribute('providerInstallationId');
-
         try {
-            $providerAdapter = $vcsFactory->fromInstallation($installation);
-        } catch (\Exception $e) {
-            if ($e->getCode() === 404
-                && $resource->getAttribute('installationId', '') === $installationId) {
-                $this->disconnectVcs($resource, $dbForProject, $dbForPlatform);
+            $resource = $this->updateLatestDeployment($dbForProject, $resource);
+
+            Span::add('deployment.status', 'processing');
+
+            $queueForRealtime
+                ->setPayload($deployment->getArrayCopy())
+                ->trigger();
+
+            $installationId = $deployment->getAttribute('installationId', '');
+            $providerRepositoryId = $deployment->getAttribute('providerRepositoryId', '');
+            $providerCommitHash = $deployment->getAttribute('providerCommitHash', '');
+            $owner = '';
+            $repositoryName = '';
+
+            // Every other build flow submits its job straight from the request, so
+            // only a deployment with a repository to clone - to push a template
+            // into, or because only this worker can fetch it - belongs here.
+            if (empty($providerRepositoryId)) {
+                throw new \Exception('Only repository deployments build through this worker');
             }
-            throw $e;
+
+            $installation = $dbForPlatform->getDocument('installations', $installationId);
+            $providerInstallationId = $installation->getAttribute('providerInstallationId');
+
+            try {
+                $providerAdapter = $vcsFactory->fromInstallation($installation);
+            } catch (\Exception $e) {
+                if ($e->getCode() === 404
+                    && $resource->getAttribute('installationId', '') === $installationId) {
+                    $this->disconnectVcs($resource, $dbForProject, $dbForPlatform);
+                }
+                throw $e;
+            }
+        } catch (\Throwable $error) {
+            // No repository changes or job submission yet. Only this claim can be released.
+            Deployments::transitionBuild($dbForProject, $deployment, new Document([
+                'status' => 'waiting',
+                'buildStartedAt' => null,
+            ]));
+            throw $error;
         }
 
         Span::add('timings.setup', \round(\microtime(true) - $phaseStart, 3));
@@ -460,18 +469,17 @@ class Builds extends Action
 
                 $providerCommitHash = \trim($stdout);
 
-                $deployment->setAttribute('providerCommitHash', $providerCommitHash);
-                $deployment->setAttribute('providerCommitAuthorUrl', APP_VCS_GITHUB_URL);
-                $deployment->setAttribute('providerCommitAuthor', APP_VCS_GITHUB_USERNAME);
-                $deployment->setAttribute('providerCommitMessage', $commitMessage);
-                $deployment->setAttribute('providerCommitUrl', $providerAdapter->getCommitUrl($cloneOwner, $cloneRepository, $providerCommitHash));
-                $deployment = $dbForProject->updateDocument('deployments', $deployment->getId(), new Document([
-                    'providerCommitHash' => $deployment->getAttribute('providerCommitHash'),
-                    'providerCommitAuthorUrl' => $deployment->getAttribute('providerCommitAuthorUrl'),
-                    'providerCommitAuthor' => $deployment->getAttribute('providerCommitAuthor'),
-                    'providerCommitMessage' => $deployment->getAttribute('providerCommitMessage'),
-                    'providerCommitUrl' => $deployment->getAttribute('providerCommitUrl'),
+                $saved = Deployments::transitionBuild($dbForProject, $deployment, new Document([
+                    'providerCommitHash' => $providerCommitHash,
+                    'providerCommitAuthorUrl' => APP_VCS_GITHUB_URL,
+                    'providerCommitAuthor' => APP_VCS_GITHUB_USERNAME,
+                    'providerCommitMessage' => $commitMessage,
+                    'providerCommitUrl' => $providerAdapter->getCommitUrl($cloneOwner, $cloneRepository, $providerCommitHash),
                 ]));
+                if ($saved === null) {
+                    throw new UnconfirmedJob('Deployment claim changed.');
+                }
+                $deployment = $saved;
 
                 $queueForRealtime
                     ->setPayload($deployment->getArrayCopy())
@@ -489,7 +497,7 @@ class Builds extends Action
             $deployments = $deployments->forWorker();
             if ($providerAdapter->supportsRepositoryArchives() || $providerAdapter->supportsRepositoryCloneUrl()) {
                 $ref = $deployment->getAttribute('providerCommitHash') ?: $branchName;
-                $deployments->createFromVcs(
+                $deployment = $deployments->createFromVcs(
                     $resource,
                     $deployment,
                     $timeout,
@@ -501,7 +509,7 @@ class Builds extends Action
                 );
             } else {
                 $deployment->setAttribute('providerRootDirectory', $resource->getAttribute('providerRootDirectory', ''));
-                $deployments->createFromDirectory(
+                $deployment = $deployments->createFromDirectory(
                     $resource,
                     $deployment,
                     $timeout,
@@ -536,8 +544,7 @@ class Builds extends Action
             }
 
             $durationEnd = \microtime(true);
-            $deployment->setAttribute('buildDuration', \intval(\ceil($durationEnd - $durationStart)));
-            $updates = ['buildDuration' => $deployment->getAttribute('buildDuration')];
+            $updates = ['buildDuration' => \intval(\ceil($durationEnd - $durationStart))];
 
             $message = $isUserFacing
                 ? $th->getMessage()
@@ -606,12 +613,16 @@ class Builds extends Action
                     publisherForUsage: $publisherForUsage
                 );
             }
-            $queueForRealtime
-                ->setPayload($deployment->getArrayCopy())
-                ->trigger();
         }
 
         if (!$publishUsage) {
+            $current = $dbForProject->getDocument('deployments', $deploymentId);
+            if (!$current->isEmpty() && $current->getSequence() === $sequence) {
+                $queueForRealtime
+                    ->setPayload($current->getArrayCopy())
+                    ->trigger();
+            }
+
             Console::execute((new Command('rm'))->flag('-rf')->argument('/tmp/builds/' . $deploymentId), '', $stdout, $stderr);
         }
     }

@@ -30,6 +30,7 @@ use Utopia\VCS\Adapter\Git;
 
 final class BuildsTest extends TestCase
 {
+    #[TestWith(['canceled', 0, 'template'])]
     #[TestWith(['waiting', 0])]
     #[TestWith(['waiting', 0, 'project-deployment-build'])]
     #[TestWith(['waiting', 0, 'different-build'])]
@@ -67,6 +68,17 @@ final class BuildsTest extends TestCase
             $documents[$id]->setAttributes($update->getArrayCopy());
             return clone $documents[$id];
         });
+        if ($jobId === 'template') {
+            // The template push finishes after the owner has canceled the build.
+            $processing = clone $deployment;
+            $processing->setAttribute('status', 'processing');
+            $deployment->setAttribute('status', 'canceled');
+            $this->assertNull(Deployments::transitionBuild($dbForProject, $processing, new Document(['providerCommitHash' => 'new'])));
+            $this->assertSame('abc123', $deployment->getAttribute('providerCommitHash'));
+            $this->assertSame('canceled', $deployment->getAttribute('status'));
+            return;
+        }
+
         $dbForPlatform = $this->createStub(Database::class);
         $dbForPlatform->method('getDocument')->willReturn(new Document(['$id' => 'installation', 'providerInstallationId' => '7']));
         $dbForPlatform->method('findOne')->willReturn(new Document());
@@ -101,7 +113,7 @@ final class BuildsTest extends TestCase
                 $requests[] = $request->getMethod() . ' ' . $request->getUri()->getPath();
                 if ($status === 'canceled') {
                     $deployment->setAttribute('status', 'canceled');
-                    return new Response(503, body: new Stream('{}'));
+                    return new Response(400, body: new Stream('{}'));
                 }
                 if ($request->getMethod() === 'POST') {
                     if ($jobId === null) {
