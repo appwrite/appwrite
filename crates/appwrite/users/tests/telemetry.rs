@@ -790,6 +790,11 @@ async fn call_with(platform: &Platform, method: &str, path: &str, headers: &[(&s
     service.call(request).await.unwrap()
 }
 
+/// The `X-Request-Id` the client gets: a header set after the response was written is not in it.
+fn sent_id(answer: Response) -> Option<String> {
+    answer.into_http().headers().get("x-request-id").map(|value| value.to_str().unwrap().to_owned())
+}
+
 /// A request keeps an `X-Request-Id` of the allowed shape, gets a new UUID otherwise, and is
 /// answered with it, whatever its status.
 #[utopia_async::test]
@@ -805,18 +810,18 @@ async fn every_answer_carries_the_request_s_id() {
 
     for path in ["/v1/users", "/v1/nothing-here"] {
         let kept = call(&platform, "GET", path, &headers(Some("edge-0123:abc_DEF.9"))).await;
-        assert_eq!(kept.header_line("x-request-id").as_deref(), Some("edge-0123:abc_DEF.9"), "{path}");
+        assert_eq!(sent_id(kept).as_deref(), Some("edge-0123:abc_DEF.9"), "{path}");
         for sent in [None, Some("short"), Some("has spaces in it"), Some("semi;colon;value")] {
             let answer = call(&platform, "GET", path, &headers(sent)).await;
-            let id = answer.header_line("x-request-id").unwrap();
+            let id = sent_id(answer).unwrap();
             assert_ne!(Some(id.as_str()), sent, "{path}");
             assert!(appwrite_core::request_id::valid(&id), "{id}");
             assert_eq!(id.len(), 36, "a UUID: {id}");
             assert_eq!(id.as_bytes()[14], b'7', "version 7: {id}");
         }
     }
-    let first = call(&platform, "GET", "/v1/users", &headers(None)).await.header_line("x-request-id");
-    let second = call(&platform, "GET", "/v1/users", &headers(None)).await.header_line("x-request-id");
+    let first = sent_id(call(&platform, "GET", "/v1/users", &headers(None)).await);
+    let second = sent_id(call(&platform, "GET", "/v1/users", &headers(None)).await);
     assert_ne!(first, second);
 
     remove_databases("request-id");
