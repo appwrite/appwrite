@@ -1,17 +1,18 @@
 //! Notification messages for usage alerts in CE and Cloud.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use appwrite_core::auth::jwt;
+use appwrite_core::database::Project;
 use appwrite_core::database::documents::Attributes;
-use appwrite_core::database::{Databases, Project};
 use appwrite_core::platform::State;
 use appwrite_core::template::Template;
 use appwrite_core::{Error, Result};
 use php_std::datetime::TimeZone;
 use serde_json::{Value, json};
 use utopia_database::value::to_text;
-use utopia_database::{Database, Document};
+use utopia_database::{Authorization, Database, Document};
 
 use crate::evaluation::{Comparator, Notice, Reading, Status, integer, number};
 use crate::recipients;
@@ -174,8 +175,8 @@ impl Notifications<'_> {
         let Some(collection) = config["collection"].as_str().filter(|_| !id.is_empty()) else {
             return Ok(None);
         };
-        let database = self.state.databases.project(project, Databases::unchecked())?;
-        let resource = database.get_document(collection, id, Vec::new(), false).await?;
+        let database = self.state.databases.project(project, Arc::new(Authorization::default()))?;
+        let resource = database.authorization().skip(database.get_document(collection, id, Vec::new(), false)).await?;
         Ok(resource.string("name"))
     }
 }

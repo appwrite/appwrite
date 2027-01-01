@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use appwrite_core::database::Project;
 use appwrite_core::database::documents::Attributes;
-use appwrite_core::database::{Databases, Project};
 use appwrite_core::platform::State;
 use appwrite_core::{Error, Result};
 use serde::Deserialize;
@@ -13,7 +13,7 @@ use serde_json::Value;
 use utopia_async::sync::Mutex;
 use utopia_database::datetime::Timestamp;
 use utopia_database::value::to_text;
-use utopia_database::{Database, Document};
+use utopia_database::{Authorization, Database, Document};
 use utopia_span::Span;
 
 use crate::evaluation::{self, Notice, Publications, Reading, Status};
@@ -76,7 +76,7 @@ impl Handler {
     }
 
     pub async fn process(&self, job: &Job) -> Result<()> {
-        let database = self.state.databases.platform(Databases::unchecked())?;
+        let database = self.state.databases.platform(Arc::new(Authorization::default()))?;
         let project = project(&database, &job.project, &self.state.config.region).await?;
         let publisher = Publisher { handler: self, database: &database };
         if !job.alert_id.is_empty() {
@@ -92,7 +92,10 @@ impl Handler {
         if project.is_empty() {
             return Ok(());
         }
-        let monitor = database.get_document("monitors", &job.monitor_id, Vec::new(), false).await?;
+        let monitor = database
+            .authorization()
+            .skip(database.get_document("monitors", &job.monitor_id, Vec::new(), false))
+            .await?;
         if monitor.is_empty() {
             let mut monitor = Document::default();
             monitor.put("$id", job.monitor_id.as_str().into());
@@ -110,7 +113,8 @@ impl Handler {
 
         self.usage_ready().await?;
         let meter = self.meter.as_ref().ok_or_else(|| Error::internal("Usage schema is not ready"))?;
-        let database_for_project = self.state.databases.project(&Project::from(&project), Databases::unchecked())?;
+        let database_for_project =
+            self.state.databases.project(&Project::from(&project), Arc::new(Authorization::default()))?;
         let at = Timestamp::now();
         match meter.measure(&database_for_project, &monitor, &project.sequence_text(), at).await? {
             Some(value) => {
@@ -149,7 +153,8 @@ pub async fn project(database: &Database, context: &ProjectContext, region: &str
             .put("region", region.into());
         return Ok(console);
     }
-    let project = database.get_document("projects", &context.id, Vec::new(), false).await?;
+    let project =
+        database.authorization().skip(database.get_document("projects", &context.id, Vec::new(), false)).await?;
     if let Some(span) = Span::current() {
         span.set("project.id", project.id());
     }
