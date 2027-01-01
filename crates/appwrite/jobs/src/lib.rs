@@ -17,7 +17,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use appwrite_core::config::Config as PlatformConfig;
+pub use appwrite_core::config::Config as PlatformConfig;
 pub use appwrite_core::platform::DefaultHooks;
 use appwrite_core::platform::{Hooks, State};
 use utopia_queue::{Consume, Delivery, Failure as QueueFailure, Publisher, Worker};
@@ -28,6 +28,7 @@ use effects::{Appwrite, Extension};
 use runner::{Completion, Runner};
 
 pub fn main<E: Extension>(
+    platform: PlatformConfig,
     hooks: Arc<dyn Hooks>,
     extension: impl AsyncFnOnce(Arc<State>) -> Result<E, Failure>,
 ) -> ExitCode {
@@ -39,18 +40,19 @@ pub fn main<E: Extension>(
             return ExitCode::FAILURE;
         }
     };
-    run(config, hooks, extension)
+    run(config, platform, hooks, extension)
 }
 
 pub fn run<E: Extension>(
     config: Config,
+    platform: PlatformConfig,
     hooks: Arc<dyn Hooks>,
     extension: impl AsyncFnOnce(Arc<State>) -> Result<E, Failure>,
 ) -> ExitCode {
     Span::set_storage(Some(Arc::new(Task::new())));
     Span::set_exporters(appwrite_worker::exporters(&config.worker));
     let start = span(&config, "process.start");
-    let served = serve(&config, hooks, extension, &start);
+    let served = serve(&config, platform, hooks, extension, &start);
     let status = match served {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
@@ -64,6 +66,7 @@ pub fn run<E: Extension>(
 
 fn serve<E: Extension>(
     config: &Config,
+    platform: PlatformConfig,
     hooks: Arc<dyn Hooks>,
     extension: impl AsyncFnOnce(Arc<State>) -> Result<E, Failure>,
     start: &Span,
@@ -74,7 +77,6 @@ fn serve<E: Extension>(
         .build()
         .map_err(|error| Failure::from_error(&error))?;
     let served = runtime.block_on(async {
-        let platform = PlatformConfig::from_env();
         let dsn = config.dsn(&platform).map_err(|error| Failure::new("configuration", error))?.into_owned();
         let state =
             Arc::new(State::new(platform, hooks).await.map_err(|error| Failure::new("platform", error.to_string()))?);
@@ -149,6 +151,9 @@ async fn handle(
         if config.worker.edition == "cloud" { "worker.jobs".to_owned() } else { format!("worker.{}", config.queue()) };
     let span = Span::init(action, traceparent);
     span.set("queue.name", config.queue());
+    if let Some(region) = &config.worker.region {
+        span.set("region", region.as_str());
+    }
     span.set("message.id", delivery.envelope.pid.as_str());
     span.set("message.attempt", (delivery.attempts + 1) as f64);
     if let Some(max) = max_attempts {
