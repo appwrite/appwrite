@@ -1772,7 +1772,10 @@ async fn bulk_queries_are_validated_before_staging(test: &str, product: &str) {
         None,
         "self-hosted",
         Arc::new(appwrite_core::platform::DefaultHooks),
-        |config| config.ready_routes = true,
+        |config| {
+            config.development = true;
+            config.ready_routes = true;
+        },
     )
     .await
     .module(&appwrite_databases::Databases);
