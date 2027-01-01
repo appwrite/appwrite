@@ -620,8 +620,31 @@ pub fn request_object_metadata(request: &Request) -> Map<String, Json> {
 
 // A bucket can become S3-compatible after a native upload.
 pub fn is_raw(file: &Document) -> bool {
-    file.string_or_empty(file_attr::OPENSSL_CIPHER).is_empty()
+    if file.string_or_empty(file_attr::OPENSSL_CIPHER).is_empty()
         && matches!(file.string_or_empty(file_attr::ALGORITHM).as_str(), "" | "none")
+    {
+        return true;
+    }
+
+    // Earlier S3 overwrites kept the native format fields. They wrote a new
+    // object under a generated ID while retaining the original document ID.
+    let size = int_attr(file, file_attr::SIZE_ORIGINAL, -1);
+    if size < 0 || size != int_attr(file, file_attr::SIZE_ACTUAL, -1) {
+        return false;
+    }
+    let path = file.string_or_empty(file_attr::PATH);
+    let Some((stem, _)) = path.rsplit('/').next().and_then(|name| name.rsplit_once('.')) else {
+        return false;
+    };
+    if stem == file.id() || stem.len() != 20 || !stem.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return false;
+    }
+    let metadata = stored_metadata(file);
+    // An empty userMetadata map can round-trip through PHP arrays as [].
+    !metadata.contains_key("encryption")
+        && metadata
+            .get("userMetadata")
+            .is_some_and(|value| value.is_object() || value.as_array().is_some_and(Vec::is_empty))
 }
 
 pub async fn copy_bytes(
@@ -662,12 +685,16 @@ fn reset_storage_format(attrs: &mut Document) {
     attrs.put(file_attr::OPENSSL_IV, Value::Null);
 }
 
-pub fn doc_metadata(file: &Document) -> Map<String, Json> {
-    let mut metadata = match file.json(file_attr::METADATA) {
+fn stored_metadata(file: &Document) -> Map<String, Json> {
+    match file.json(file_attr::METADATA) {
         Some(Json::Object(map)) => map,
         Some(Json::String(s)) => serde_json::from_str(&s).unwrap_or_default(),
         _ => Map::new(),
-    };
+    }
+}
+
+pub fn doc_metadata(file: &Document) -> Map<String, Json> {
+    let mut metadata = stored_metadata(file);
     metadata.remove("encryption");
     metadata
 }
