@@ -172,7 +172,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
                     && if_none_match != etag
                     && (if_match.is_empty() || if_match == etag)
                     && !matches!(range, RangeOutcome::Invalid)
-                    && base::is_raw(&file)
+                    && base::is_raw(storage.as_ref(), &file).await?
                 {
                     let (offset, length) = match range {
                         RangeOutcome::None => (0, None),
@@ -306,10 +306,15 @@ async fn route(context: &mut Context) -> S3Result<Response> {
             return Ok(response);
         }
 
-        let delivery = if base::is_raw(&file) {
-            deliver_object(storage.clone(), &captured_path, local_body, valid_range, length).await
+        let raw = if storage.kind() == DeviceType::Local {
+            Ok(local_body.is_some())
         } else {
-            match appwrite_storage::original(context, storage.clone(), &file, valid_range).await {
+            base::is_raw(storage.as_ref(), &file).await
+        };
+        let delivery = match raw {
+            Err(error) => Err(error),
+            Ok(true) => deliver_object(storage.clone(), &captured_path, local_body, valid_range, length).await,
+            Ok(false) => match appwrite_storage::original(context, storage.clone(), &file, valid_range).await {
                 Ok(appwrite_storage::Contents::Whole(bytes)) if bytes.len() as i64 != length => {
                     Err(S3Error::Internal("Unexpected object length.".into()))
                 }
@@ -319,7 +324,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
                     return Ok(response);
                 }
                 Err(error) => Err(error.into()),
-            }
+            },
         };
         match delivery {
             Ok(ObjectPayload::Whole(bytes)) => {

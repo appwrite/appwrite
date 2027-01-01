@@ -619,32 +619,33 @@ pub fn request_object_metadata(request: &Request) -> Map<String, Json> {
 }
 
 // A bucket can become S3-compatible after a native upload.
-pub fn is_raw(file: &Document) -> bool {
-    if file.string_or_empty(file_attr::OPENSSL_CIPHER).is_empty()
+fn plain_format(file: &Document) -> bool {
+    file.string_or_empty(file_attr::OPENSSL_CIPHER).is_empty()
         && matches!(file.string_or_empty(file_attr::ALGORITHM).as_str(), "" | "none")
-    {
-        return true;
+}
+
+pub async fn is_raw(device: &dyn Device, file: &Document) -> S3Result<bool> {
+    if plain_format(file) {
+        return Ok(true);
     }
 
-    // Earlier S3 overwrites kept the native format fields. They wrote a new
-    // object under a generated ID while retaining the original document ID.
-    let size = int_attr(file, file_attr::SIZE_ORIGINAL, -1);
-    if size < 0 || size != int_attr(file, file_attr::SIZE_ACTUAL, -1) {
-        return false;
-    }
+    // Earlier S3 overwrites kept the format fields but wrote a new path.
+    // Native uploads use the file ID. Key rotation can change the path,
+    // but keeps an envelope. Compression can offset encryption overhead.
     let path = file.string_or_empty(file_attr::PATH);
     let Some((stem, _)) = path.rsplit('/').next().and_then(|name| name.rsplit_once('.')) else {
-        return false;
+        return Ok(false);
     };
-    if stem == file.id() || stem.len() != 20 || !stem.bytes().all(|c| c.is_ascii_hexdigit()) {
-        return false;
+    if stem.is_empty() || file.id().is_empty() || stem == file.id() {
+        return Ok(false);
     }
-    let metadata = stored_metadata(file);
-    // An empty userMetadata map can round-trip through PHP arrays as [].
-    !metadata.contains_key("encryption")
-        && metadata
-            .get("userMetadata")
-            .is_some_and(|value| value.is_object() || value.as_array().is_some_and(Vec::is_empty))
+    if !file.string_or_empty(file_attr::OPENSSL_CIPHER).is_empty() && stored_metadata(file).contains_key("encryption") {
+        return Ok(false);
+    }
+
+    // A missing Content-Length can appear as zero on S3.
+    let size = int_attr(file, file_attr::SIZE_ORIGINAL, -1);
+    Ok(size > 0 && device.file_size(&path).await? == size as u64)
 }
 
 pub async fn copy_bytes(
@@ -653,7 +654,7 @@ pub async fn copy_bytes(
     file: &Document,
     range: Option<(i64, i64)>,
 ) -> S3Result<Bytes> {
-    if is_raw(file) {
+    if is_raw(device.as_ref(), file).await? {
         let path = file.string_or_empty(file_attr::PATH);
         let (offset, length) = range.map_or((0, None), |(start, end)| (start as u64, Some((end - start + 1) as u64)));
         return Ok(device.read(&path, offset, length, None, None).await?.bytes().await?);
@@ -904,7 +905,7 @@ pub async fn copy_object_locked(
         let source_ct = src.string(file_attr::MIME_TYPE).unwrap_or_else(|| "application/octet-stream".to_owned());
         let source_size = int_attr(src, file_attr::SIZE_ORIGINAL, -1);
         let source_etag = src.string_or_empty(file_attr::SIGNATURE);
-        let source_raw = is_raw(src);
+        let source_raw = plain_format(src);
         let ct_known_without_body = {
             let normalized = source_ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
             let ext = path_extension(&target_name).to_ascii_lowercase();
