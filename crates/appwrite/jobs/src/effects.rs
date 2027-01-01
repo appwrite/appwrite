@@ -172,10 +172,18 @@ impl<E: Extension> Effects for Appwrite<E> {
     async fn terminal(&self, project: &Project, row: &Document) -> Result<()> {
         let (_, _, events) = event_details(row)?;
         let project = project.message_payload();
-        let body = payload(Render::default(), &DEPLOYMENT, row, &[])?;
+        let mut body = payload(Render::default(), &DEPLOYMENT, row, &[])?;
+        if let Some(fields) = body.as_object_mut() {
+            // The queue event uses the PHP deployment model's nullable fields.
+            fields.remove("buildId");
+            for (name, value) in fields {
+                if matches!(row.get(name), Some(utopia_database::Value::Null)) {
+                    *value = Value::Null;
+                }
+            }
+        }
         let body = serde_json::value::to_raw_value(&body).map_err(|error| Error::internal(error.to_string()))?;
-        let user = Value::Array(Vec::new());
-        let webhook = WebhookMessage::new(&project, &user, &body, &events);
+        let webhook = WebhookMessage::new(&project, &Value::Null, &body, &events);
         self.publish(&self.state.config.queue_webhooks, &webhook).await?;
         let function = FunctionMessage::new(&project, &Value::Null, &body, &events, &self.state.config.platform);
         self.publish(&self.state.config.queue_functions, &function).await

@@ -34,23 +34,35 @@ pub struct Metadata {
 
 #[derive(Deserialize)]
 pub struct Log {
-    #[serde(default)]
+    #[serde(rename = "jobId")]
+    _job_id: String,
+    #[serde(rename = "stream")]
+    _stream: String,
     pub lines: Vec<String>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Artifact {
+    #[serde(rename = "jobId")]
+    _job_id: String,
     pub artifact_id: String,
     pub artifact_type: String,
     pub status: String,
+    #[serde(default)]
     pub content: Value,
     pub error: Option<CallbackError>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Exit {
+    #[serde(rename = "jobId")]
+    _job_id: String,
+    #[serde(rename = "image")]
+    _image: String,
+    #[serde(rename = "reason")]
+    _reason: Option<String>,
     pub exit_code: i64,
     pub duration_seconds: Option<f64>,
     pub error: Option<CallbackError>,
