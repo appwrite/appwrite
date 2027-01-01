@@ -598,7 +598,7 @@ impl<'a> ActionContext<'a> {
     }
 
     pub fn runtime_stages(&self) -> &crate::runtimes::Stages {
-        &self.0.state.runtime_stages
+        self.0.runtime_stages()
     }
 
     pub fn site_frameworks(&self) -> Option<&[crate::sites::Framework]> {

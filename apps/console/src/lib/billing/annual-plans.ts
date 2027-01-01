@@ -11,7 +11,7 @@ import { BillingPlanTier } from '@/lib/constants/billing-plan'
 export type BillingInterval = 'annual' | 'monthly'
 
 /** What a plan is priced at until someone picks an interval. */
-export const DEFAULT_BILLING_INTERVAL: BillingInterval = 'annual'
+export const DEFAULT_BILLING_INTERVAL: BillingInterval = 'monthly'
 
 export const PRO_ANNUAL_PLAN_ID = BillingPlanTier.Tier1Annual
 export const START_ANNUAL_PLAN_ID = BillingPlanTier.StartAnnual

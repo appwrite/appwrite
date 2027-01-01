@@ -20,6 +20,7 @@ import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useIsLegacyTheme } from '@/hooks/use-is-legacy-theme'
 import { useOptionalCookieConsent } from '@/components/global/providers/CookieConsent'
 import { isPreLaunchModeEnabled } from '@/lib/pre-launch'
+import { getRuntimeConfig } from '@/lib/runtime-config'
 import { LegacyAppwriteIcon } from '@/components/global/shared/LegacyAppwriteBrand'
 import { getFooterPolicyLinks } from '@/lib/legal/policies'
 import {
@@ -47,6 +48,8 @@ import {
   footerShowSeparatorMd,
   footerShowSocialIcons,
   footerShowTrustBadge,
+  footerShowVersion,
+  footerShowVersionLabel,
 } from '@/components/global/layout/footer-container'
 import { useI18n } from '@/lib/i18n'
 import { useT } from '@/lib/i18n/translate'
@@ -753,6 +756,7 @@ export function ConsoleFooter({
   const cookieConsent = useOptionalCookieConsent()
   const isLegacyTheme = useIsLegacyTheme()
   const cloudStatusEnabled = isCloud && features.systemStatus
+  const serverVersion = isCloud ? '' : getRuntimeConfig().appwriteVersion.trim()
   const expandedFooterGroups = getExpandedFooterGroups(
     localMarketing,
     footerCopy,
@@ -1034,6 +1038,22 @@ export function ConsoleFooter({
           <span className="whitespace-nowrap py-1.5 pe-0 ps-2.5 text-[13px] text-muted-foreground">
             © {currentYear} {footerCopy.links.copyrightBrand}
           </span>
+
+          {serverVersion ? (
+            <div className={cn('items-center gap-2', footerShowVersion)}>
+              <div className="h-4 w-px shrink-0 bg-border" />
+              <span className="flex items-center gap-1 whitespace-nowrap py-1.5 text-[13px] text-muted-foreground">
+                <span className={footerShowVersionLabel}>{t('Version')}</span>
+                <bdi
+                  dir="ltr"
+                  className="max-w-20 truncate"
+                  title={serverVersion}
+                >
+                  {serverVersion}
+                </bdi>
+              </span>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

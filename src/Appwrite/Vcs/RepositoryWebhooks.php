@@ -16,34 +16,55 @@ class RepositoryWebhooks
     ) {
     }
 
-    public function ensure(
+    /**
+     * Store the link under the same lock as its webhook. A second link must wait for the
+     * first provider call to succeed or for the failed link to be removed.
+     */
+    public function link(
         Git $adapter,
         Document $installation,
         Database $dbForPlatform,
-        string $providerRepositoryId,
+        Document $repository,
         string $owner,
         string $repositoryName,
-    ): void {
+    ): Document {
         $scopes = $adapter->getSupportedWebhookScopes();
-
-        if (\in_array(Git::WEBHOOK_SCOPE_INSTALLATION, $scopes, true)) {
-            return;
+        if (\in_array(Git::WEBHOOK_SCOPE_INSTALLATION, $scopes, true) || !\in_array(Git::WEBHOOK_SCOPE_REPOSITORY, $scopes, true)) {
+            return $dbForPlatform->createDocument('repositories', $repository);
         }
 
-        if (!\in_array(Git::WEBHOOK_SCOPE_REPOSITORY, $scopes, true)) {
-            return;
+        $repositoryId = $repository->getAttribute('providerRepositoryId');
+        $key = 'hook-' . \substr(\hash('sha256', $installation->getSequence() . ':' . $repositoryId), 0, 30);
+        $locks = new Locks($dbForPlatform);
+        $holder = $locks->acquire($key);
+        if ($holder === null) {
+            throw new Exception(Exception::GENERAL_RESOURCE_LOCKED);
         }
 
-        // The caller persists the current repository connection before this check.
-        $connections = $dbForPlatform->count('repositories', [
-            Query::equal('installationInternalId', [$installation->getSequence()]),
-            Query::equal('providerRepositoryId', [$providerRepositoryId]),
-        ], 2);
+        try {
+            $existing = $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->withTransaction(fn () => $dbForPlatform->findOne('repositories', [
+                Query::equal('installationInternalId', [$installation->getSequence()]),
+                Query::equal('providerRepositoryId', [$repositoryId]),
+            ])));
+            $locks->assertHeld($key, $holder);
+            $link = $dbForPlatform->createDocument('repositories', $repository);
+            if ($existing->isEmpty()) {
+                try {
+                    $this->createWebhook($adapter, $installation, $owner, $repositoryName);
+                } catch (\Throwable $error) {
+                    $dbForPlatform->deleteDocument('repositories', $link->getId());
+                    throw $error;
+                }
+            }
 
-        if ($connections > 1) {
-            return;
+            return $link;
+        } finally {
+            $locks->release($key, $holder);
         }
+    }
 
+    private function createWebhook(Git $adapter, Document $installation, string $owner, string $repositoryName): void
+    {
         $provider = $installation->getAttribute('provider', '');
         if (empty($provider)) {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Missing VCS provider for installation: ' . $installation->getId());

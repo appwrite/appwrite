@@ -91,7 +91,6 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
     let db = context.db()?;
     let file = file(context, &db, &bucket_id, &file_id, false).await?.1;
 
-    let path = file.string_or_empty(file_attr::PATH);
     let device = crate::device::files(&context.project.id)?;
     let size = int(&file, file_attr::SIZE_ORIGINAL, 0);
 
@@ -106,7 +105,7 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
     }
     headers(&mut response, kind, &file);
 
-    let contents = contents(context, device, &file, &path, size, range, None).await?;
+    let contents = original(context, device, &file, range).await?;
     if context.state.is_shadow()
         && context.request.header_line(DIGEST_REQUEST_HEADER).is_some_and(|value| value.eq_ignore_ascii_case("sha256"))
     {
@@ -114,6 +113,18 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
     }
     stage(&mut response, contents);
     Ok(response)
+}
+
+/// Read a file using the format recorded at upload time. A range addresses the original bytes.
+pub async fn original(
+    context: &Context,
+    device: Arc<dyn Device>,
+    file: &Document,
+    range: Option<(i64, i64)>,
+) -> Result<Contents> {
+    let path = file.string_or_empty(file_attr::PATH);
+    let size = int(file, file_attr::SIZE_ORIGINAL, 0);
+    contents(context, device, file, &path, size, range, None).await
 }
 
 /// Stages `contents` as `response`'s body.

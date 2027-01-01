@@ -157,23 +157,19 @@ async fn route(context: &mut Context) -> S3Result<Response> {
             let source_bucket = bucket(&db, source_bucket_id).await?;
             let source_file = get_object(&db, &source_bucket, source_key).await?;
             validate_copy_size(context, &bucket_doc, &source_file)?;
-            let source_path = source_file.string_or_empty(file_attr::PATH);
 
             let copy_range = context.request.header_line_or("x-amz-copy-source-range", "");
-            let copied = if let Some((start, end)) = parse_copy_source_range(&copy_range) {
+            let range = if let Some((start, end)) = parse_copy_source_range(&copy_range) {
                 let source_size = int_attr(&source_file, file_attr::SIZE_ORIGINAL, 0);
                 if start > end || start >= source_size {
                     return Err(S3Error::Appwrite(Error::new(ErrorType::StorageInvalidRange)));
                 }
-                let clamped_end = end.min(source_size - 1);
-                storage
-                    .read(&source_path, start as u64, Some((clamped_end - start + 1) as u64), None, None)
-                    .await?
-                    .bytes()
-                    .await?
+                Some((start, end.min(source_size - 1)))
             } else {
-                storage.read(&source_path, 0, None, None, None).await?.bytes().await?
+                None
             };
+            let raw = base::is_raw(storage.as_ref(), &source_file).await?;
+            let copied = base::copy_bytes(context, &storage, &source_file, range, raw).await?;
             (copied, None)
         } else {
             request_body_with_sha256(context)?

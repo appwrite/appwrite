@@ -17,6 +17,21 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "december-product-update-rust-runtimes-and-more",
+    "href": "/blog/post/december-product-update-rust-runtimes-and-more",
+    "title": "December product update: Rust, runtimes and more",
+    "description": "See what's new in Appwrite: Utopia for Rust, Appwrite 2.8, .NET, Kotlin and Java runtimes, runtime logs, and more.",
+    "date": "2027-01-01",
+    "lastUpdated": "2027-01-01",
+    "timeToRead": 9,
+    "author": "aishwari",
+    "category": "products",
+    "featured": false,
+    "unlisted": false,
+    "cover": "/images/blog/december-product-update-rust-runtimes-and-more/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "introducing-utopia-for-rust",
     "href": "/blog/post/introducing-utopia-for-rust",
     "title": "Introducing Utopia for Rust, the crates behind Appwrite",

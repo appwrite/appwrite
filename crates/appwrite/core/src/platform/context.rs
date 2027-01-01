@@ -379,6 +379,11 @@ impl Context {
         Ok(device)
     }
 
+    /// The lifecycle schedule loaded when the API started.
+    pub fn runtime_stages(&self) -> &crate::runtimes::Stages {
+        &self.state.runtime_stages
+    }
+
     /// The `geo` resource: where the request looks IPs up.
     pub fn geo(&self) -> &Geo {
         self.geo.as_deref().unwrap_or(&self.state.geo)
