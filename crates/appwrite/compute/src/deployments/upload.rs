@@ -160,7 +160,20 @@ pub async fn upload_code(
     } else {
         (unique_id(), 1, 1, file.size.unwrap_or_default())
     };
-    let plan = context.plan().unwrap_or_default();
+    let plan = context.plan();
+    // Cloud binds both the archive budget and build timeout to the owning team.
+    if context.config().edition.eq_ignore_ascii_case("cloud")
+        && (plan.is_none()
+            || context.team().await?.is_none_or(|(_, sequence)| sequence != context.project().team_internal_id))
+    {
+        return Err(Error::new(ErrorType::Custom(&appwrite_core::CustomType {
+            name: "billing_plan_not_found",
+            code: 404,
+            description: "Plan not found.",
+            publish: false,
+        })));
+    }
+    let plan = plan.unwrap_or_default();
     let limit =
         plan.get("deploymentSize").and_then(Json::as_i64).map(|mb| mb.saturating_mul(1_000_000)).unwrap_or_else(|| {
             utopia_system::env_or("_APP_COMPUTE_SIZE_LIMIT", "30000000").parse().unwrap_or_default()
@@ -236,6 +249,10 @@ pub async fn upload_code(
             let count = device.upload_chunk(Body::from(bytes), &path, chunk, chunks, &mut meta).await?;
             if count == 0 {
                 return Err(Error::with_message(ErrorType::GeneralServerError, "Failed moving file"));
+            }
+            if let Some(parts) = meta.parts.as_mut() {
+                parts.sort_unstable_keys();
+                meta.chunks = Some(parts.len() as i64);
             }
             let count = count.max(uploaded).max(meta.chunks.unwrap_or_default());
             if count != chunks {

@@ -104,3 +104,74 @@ async fn deployments_list_the_function_s_and_select() {
     assert_eq!(answer.refusal(), (404, "function_not_found"));
     remove_databases("deployments");
 }
+
+#[utopia_async::test]
+async fn function_code_is_submitted_with_the_requested_settings() {
+    use serde_json::{Value, json};
+    use std::sync::Arc;
+    let root = std::env::temp_dir().join(format!("appwrite-function-upload-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    // SAFETY: this is the only test in this binary opening code storage.
+    unsafe {
+        std::env::set_var("_APP_RUST_STORAGE_CODE", &root);
+    }
+    let pools = support::pools("function_upload").await;
+    let seeded = support::seed(&pools).await;
+    seeded
+        .project
+        .update_document("functions", "fn1", utopia_database::Document::from_pairs([("version", "v5".into())]).unwrap())
+        .await
+        .unwrap();
+    let jobs = support::ClickHouse::start(|request| {
+        let payload: Value = serde_json::from_str(&request.sql).unwrap();
+        json!({"id": payload["id"], "status": "accepted"})
+    });
+    let api = support::configured_platform(
+        &pools,
+        None,
+        support::fake_redis(Default::default()),
+        None,
+        Arc::new(appwrite_core::platform::DefaultHooks),
+        Arc::new(utopia_telemetry::NoTelemetry),
+        |config| {
+            config.ready_routes = true;
+            config.development = true;
+            config.jobs_host = format!("http://127.0.0.1:{}", jobs.port);
+            config.jobs_secret = "test".to_owned().into();
+        },
+    )
+    .await;
+    let credential = key(&["functions.write"]);
+    for (name, status) in [("code.zip", 400), ("code.tar", 202)] {
+        let mut bytes = Vec::new();
+        for (field, value) in [("activate", "true"), ("entrypoint", "other.js"), ("commands", "npm ci")] {
+            bytes.extend_from_slice(
+                format!("--part\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{value}\r\n").as_bytes(),
+            );
+        }
+        bytes.extend_from_slice(format!("--part\r\nContent-Disposition: form-data; name=\"code\"; filename=\"{name}\"\r\nContent-Type: application/x-tar\r\n\r\n").as_bytes());
+        bytes.extend_from_slice(&[0; 1024]);
+        bytes.extend_from_slice(b"\r\n--part--\r\n");
+        let answer = support::send_body(
+            &api,
+            "POST",
+            "/v1/functions/fn1/deployments",
+            &[("x-appwrite-key", &credential), ("content-type", "multipart/form-data; boundary=part")],
+            bytes.into(),
+        )
+        .await;
+        assert_eq!(answer.status, status, "{}", answer.body);
+        if status == 202 {
+            assert_eq!(answer.body["entrypoint"], "other.js");
+            assert_eq!(answer.body["activate"], true);
+            assert_eq!(answer.body["sourceSize"], 1024);
+        }
+    }
+    let requests = jobs.received();
+    assert_eq!(requests.len(), 1);
+    let payload: Value = serde_json::from_str(&requests[0].sql).unwrap();
+    assert_eq!(payload["meta"]["resourceType"], "functions");
+    assert!(payload["command"].as_str().unwrap().contains("npm ci"));
+    remove_databases("function_upload");
+    std::fs::remove_dir_all(root).unwrap();
+}
