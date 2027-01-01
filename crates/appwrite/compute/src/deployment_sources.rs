@@ -14,7 +14,7 @@ use utopia_database::{Document, Query, Value, value};
 use utopia_http::{Response, StatusCode};
 use utopia_storage::COPY_CHUNK_SIZE;
 use utopia_validators::object::{Text, WhiteList};
-use utopia_vcs::{Git, GitHub};
+use utopia_vcs::{Adapter, Git, GitHub};
 
 use crate::deployments::{self, Field};
 use crate::model::{DEPLOYMENT, render_one};
