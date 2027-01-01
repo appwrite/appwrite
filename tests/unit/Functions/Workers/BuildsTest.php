@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Functions\Workers;
 
 use Appwrite\Deployment\Deployments;
+use Appwrite\Deployment\UnconfirmedJob;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
@@ -16,19 +17,25 @@ use OpenRuntimes\Orchestrator\Jobs;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
+use Tests\Unit\Locking\FakeLocks;
 use Utopia\Config\Config;
 use Utopia\Console\Command;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Psr7\Response;
+use Utopia\Psr7\Stream;
 use Utopia\Queue\Message;
 use Utopia\VCS\Adapter\Git;
 
 final class BuildsTest extends TestCase
 {
     #[TestWith(['waiting', 0])]
+    #[TestWith(['waiting', 0, 'project-deployment-build'])]
+    #[TestWith(['waiting', 0, 'different-build'])]
     #[TestWith(['failed', 1])]
     #[TestWith(['canceled', 1])]
-    public function testTemplateBuildOutcomeAndUsage(string $status, int $publications): void
+    public function testTemplateBuildOutcomeAndUsage(string $status, int $publications, ?string $jobId = null): void
     {
         $function = new Document([
             '$id' => 'function',
@@ -53,20 +60,13 @@ final class BuildsTest extends TestCase
         $documents = ['function' => $function, 'deployment' => $deployment];
 
         $dbForProject = $this->createStub(Database::class);
+        $dbForProject->method('withTransaction')->willReturnCallback(static fn (callable $callback) => $callback());
         $dbForProject->method('getDocument')->willReturnCallback(static fn (string $collection, string $id) => clone $documents[$id]);
         $dbForProject->method('findOne')->willReturnCallback(static fn () => clone $deployment);
         $dbForProject->method('updateDocument')->willReturnCallback(static function (string $collection, string $id, Document $update) use ($documents): Document {
             $documents[$id]->setAttributes($update->getArrayCopy());
             return clone $documents[$id];
         });
-        $dbForProject->method('updateDocuments')->willReturnCallback(static function (string $collection, Document $update) use ($deployment): int {
-            if ($deployment->getAttribute('status') === 'canceled') {
-                return 0;
-            }
-            $deployment->setAttributes($update->getArrayCopy());
-            return 1;
-        });
-
         $dbForPlatform = $this->createStub(Database::class);
         $dbForPlatform->method('getDocument')->willReturn(new Document(['$id' => 'installation', 'providerInstallationId' => '7']));
         $dbForPlatform->method('findOne')->willReturn(new Document());
@@ -95,22 +95,39 @@ final class BuildsTest extends TestCase
                 }
             };
         } else {
-            $deployments = $this->createMock(Deployments::class);
-            $deployments->expects($this->once())->method('createFromVcs')->willReturnCallback(static function (Document $resource, Document $attempt) use ($deployment, $status): Document {
-                // submit() drops the caller's stale status before queuing the build.
-                $attempt->removeAttribute('status');
-                $deployment->setAttribute('status', $status);
+            $requests = [];
+            $client = $this->createStub(ClientInterface::class);
+            $client->method('sendRequest')->willReturnCallback(static function (RequestInterface $request) use (&$requests, $jobId, $deployment, $status): Response {
+                $requests[] = $request->getMethod() . ' ' . $request->getUri()->getPath();
                 if ($status === 'canceled') {
-                    throw new \RuntimeException('Canceled during submission');
+                    $deployment->setAttribute('status', 'canceled');
+                    return new Response(503, body: new Stream('{}'));
                 }
-                return clone $deployment;
+                if ($request->getMethod() === 'POST') {
+                    if ($jobId === null) {
+                        return new Response(202, body: new Stream('{"id":"project-deployment-build","status":"accepted"}'));
+                    }
+                    return new Response(409, body: new Stream('{}'));
+                }
+                return new Response(200, body: new Stream(\json_encode(['id' => $jobId ?? 'project-deployment-build', 'status' => 'running'], JSON_THROW_ON_ERROR)));
             });
+            $deployments = new readonly class (new Jobs($client), $dbForProject, $project, ['apiHostname' => 'localhost'], $this->createStub(BuildPublisher::class)) extends Deployments {
+                public static function buildPath(string $projectId, string $deploymentId): string
+                {
+                    return '/build';
+                }
+
+                protected static function payload(Document $project, Document $resource, Document $deployment, array $platform, int $timeout, ?array $source = null): array
+                {
+                    return ['id' => self::id($project->getId(), $deployment->getId()), 'image' => 'local', 'command' => 'true'];
+                }
+            };
         }
 
         $usage = $this->createMock(UsagePublisher::class);
         $usage->expects($this->exactly($publications))->method('enqueue')->willReturn(true);
 
-        (new Builds())->action(
+        $run = fn () => (new Builds())->action(
             new Message([
                 'pid' => 'message',
                 'queue' => 'builds',
@@ -132,8 +149,23 @@ final class BuildsTest extends TestCase
             $dbForProject,
             static fn () => false,
             $deployments,
+            new FakeLocks(),
         );
 
+        if ($jobId === 'different-build') {
+            $this->expectException(UnconfirmedJob::class);
+        }
+        $run();
+        if ($status !== 'canceled') {
+            $run();
+        }
+        if ($status === 'waiting') {
+            $expected = ['POST /v1/jobs', 'GET /v1/jobs/project-deployment-build'];
+            if ($jobId !== null) {
+                $expected[] = 'GET /v1/jobs/project-deployment-build';
+            }
+            $this->assertSame($expected, $requests);
+        }
         $this->assertSame($status, $deployment->getAttribute('status'));
         if ($status === 'failed') {
             $this->assertStringContainsString('Deployment limit reached', (string) $deployment->getAttribute('buildLogs'));

@@ -4,10 +4,12 @@ namespace Appwrite\Platform\Modules\Functions\Workers;
 
 use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\GitAction;
+use Appwrite\Deployment\UnconfirmedJob;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Functions\RuntimeStages;
+use Appwrite\Locking\Locks;
 use Appwrite\Usage\Build as BuildUsage;
 use Appwrite\Usage\Context;
 use Appwrite\Vcs\Checkout;
@@ -91,6 +93,7 @@ class Builds extends Action
             ->inject('dbForProject')
             ->inject('getIsResourceBlocked')
             ->inject('deployments')
+            ->inject('locks')
             ->callback($this->action(...));
     }
 
@@ -108,6 +111,7 @@ class Builds extends Action
         Database $dbForProject,
         callable $getIsResourceBlocked,
         Deployments $deployments,
+        Locks $locks,
     ): void {
         $payload = $message->getPayload();
 
@@ -144,6 +148,7 @@ class Builds extends Action
                     $template,
                     $getIsResourceBlocked,
                     $deployments,
+                    $locks,
                     $platform,
                     (int) ($payload['timeout'] ?? System::getEnv('_APP_COMPUTE_BUILD_TIMEOUT', 900))
                 );
@@ -172,6 +177,7 @@ class Builds extends Action
         Document $template,
         callable $getIsResourceBlocked,
         Deployments $deployments,
+        Locks $locks,
         array $platform,
         int $timeout
     ): void {
@@ -204,9 +210,26 @@ class Builds extends Action
 
         Span::add('deployment.id', $deployment->getId());
 
+        $sequence = $deployment->getSequence();
         $deployment = $dbForProject->getDocument('deployments', $deployment->getId());
         if ($deployment->isEmpty()) {
             throw new \Exception('Deployment not found');
+        }
+
+        if ($sequence !== null && (string) $sequence !== (string) $deployment->getSequence()) {
+            throw new \Exception('Deployment not found');
+        }
+        $sequence = $deployment->getSequence();
+        $status = $deployment->getAttribute('status');
+        if (\in_array($status, ['ready', 'failed', 'building'], true)) {
+            return;
+        }
+        if ($status === 'waiting' && $deployment->getAttribute('buildPath', '') !== '') {
+            $deployments->confirmJob($deployment->getId());
+            return;
+        }
+        if ($status === 'processing') {
+            throw new \Exception('Deployment is already processing');
         }
 
         if ($resource->getCollection() === 'functions' && empty($deployment->getAttribute('entrypoint', ''))) {
@@ -239,21 +262,22 @@ class Builds extends Action
 
         $deploymentId = $deployment->getId();
 
-        $updated = $dbForProject->updateDocuments('deployments', new Document([
+        if ($status !== 'waiting') {
+            throw new \Exception('Unexpected deployment status');
+        }
+        $deployment = Deployments::transitionBuild($dbForProject, $deployment, new Document([
             'buildStartedAt' => $startTime,
             'status' => 'processing',
-        ]), [
-            Query::equal('$id', [$deploymentId]),
-            Query::notEqual('status', 'canceled'),
-        ]);
-
-        if ($updated === 0) {
+        ]));
+        if ($deployment === null) {
+            $current = $dbForProject->getDocument('deployments', $deploymentId);
+            if ($current->getAttribute('status') !== 'canceled') {
+                throw new \Exception('Deployment claim changed');
+            }
             $resource = $this->updateLatestDeployment($dbForProject, $resource);
             $this->finalizeCanceledDeployment($deploymentId, $dbForProject, $queueForRealtime);
             return;
         }
-
-        $deployment = $dbForProject->getDocument('deployments', $deploymentId);
 
         $resource = $this->updateLatestDeployment($dbForProject, $resource);
 
@@ -292,6 +316,8 @@ class Builds extends Action
         Span::add('timings.setup', \round(\microtime(true) - $phaseStart, 3));
         $phaseStart = \microtime(true);
 
+        $publishUsage = false;
+        $submitting = false;
         try {
             // Deployments::submit() refuses a frozen runtime too, but only after a
             // template has been pushed into the repository, so refuse it before.
@@ -459,6 +485,8 @@ class Builds extends Action
             // other VCS commit, via the same Deployments service the HTTP
             // endpoints use - or, when the jobs-service cannot clone the
             // provider itself, build the tree checked out here.
+            $submitting = true;
+            $deployments = $deployments->forWorker();
             if ($providerAdapter->supportsRepositoryArchives() || $providerAdapter->supportsRepositoryCloneUrl()) {
                 $ref = $deployment->getAttribute('providerCommitHash') ?: $branchName;
                 $deployments->createFromVcs(
@@ -480,11 +508,16 @@ class Builds extends Action
                     $this->confine($tmpDirectory, $rootDirectory),
                 );
             }
-
-            Console::execute((new Command('rm'))->flag('-rf')->argument('/tmp/builds/' . $deploymentId), '', $stdout, $stderr);
+        } catch (UnconfirmedJob $error) {
+            throw $error;
         } catch (\Throwable $th) {
+            $attempt = $deployment;
             $deployment = $dbForProject->getDocument('deployments', $deploymentId);
+            if ($deployment->isEmpty() || (string) $sequence !== (string) $deployment->getSequence()) {
+                throw $th;
+            }
             if ($deployment->getAttribute('status') === 'canceled') {
+                $publishUsage = true;
                 $this->finalizeCanceledDeployment($deployment->getId(), $dbForProject, $queueForRealtime);
 
                 return;
@@ -506,13 +539,13 @@ class Builds extends Action
             $deployment->setAttribute('buildDuration', \intval(\ceil($durationEnd - $durationStart)));
             $updates = ['buildDuration' => $deployment->getAttribute('buildDuration')];
 
-            // Deployments::submit() fails a deployment it refuses or cannot queue,
-            // and has already written why to its build logs.
-            if ($deployment->getAttribute('status') !== 'failed') {
-                $message = $isUserFacing
-                    ? $th->getMessage()
-                    : 'An internal error occurred while building. Please try again, and contact support if the problem persists.';
+            $message = $isUserFacing
+                ? $th->getMessage()
+                : 'An internal error occurred while building. Please try again, and contact support if the problem persists.';
 
+            if ($submitting) {
+                $updates['buildLogs'] = "\n{$message}\n";
+            } else {
                 // Color message red
                 if (! \str_contains($message, '')) {
                     $message = '[31m' . $message;
@@ -526,16 +559,30 @@ class Builds extends Action
                 if (! empty($previousLogs)) {
                     $message = $previousLogs . "\n" . $message;
                 }
-
-                $updates['buildEndedAt'] = DateTime::now();
-                $updates['status'] = 'failed';
                 $updates['buildLogs'] = $this->truncateBuildLogs($message);
             }
 
+            $updates['buildEndedAt'] = DateTime::now();
+            $updates['status'] = 'failed';
+            if (!\in_array($attempt->getAttribute('status'), ['processing', 'waiting'], true)) {
+                return;
+            }
+
+            // Jobs reads the previous outcome and duration under this same lock.
+            $failed = $locks->withLock(
+                Deployments::lock($project->getSequence(), $deploymentId),
+                30,
+                static fn () => Deployments::transitionBuild($dbForProject, $attempt, new Document($updates)),
+                10.0,
+            );
+            if ($failed === null) {
+                return;
+            }
+
+            $deployment = $failed;
+            $publishUsage = true;
             Span::add('deployment.status', 'failed');
             Span::add('build.duration', $deployment->getAttribute('buildDuration'));
-
-            $deployment = $dbForProject->updateDocument('deployments', $deploymentId, new Document($updates));
 
             $resource = $this->updateLatestDeployment($dbForProject, $resource);
 
@@ -550,17 +597,22 @@ class Builds extends Action
                 throw $th;
             }
         } finally {
+            if ($publishUsage) {
+                $this->sendUsage(
+                    resource: $resource,
+                    deployment: $deployment,
+                    project: $project,
+                    usage: $usage,
+                    publisherForUsage: $publisherForUsage
+                );
+            }
             $queueForRealtime
                 ->setPayload($deployment->getArrayCopy())
                 ->trigger();
+        }
 
-            $this->sendUsage(
-                resource: $resource,
-                deployment: $deployment,
-                project: $project,
-                usage: $usage,
-                publisherForUsage: $publisherForUsage
-            );
+        if (!$publishUsage) {
+            Console::execute((new Command('rm'))->flag('-rf')->argument('/tmp/builds/' . $deploymentId), '', $stdout, $stderr);
         }
     }
 
