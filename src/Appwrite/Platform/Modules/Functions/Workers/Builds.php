@@ -575,19 +575,32 @@ class Builds extends Action
                 return;
             }
 
-            // Jobs reads the previous outcome and duration under this same lock.
-            $failed = $locks->withLock(
-                Deployments::lock($project->getSequence(), $deploymentId),
-                30,
-                static fn () => Deployments::transitionBuild($dbForProject, $attempt, new Document($updates)),
-                10.0,
-            );
-            if ($failed === null) {
+            // Serialize with Jobs when possible. A lock outage must not leave
+            // a refused build waiting forever. Never repeat a started write.
+            $entered = false;
+            $fail = static function () use (&$entered, &$deployment, &$publishUsage, $dbForProject, $attempt, $updates, $final): bool {
+                $entered = true;
+                $failed = Deployments::transitionBuild($dbForProject, $attempt, new Document($updates));
+                if ($failed === null) {
+                    return false;
+                }
+
+                $deployment = $failed;
+                $publishUsage = $final;
+                return true;
+            };
+            try {
+                $changed = $locks->withLock(Deployments::lock($project->getSequence(), $deploymentId), 30, $fail, 10.0);
+            } catch (\Throwable $error) {
+                if ($entered) {
+                    throw $error;
+                }
+                $changed = $fail();
+            }
+            if (!$changed) {
                 return;
             }
 
-            $deployment = $failed;
-            $publishUsage = $final;
             Span::add('deployment.status', 'failed');
             if ($final) {
                 Span::add('build.duration', $deployment->getAttribute('buildDuration'));

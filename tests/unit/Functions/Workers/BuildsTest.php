@@ -38,6 +38,9 @@ final class BuildsTest extends TestCase
     #[TestWith(['waiting', 0, 'retry'])]
     #[TestWith(['canceled', 1, 'checkout'])]
     #[TestWith(['waiting', 0, 'project-deployment-build'])]
+    #[TestWith(['failed', 1, 'lock'])]
+    #[TestWith(['failed', 0, 'callback'])]
+    #[TestWith(['failed', 1, 'release'])]
     #[TestWith(['failed', 1, 'different-build'])]
     #[TestWith(['failed', 1, 'unavailable'])]
     #[TestWith(['failed', 0, 'artifact'])]
@@ -141,6 +144,9 @@ final class BuildsTest extends TestCase
                         return new Response($code, body: new Stream('{}'));
                     }
                 }
+                if (\in_array($jobId, ['lock', 'callback', 'release'], true)) {
+                    return new Response(400, body: new Stream('{}'));
+                }
                 if ($request->getMethod() === 'POST') {
                     if (\in_array($jobId, [null, 'processing', 'retry'], true)) {
                         return new Response(202, body: new Stream('{"id":"project-deployment-build","status":"accepted"}'));
@@ -179,6 +185,19 @@ final class BuildsTest extends TestCase
             null => $status === 'failed' ? 5 : null,
             default => null,
         };
+        $locks = new FakeLocks(static function (string $key, int $ttl, callable $apply) use ($jobId, $deployment) {
+            if ($jobId === 'callback') {
+                $deployment->setAttributes(['status' => 'failed', 'buildDuration' => 7]);
+            }
+            if ($jobId === 'lock' || $jobId === 'callback') {
+                throw new \RuntimeException('Lock unavailable');
+            }
+            $result = $apply();
+            if ($jobId === 'release') {
+                throw new \RuntimeException('Release failed');
+            }
+            return $result;
+        });
         $run = fn (int $attempt) => (new Builds())->action(
             (new Message([
                 'attempts' => $attempt,
@@ -202,7 +221,7 @@ final class BuildsTest extends TestCase
             $dbForProject,
             static fn () => false,
             $deployments,
-            new FakeLocks(),
+            $locks,
         );
 
         if ($jobId === 'processing') {
@@ -228,7 +247,13 @@ final class BuildsTest extends TestCase
                     $this->assertNotNull($deployment->getAttribute('buildDuration'));
                     $this->assertNotNull($deployment->getAttribute('buildEndedAt'));
                 }
+            } catch (\RuntimeException $error) {
+                $this->assertSame('release', $jobId);
+                $this->assertSame('Release failed', $error->getMessage());
             }
+        }
+        if ($jobId === 'callback') {
+            $this->assertSame(7, $deployment->getAttribute('buildDuration'));
         }
         if ($status === 'canceled') {
             $this->assertSame(3000, $metrics[METRIC_BUILDS_COMPUTE]);
