@@ -58,13 +58,13 @@ pub async fn dispatch<Q: MessageQueue, P: MessagePolicy, S: MessageScheduleStore
             }
         };
 
+        let recorded = policy.record_access(&access_project, now).await;
         if let Err(error) = queue.enqueue(&schedule).await {
             span.finish_with(None, Some(Failure::new("Queue", error.to_string())));
             continue;
         }
 
         let deleted = store.delete_schedule(&schedule.schedule_id).await;
-        let recorded = policy.record_access(&access_project, now).await;
         let failure = match (deleted, recorded) {
             (Err(error), _) => Some(Failure::new("Database", error)),
             (Ok(()), Err(error)) => Some(Failure::new("Access", error)),
@@ -178,16 +178,17 @@ mod tests {
         assert_eq!(
             fake.calls.lock().unwrap().as_slice(),
             [
+                "access proj-1",
                 "enqueue msg-1",
+                "access proj-2",
                 "enqueue msg-2",
                 "delete sched-2",
-                "access proj-2",
+                "access proj-3",
                 "enqueue msg-3",
                 "delete sched-3",
-                "access proj-3",
+                "access proj-4",
                 "enqueue msg-4",
                 "delete sched-4",
-                "access proj-4",
             ]
         );
     }
