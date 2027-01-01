@@ -264,9 +264,13 @@ dependencies = [
  "appwrite-notifications",
  "serde",
  "serde_json",
+ "utopia-async",
+ "utopia-clickhouse",
  "utopia-database",
  "utopia-http",
+ "utopia-php-std",
  "utopia-query",
+ "utopia-span",
  "utopia-validators",
 ]
 

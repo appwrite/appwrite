@@ -1,6 +1,7 @@
 //! Readiness checks for the usage store, matching Appwrite's Usage Connection.
 
 use super::ActionContext;
+use crate::platform::State;
 use crate::{Error, ErrorType, Result};
 use serde_json::Value;
 use utopia_clickhouse::Client;
@@ -32,7 +33,14 @@ impl ActionContext<'_> {
 
     /// Use the same reserved tenant as PHP so that no project data is needed.
     pub async fn check_usage_health(&self) -> Result<()> {
-        let client = self.0.state.usage_health.as_ref().ok_or_else(not_ready)?;
+        self.0.state.check_usage_health().await
+    }
+}
+
+impl State {
+    /// Checks the usage store without reading any project's rows.
+    pub async fn check_usage_health(&self) -> Result<()> {
+        let client = self.usage_health.as_ref().ok_or_else(not_ready)?;
         // Give the whole probe one request deadline, including all three schema reads.
         utopia_async::timeout(utopia_clickhouse::DEFAULT_TIMEOUT, probe(client)).await.map_err(|_| not_ready())?
     }

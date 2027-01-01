@@ -427,6 +427,10 @@ worker-mails:
   - 'crates/utopia/{async,balancer,cdn,circuit-breaker,client,config,dns,domains,dsn,emails,php-std,queue,smtp,span,system,telemetry,validators}/**'
   - 'app/config/locale/templates/**'
 
+worker-alerts:
+  - 'apps/worker-alerts/**'
+  - 'crates/**'
+  - 'app/config/**'
 worker-maintenance:
   - 'Cargo.toml'
   - 'rust-toolchain.toml'
