@@ -391,7 +391,7 @@ To force a password reset, navigate to **Auth** > **Settings** > **Security acti
 
 When only one account may be compromised, you can force a password reset for that user alone. Their current password stops working for email and password sign-in, and every other user in the project keeps signing in as usual.
 
-Appwrite refuses a sign-in with the old password and returns the `user_password_reset_required` error, the same error as the project-wide reset. A sign-in with a wrong password still gets the usual `user_invalid_credentials` error, so the reset doesn't tell anyone guessing passwords that they found the right one.
+Appwrite refuses a sign-in with the old password and returns the `user_password_reset_required` error, the same error as the project-wide reset. Appwrite checks the password before the reset, so a sign-in with a wrong password still gets the usual `user_invalid_credentials` error, and only the correct old password gets `user_password_reset_required`.
 
 The block lifts as soon as the user has a new password, set in any of these ways:
 
