@@ -329,6 +329,18 @@ class Get extends Base
                 previous: $ex,
                 params: [$providerName, $providerError],
             );
+        } catch (\Throwable $th) {
+            // Reading the empty answer of a provider that could not be reached fails in ways of its own
+            if (!$oauth2->isUnreachable()) {
+                throw $th;
+            }
+        }
+
+        if (empty($oauth2ID) && $oauth2->isUnreachable()) {
+            $failureRedirect(
+                Exception::USER_OAUTH2_PROVIDER_FAILURE,
+                params: [$providerName, 'The provider could not be reached.'],
+            );
         }
 
         if (empty($oauth2ID)) {
