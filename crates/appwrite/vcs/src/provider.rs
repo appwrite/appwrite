@@ -3,6 +3,7 @@ use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result, shadow};
 use sha2::{Digest, Sha256};
 use utopia_database::Document;
+use utopia_database::datetime::Timestamp;
 use utopia_system::env_or;
 use utopia_vcs::{Bitbucket, Entire, Git, GitHub, GitLab, Gitea, Origin};
 
@@ -24,6 +25,23 @@ pub(crate) struct Provider {
     pub row: Document,
 }
 
+// InstallationTokens::refreshForInstallation leaves GitHub to the App. PHP still
+// owns token rotation and the associated identity writes for OAuth providers.
+fn needs_php(row: &Document, provider: &str) -> bool {
+    if !matches!(provider, "gitlab" | "gitea" | "bitbucket") {
+        return provider != "github";
+    }
+    if matches!(row.string_or_empty("personalAccessToken").as_str(), "" | "0") {
+        return true;
+    }
+    let expiry = row.string_or_empty("personalAccessTokenExpiry");
+    if expiry.is_empty() {
+        return false;
+    }
+    // InstallationTokens::EXPIRY_MARGIN. Defer ambiguous dates as well.
+    Timestamp::parse(&expiry).is_none_or(|at| at <= Timestamp::now().add_seconds(300))
+}
+
 impl Provider {
     pub async fn load(ctx: &mut ActionContext<'_>, id: &str) -> Result<Self> {
         let row = owned(ctx, id).await?;
@@ -35,8 +53,7 @@ impl Provider {
             ));
         }
         let personal = row.boolean("personal").unwrap_or_default();
-        // PHP owns OAuth refresh and identity synchronization for personal installations.
-        if ctx.is_shadow() || shadow::dry_run().is_some() || (personal && provider != "github") {
+        if ctx.is_shadow() || shadow::dry_run().is_some() || (personal && needs_php(&row, &provider)) {
             return Err(ctx.refuse(Unported::Provider));
         }
         let id = row.string_or_empty("providerInstallationId");

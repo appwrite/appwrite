@@ -20,7 +20,8 @@ use appwrite_core::{Error, ErrorType, Result};
 use installations::text;
 
 async fn action(ctx: &mut ActionContext<'_>, params: Repositories) -> Result<Reply> {
-    if params.kind != "runtime" || ctx.compute().is_none() {
+    let framework = params.kind == "framework";
+    if (framework && ctx.site_frameworks().is_none()) || (!framework && ctx.compute().is_none()) {
         return Err(ctx.refuse(Unported::Provider));
     }
     let provider = Provider::load(ctx, &params.installation_id).await?;
@@ -49,10 +50,18 @@ async fn action(ctx: &mut ActionContext<'_>, params: Repositories) -> Result<Rep
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
             .unwrap_or_else(|| provider.row.string_or_empty("organization"));
-        let detected = detection::scan(ctx, git, &organization, &name, "").await?.runtime;
-        let runtime = detected
-            .and_then(|detected| ctx.compute()?.detected_runtime(&detected.name, &ctx.config().functions_runtimes))
-            .unwrap_or_default();
+        let scan = detection::scan(ctx, git, &organization, &name, "").await?;
+        let detected = if framework {
+            let Some(catalog) = ctx.site_frameworks() else {
+                return Err(ctx.refuse(Unported::Provider));
+            };
+            scan.framework(catalog, git, &organization, &name, "package.json").await?.name
+        } else {
+            scan.runtime(git, &organization, &name)
+                .await?
+                .and_then(|detected| ctx.compute()?.detected_runtime(&detected.name, &ctx.config().functions_runtimes))
+                .unwrap_or_default()
+        };
         let default_branch =
             item["default_branch"].as_str().or_else(|| item["defaultBranch"].as_str()).unwrap_or_default();
         repositories.push(json!({
@@ -61,8 +70,9 @@ async fn action(ctx: &mut ActionContext<'_>, params: Repositories) -> Result<Rep
             "private":item["private"].as_bool().unwrap_or_default(),
             "defaultBranch":default_branch,
             "providerInstallationId":provider.id,"authorized":true,
-            "pushedAt":text(&item["pushed_at"]),"variables":[],"runtime":runtime
+            "pushedAt":text(&item["pushed_at"]),"variables":[],(params.kind.as_str()):detected
         }));
     }
-    Ok(ctx.ok(&json!({"type":"runtime","runtimeProviderRepositories":repositories,"total":total})))
+    let key = if framework { "frameworkProviderRepositories" } else { "runtimeProviderRepositories" };
+    Ok(ctx.ok(&json!({"type":params.kind,(key):repositories,"total":total})))
 }

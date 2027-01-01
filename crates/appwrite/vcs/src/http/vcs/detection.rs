@@ -83,7 +83,6 @@ pub(super) async fn function_framework(
 pub(super) struct Scan {
     pub files: Vec<String>,
     pub packager: String,
-    pub runtime: Option<Runtime>,
 }
 
 pub(super) async fn scan(
@@ -104,13 +103,74 @@ pub(super) async fn scan(
         return Err(ctx.refuse(crate::unported::Unported::Provider));
     }
     let packager = packager(&files);
-    let languages = git
-        .list_repository_languages(owner, name)
-        .await
-        .map_err(failure)?
-        .iter()
-        .filter_map(|row| row.to_json().as_str().map(str::to_owned))
-        .collect::<Vec<_>>();
-    let runtime = runtime(&files, &languages, &packager);
-    Ok(Scan { files, packager, runtime })
+    Ok(Scan { files, packager })
+}
+
+impl Scan {
+    pub async fn runtime(&self, git: &dyn Git, owner: &str, name: &str) -> Result<Option<Runtime>> {
+        let languages = git
+            .list_repository_languages(owner, name)
+            .await
+            .map_err(failure)?
+            .iter()
+            .filter_map(|row| row.to_json().as_str().map(str::to_owned))
+            .collect::<Vec<_>>();
+        Ok(runtime(&self.files, &languages, &self.packager))
+    }
+
+    /// Deployment\Detection::framework uses the Sites options, in tie-breaking order.
+    pub async fn framework(
+        &self,
+        catalog: &[appwrite_core::sites::Framework],
+        git: &dyn Git,
+        owner: &str,
+        name: &str,
+        path: &str,
+    ) -> Result<SiteFramework> {
+        let mut detector = FrameworkDetector::new(&self.packager);
+        match git.repository_content(owner, name, path, "").await {
+            Ok(data) => {
+                let content = data.to_json();
+                detector.add_manifest(content["content"].as_str().unwrap_or_default().as_bytes());
+            }
+            Err(utopia_vcs::Error::FileNotFound { .. }) => {}
+            Err(error) => return Err(failure(error)),
+        }
+        for file in &self.files {
+            detector.add_file(file);
+        }
+        detector
+            .add_option(detector::Analog)
+            .add_option(detector::Angular)
+            .add_option(detector::Astro)
+            .add_option(detector::Flutter)
+            .add_option(detector::Lynx)
+            .add_option(detector::NextJs)
+            .add_option(detector::Nuxt)
+            .add_option(detector::React)
+            .add_option(detector::ReactNative)
+            .add_option(detector::Remix)
+            .add_option(detector::Svelte)
+            .add_option(detector::SvelteKit)
+            .add_option(detector::TanStackStart)
+            .add_option(detector::Vue);
+        let mut result = SiteFramework { name: "other".into(), ..Default::default() };
+        if let Some(found) = detector.detect() {
+            if catalog.iter().any(|entry| entry.key == found.name()) {
+                result.name = found.name().into();
+            }
+            result.install = found.install_command().into();
+            result.build = found.build_command().into();
+            result.output = found.output_directory().into();
+        }
+        Ok(result)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct SiteFramework {
+    pub name: String,
+    pub install: String,
+    pub build: String,
+    pub output: String,
 }
