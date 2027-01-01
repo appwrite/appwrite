@@ -1,6 +1,6 @@
 //! Publishes build usage metrics (`Appwrite\Usage\Build::publish`) to `v1-stats-usage`.
 //!
-//! Only called when `worker-builds` itself terminates a deployment as `failed` (successful builds
+//! Only called when a build ends in `worker-builds`, failed or canceled (successful builds
 //! hand off to `jobs-service`, where `worker-jobs` publishes final usage on completion — fixing
 //! the double-counting bug in PHP's `Builds.php` `finally` block).
 
@@ -9,10 +9,11 @@ use serde_json::{Value, json};
 use crate::payload::{ProjectPayload, ResourcePayload, SpecInfo};
 
 /// Builds the exact `UsageMessage` payload matching `Appwrite\Usage\Build::publish()`.
-pub fn build_failed_usage_payload(
+pub fn build_usage_payload(
     project: &ProjectPayload,
     resource: &ResourcePayload,
     spec: SpecInfo,
+    is_failed: bool,
     build_started_at: &str,
     build_duration_secs: i64,
     build_size: i64,
@@ -38,11 +39,17 @@ pub fn build_failed_usage_payload(
         })
     };
 
-    let metrics = vec![
-        metric("builds.failed".into(), 1),
-        metric("builds.compute.failed".into(), compute_ms),
-        metric(format!("{resource_type}.builds.failed"), 1),
-        metric(format!("{resource_type}.builds.compute.failed"), compute_ms),
+    let mut metrics = Vec::new();
+    // A canceled build counts as a build, but not as a failed one.
+    if is_failed {
+        metrics.extend([
+            metric("builds.failed".into(), 1),
+            metric("builds.compute.failed".into(), compute_ms),
+            metric(format!("{resource_type}.builds.failed"), 1),
+            metric(format!("{resource_type}.builds.compute.failed"), compute_ms),
+        ]);
+    }
+    metrics.extend([
         metric("builds".into(), 1),
         metric("builds.storage".into(), build_size),
         metric("builds.compute".into(), compute_ms),
@@ -51,7 +58,7 @@ pub fn build_failed_usage_payload(
         metric(format!("{resource_type}.builds.storage"), build_size),
         metric(format!("{resource_type}.builds.compute"), compute_ms),
         metric(format!("{resource_type}.builds.mbSeconds"), mb_seconds),
-    ];
+    ]);
 
     let mut project_ctx = serde_json::Map::new();
     project_ctx.insert("$id".into(), Value::String(project.id.clone()));
@@ -87,7 +94,7 @@ mod tests {
         let project = ProjectPayload { id: "p1".into(), sequence: "9".into(), ..Default::default() };
         let resource =
             ResourcePayload { id: "s1".into(), sequence: "3".into(), collection: "sites".into(), ..Default::default() };
-        let payload = build_failed_usage_payload(&project, &resource, SpecInfo { cpus: 2.0, memory: 2048 }, "", 12, 0);
+        let payload = build_usage_payload(&project, &resource, SpecInfo { cpus: 2.0, memory: 2048 }, true, "", 12, 0);
         let metrics = payload["metrics"].as_array().unwrap();
         let compute = metrics.iter().find(|m| m["key"] == "builds.compute").unwrap();
         let mb_sec = metrics.iter().find(|m| m["key"] == "builds.mbSeconds").unwrap();
@@ -105,10 +112,11 @@ mod tests {
             collection: "functions".into(),
             ..Default::default()
         };
-        let payload = build_failed_usage_payload(
+        let payload = build_usage_payload(
             &project,
             &resource,
             SpecInfo { cpus: 2.0, memory: 1024 },
+            true,
             "2026-12-01T00:00:00.000+00:00",
             5,
             100,

@@ -225,6 +225,9 @@ pub struct Delivery {
     /// Whether rejecting this delivery sends it to the dead stream (NATS `delivered >= maxDeliver`,
     /// always `false` on Redis), as `Utopia\Queue\Message::isLastAttempt()` reports it.
     pub is_last_attempt: bool,
+    /// Deliveries a rejected message gets, or `None` where the broker redelivers none by itself (Redis), as
+    /// `Utopia\Queue\Message::getMaxAttempts()` reports them.
+    pub max_attempts: Option<u64>,
     /// The message's size as it arrived.
     size: usize,
     receipt: Receipt,
@@ -550,6 +553,7 @@ mod tests {
                             },
                             attempts: 0,
                             is_last_attempt: false,
+                            max_attempts: None,
                             size: 16,
                             receipt: Receipt::Memory(id),
                             received: Instant::now(),

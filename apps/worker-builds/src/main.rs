@@ -18,7 +18,7 @@ use worker_builds::payload::BuildPayload;
 use worker_builds::realtime::RealtimePublisher;
 use worker_builds::smart_http;
 use worker_builds::storage::Storage;
-use worker_builds::worker::BuildsContext;
+use worker_builds::worker::{Attempt, BuildsContext};
 
 /// The span of a message, as `app/worker.php` names the PHP worker's.
 const ACTION: &str = "worker.builds";
@@ -106,7 +106,7 @@ async fn connect(config: Config) -> Result<(Arc<BuildsContext>, Worker), Failure
     let core = config.core();
     let signing_key = core.signing_key.clone();
     let storage = Storage::new(&Settings::from_env()).map_err(|error| Failure::new("process.start", error))?;
-    let state = State::connect(core, Arc::new(DefaultHooks))
+    let state = State::connect(core, Arc::new(DefaultHooks), None)
         .await
         .map_err(|error| Failure::new("process.start", error.to_string()))?;
     let worker = Worker::connect(&config.builds_queue_dsn(), &config.queue.name)
@@ -121,6 +121,7 @@ async fn connect(config: Config) -> Result<(Arc<BuildsContext>, Worker), Failure
         config,
         databases: state.databases,
         cache: state.cache,
+        lock: state.lock,
         realtime: RealtimePublisher::new(state.pubsub),
         usage_publisher,
         http_client: smart_http::http_client(),
@@ -146,11 +147,14 @@ async fn handle(context: &Arc<BuildsContext>, delivery: &Delivery) -> Result<(),
         }
     };
 
+    let attempt =
+        Attempt { earlier: delivery.attempts, is_final: delivery.max_attempts.is_none() || delivery.is_last_attempt };
+
     // A task of its own: packing a source is CPU work that would hold up the other builds.
     let config = &context.config;
     let context = context.clone();
     let build = tokio::spawn(async move {
-        let result = context.process(payload, &message).await;
+        let result = context.process(payload, attempt, &message).await;
         let failed = result.is_err();
         message.finish_with(None, result.err().map(|error| Failure::new("worker.builds", error)));
         failed

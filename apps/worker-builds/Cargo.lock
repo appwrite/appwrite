@@ -115,6 +115,7 @@ dependencies = [
  "sha2 0.10.9",
  "tracing",
  "utopia-async",
+ "utopia-cache",
  "utopia-clickhouse",
  "utopia-database",
  "utopia-http",
@@ -3790,7 +3791,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-auth"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aes",
  "aws-lc-rs",

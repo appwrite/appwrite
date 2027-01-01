@@ -159,9 +159,9 @@ pub struct CallbackSpec {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct JobCreated {
+struct Job {
     #[serde(default)]
-    pub id: String,
+    id: String,
 }
 
 /// HTTP client for OpenRuntimes `jobs-service`.
@@ -178,22 +178,38 @@ impl JobsClient {
         Self { host: host.trim_end_matches('/').to_owned(), secret, client }
     }
 
-    pub async fn create(&self, request: &CreateJobRequest) -> Result<JobCreated, String> {
+    /// Submits a job. One the service already has, from a delivery whose answer was lost, counts as submitted.
+    pub async fn create(&self, request: &CreateJobRequest) -> Result<(), String> {
         if self.host.is_empty() {
             return Err("_APP_JOBS_HOST is not configured".to_owned());
         }
-        let url = format!("{}/v1/jobs", self.host);
         let body = serde_json::to_vec(request).map_err(|e| format!("Failed encoding job payload: {e}"))?;
-        let mut req = self.client.request(Method::POST, &url).header("content-type", "application/json").body(body);
+        let (status, answer) = self.send(Method::POST, "/v1/jobs", body).await?;
+        if (200..300).contains(&status) {
+            return Ok(());
+        }
+        let refusal = || format!("jobs-service returned HTTP {status}: {}", String::from_utf8_lossy(&answer));
+        if status != 409 {
+            return Err(refusal());
+        }
+
+        let (found, job) = self.send(Method::GET, &format!("/v1/jobs/{}", request.id), Vec::new()).await?;
+        if !(200..300).contains(&found) {
+            return Err(format!("jobs-service returned HTTP {found} for the job it already has"));
+        }
+        // The service answers with the ID the job was created with, including its case.
+        let job: Job = serde_json::from_slice(&job).map_err(|e| format!("Invalid jobs-service response: {e}"))?;
+        if job.id == request.id { Ok(()) } else { Err(refusal()) }
+    }
+
+    async fn send(&self, method: Method, path: &str, body: Vec<u8>) -> Result<(u16, Vec<u8>), String> {
+        let url = format!("{}{path}", self.host);
+        let mut request = self.client.request(method, &url).header("content-type", "application/json").body(body);
         if !self.secret.is_empty() {
-            req = req.header("authorization", format!("Bearer {}", self.secret));
+            request = request.header("authorization", format!("Bearer {}", self.secret));
         }
-        let resp = req.send().await.map_err(|e| format!("jobs-service request failed: {e}"))?;
-        if !resp.status().is_success() {
-            let text = String::from_utf8_lossy(resp.body().as_ref());
-            return Err(format!("jobs-service returned HTTP {}: {text}", resp.status().as_u16()));
-        }
-        serde_json::from_slice(resp.body().as_ref()).map_err(|e| format!("Invalid jobs-service response: {e}"))
+        let response = request.send().await.map_err(|e| format!("jobs-service request failed: {e}"))?;
+        Ok((response.status().as_u16(), response.body().to_vec()))
     }
 }
 

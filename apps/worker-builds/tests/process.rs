@@ -2,12 +2,14 @@
 //! jobs-service and the provider hold once a message has been handled.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use appwrite_core::database::project::Project;
 use appwrite_core::database::{Connections, Databases, filters, project_keys};
 use appwrite_core::device::{Credentials, Settings};
+use appwrite_core::locking::Locking;
 use appwrite_core::runtimes::Stages;
 use appwrite_runtimes::RuntimeRegistry;
 use http_body_util::{BodyExt, Full};
@@ -33,7 +35,7 @@ use worker_builds::payload::{BuildPayload, Variables};
 use worker_builds::realtime::RealtimePublisher;
 use worker_builds::smart_http;
 use worker_builds::storage::Storage;
-use worker_builds::worker::BuildsContext;
+use worker_builds::worker::{Attempt, BuildsContext};
 
 /// What the provider and the jobs-service answer.
 #[derive(Clone, Copy, PartialEq)]
@@ -45,7 +47,14 @@ enum Scenario {
     RepositoryGone,
     /// The owner cancels while the provider is being asked for the repository.
     CanceledMeanwhile,
+    /// The jobs-service has a job of this ID already.
+    JobExists(&'static str),
+    /// Something else writes this to the deployment while the jobs-service refuses its job.
+    ChangedMeanwhile(&'static str),
 }
+
+const FIRST: Attempt = Attempt { earlier: 0, is_final: false };
+const LAST: Attempt = Attempt { earlier: 2, is_final: true };
 
 struct World {
     ctx: BuildsContext,
@@ -55,6 +64,8 @@ struct World {
     requests: Arc<Mutex<Vec<(String, Json)>>>,
     /// Bodies published to the usage queue.
     usage: Arc<Mutex<Vec<String>>>,
+    /// Whether Redis refuses to lock anything.
+    unlockable: Arc<AtomicBool>,
     /// Encryption keys are read from the process's platform database, which is this world's until it ends.
     _turn: MutexGuard<'static, ()>,
 }
@@ -85,13 +96,13 @@ async fn sqlite(name: &str) -> Connections {
     Connections { pool }
 }
 
-/// A Redis that accepts every command and keeps what is pushed to a list.
-async fn redis(pushed: Arc<Mutex<Vec<String>>>) -> String {
+/// A Redis that accepts every command, except a lock while `unlockable`, and keeps what is pushed to a list.
+async fn redis(pushed: Arc<Mutex<Vec<String>>>, unlockable: Arc<AtomicBool>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
-            let pushed = pushed.clone();
+            let (pushed, unlockable) = (pushed.clone(), unlockable.clone());
             tokio::spawn(async move {
                 let mut stream = BufReader::new(stream);
                 let mut line = String::new();
@@ -108,7 +119,12 @@ async fn redis(pushed: Arc<Mutex<Vec<String>>>) -> String {
                     if command[0].to_uppercase().ends_with("PUSH") {
                         pushed.lock().unwrap().push(command[2].clone());
                     }
-                    stream.get_mut().write_all(b":1\r\n").await.unwrap();
+                    let answer: &[u8] = match command[0].to_uppercase().as_str() {
+                        "SET" if unlockable.load(Ordering::SeqCst) => b"-ERR down\r\n",
+                        "SET" => b"+OK\r\n",
+                        _ => b":1\r\n",
+                    };
+                    stream.get_mut().write_all(answer).await.unwrap();
                     line.clear();
                 }
             });
@@ -147,6 +163,15 @@ async fn services(scenario: Scenario, project: Database, requests: Arc<Mutex<Vec
                             },
                             "GET /api/v1/repos/acme/renamed/issues/comments/9" => (200, json!({ "body": "" })),
                             "POST /v1/jobs" if scenario == Scenario::JobsDown => (503, json!({ "message": "down" })),
+                            "POST /v1/jobs" if matches!(scenario, Scenario::JobExists(_)) => (409, json!({})),
+                            "GET /v1/jobs/p-new-build" => match scenario {
+                                Scenario::JobExists(id) => (200, json!({ "id": id })),
+                                _ => (404, json!({})),
+                            },
+                            "POST /v1/jobs" if let Scenario::ChangedMeanwhile(fields) = scenario => {
+                                update(&project, "deployments", "new", serde_json::from_str(fields).unwrap()).await;
+                                (503, json!({}))
+                            }
                             "POST /v1/jobs" => (201, json!({ "id": "job" })),
                             _ => (201, json!({ "id": 1 })),
                         };
@@ -251,7 +276,10 @@ async fn world(scenario: Scenario) -> World {
 
     let (requests, usage) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
     let url = services(scenario, open(), requests.clone()).await;
-    let redis = redis(usage.clone()).await;
+    let unlockable = Arc::new(AtomicBool::new(false));
+    let redis = redis(usage.clone(), unlockable.clone()).await;
+    let client = utopia_cache::redis::Client::open(redis.as_str()).unwrap();
+    let lock = Locking::new(client.get_connection_manager().await.unwrap());
     let config = Config::load(&[&Environment::from_iter([
         ("_APP_EDITION", "cloud"),
         ("_APP_JOBS_HOST", url.as_str()),
@@ -284,6 +312,7 @@ async fn world(scenario: Scenario) -> World {
             Duration::ZERO,
         )),
         cache,
+        lock,
         realtime: RealtimePublisher::new(None),
         usage_publisher: Publisher::connect(&redis).await.unwrap(),
         http_client: smart_http::http_client(),
@@ -291,21 +320,31 @@ async fn world(scenario: Scenario) -> World {
         runtimes: RuntimeRegistry::for_arch(None, &[]),
         stages: Stages::default(),
     };
-    World { _turn: turn, ctx, platform, project, requests, usage }
+    World { _turn: turn, ctx, platform, project, requests, usage, unlockable }
 }
 
 impl World {
-    /// Handles a message for deployment `new` as an API older than the enriched payload queued it.
+    /// Handles the first delivery of a message for deployment `new`.
     async fn process(&self) -> Result<(), String> {
+        self.deliver(FIRST).await
+    }
+
+    /// Handles a message for deployment `new` as an API older than the enriched payload queued it.
+    async fn deliver(&self, attempt: Attempt) -> Result<(), String> {
+        let sequence = self.read("deployments", "new").await["$sequence"].clone();
+        self.deliver_for(attempt, sequence).await
+    }
+
+    async fn deliver_for(&self, attempt: Attempt, sequence: Json) -> Result<(), String> {
         let message = json!({
             "type": "deployment",
             "project": { "$id": "p", "$sequence": "1", "name": "Project", "database": "database_db_main", "region": "fra" },
             "resource": { "$id": "f", "$collection": "functions", "runtime": "node-22", "installationId": null },
-            "deployment": { "$id": "new", "providerCommentId": null, "status": "waiting" },
+            "deployment": { "$id": "new", "$sequence": sequence, "providerCommentId": null, "status": "waiting" },
             "template": [],
             "platform": { "apiHostname": "appwrite", "consoleUrl": "http://console" },
         });
-        self.ctx.process(BuildPayload::parse(message).unwrap(), &Span::new("test")).await
+        self.ctx.process(BuildPayload::parse(message).unwrap(), attempt, &Span::new("test")).await
     }
 
     async fn read(&self, collection: &str, id: &str) -> Json {
@@ -321,6 +360,17 @@ impl World {
             }
         }
         active
+    }
+
+    /// The metrics of each usage message.
+    fn metered(&self) -> Vec<HashMap<String, i64>> {
+        let usage = self.usage.lock().unwrap();
+        let metrics = |message: &String| {
+            let message: Json = serde_json::from_str(message).unwrap();
+            let metrics = message["payload"]["metrics"].as_array().unwrap().clone();
+            metrics.iter().map(|m| (m["key"].as_str().unwrap().to_owned(), m["value"].as_i64().unwrap())).collect()
+        };
+        usage.iter().map(metrics).collect()
     }
 
     fn sent(&self, route: &str) -> Vec<Json> {
@@ -422,7 +472,9 @@ async fn a_cancel_during_the_work_leaves_the_activation_where_it_was() {
     assert_eq!(world.read("deployments", "new").await["status"], "canceled");
     assert_eq!(world.active().await, ["live", "other", "new"]);
     assert!(world.sent("POST /v1/jobs").is_empty());
-    assert!(world.usage.lock().unwrap().is_empty());
+    let metered = world.metered();
+    let [canceled] = metered.as_slice() else { panic!("{metered:?}") };
+    assert!(canceled["builds"] == 1 && !canceled.contains_key("builds.failed"), "{canceled:?}");
 }
 
 #[tokio::test]
@@ -450,6 +502,9 @@ async fn a_job_that_cannot_be_submitted_is_retried_and_hides_the_reason_from_the
     assert_eq!(deployment["status"], "failed");
     let logs = deployment["buildLogs"].as_str().unwrap();
     assert!(logs.contains("An internal error occurred") && !logs.contains("503"), "{logs}");
+    // Left open for the next delivery, which may still build it
+    assert!(deployment["buildEndedAt"].is_null() && deployment["buildDuration"].is_null(), "{deployment}");
+    assert!(world.metered().is_empty());
     // Reported to the provider, under the name it has there now
     let status = world.sent("POST /api/v1/repos/acme/renamed/statuses/0123456789abcdef0123456789abcdef01234567");
     assert_eq!(status[0]["state"], "failure");
@@ -482,4 +537,99 @@ async fn a_failure_is_not_reported_when_statuses_are_switched_off() {
     assert!(
         world.platform.find("vcsCommentLocks", vec![], utopia_database::PermissionType::Read).await.unwrap().is_empty()
     );
+}
+
+#[tokio::test]
+async fn the_last_delivery_of_a_failing_build_ends_and_meters_it_once() {
+    let world = world(Scenario::JobsDown).await;
+    world.process().await.unwrap_err();
+    world.deliver(LAST).await.unwrap_err();
+
+    assert_eq!(world.sent("POST /v1/jobs").len(), 2);
+    let deployment = world.read("deployments", "new").await;
+    assert_eq!(deployment["status"], "failed");
+    assert!(deployment["buildEndedAt"].is_string() && deployment["buildDuration"].is_i64(), "{deployment}");
+    let metered = world.metered();
+    let [failed] = metered.as_slice() else { panic!("{metered:?}") };
+    assert_eq!(failed["builds.failed"], 1);
+
+    // Ended: nothing builds it again
+    world.deliver(LAST).await.unwrap();
+    assert_eq!((world.sent("POST /v1/jobs").len(), world.metered().len()), (2, 1));
+}
+
+#[tokio::test]
+async fn a_failure_is_only_tried_again_by_a_redelivery_of_its_own_message() {
+    let world = world(Scenario::Healthy).await;
+    let open = json!({ "status": "failed", "buildEndedAt": null, "buildDuration": null });
+    update(&world.project, "deployments", "new", open).await;
+    world.process().await.unwrap();
+    world.deliver_for(LAST, Json::Null).await.unwrap();
+    assert_eq!(world.deliver_for(LAST, json!("999")).await.unwrap_err(), "Deployment not found");
+    assert!(world.sent("POST /v1/jobs").is_empty());
+
+    world.deliver(LAST).await.unwrap();
+    assert_eq!(world.sent("POST /v1/jobs").len(), 1);
+    assert_eq!(world.read("deployments", "new").await["status"], "waiting");
+}
+
+#[tokio::test]
+async fn a_job_the_service_already_has_counts_as_submitted() {
+    let world = world(Scenario::JobExists("p-new-build")).await;
+    world.process().await.unwrap();
+    assert_eq!(world.read("deployments", "new").await["status"], "waiting");
+}
+
+#[tokio::test]
+async fn a_conflict_with_another_job_is_a_failure() {
+    let world = world(Scenario::JobExists("P-new-build")).await;
+    let error = world.process().await.unwrap_err();
+    assert!(error.contains("409"), "{error}");
+    assert_eq!(world.read("deployments", "new").await["status"], "failed");
+}
+
+#[tokio::test]
+async fn a_build_that_jobs_finished_first_keeps_its_result() {
+    let ended = r#"{ "status": "failed", "buildEndedAt": "2026-01-01T00:00:00.000+00:00", "buildDuration": 7 }"#;
+    let world = world(Scenario::ChangedMeanwhile(ended)).await;
+    world.deliver(LAST).await.unwrap();
+
+    let deployment = world.read("deployments", "new").await;
+    assert_eq!((&deployment["status"], &deployment["buildDuration"]), (&json!("failed"), &json!(7)));
+    assert!(world.metered().is_empty());
+}
+
+#[tokio::test]
+async fn a_cancel_during_the_submission_is_metered_once_with_its_own_duration() {
+    let world = world(Scenario::ChangedMeanwhile(r#"{ "status": "canceled", "buildDuration": 7 }"#)).await;
+    world.process().await.unwrap();
+    world.deliver(LAST).await.unwrap();
+
+    assert_eq!(world.read("deployments", "new").await["status"], "canceled");
+    let metered = world.metered();
+    let [canceled] = metered.as_slice() else { panic!("{metered:?}") };
+    assert_eq!(canceled["builds.compute"], 7000);
+}
+
+#[tokio::test]
+async fn a_cancel_of_another_attempt_is_not_metered() {
+    let other = r#"{ "status": "canceled", "buildStartedAt": "2026-01-01T00:00:00.000+00:00" }"#;
+    let world = world(Scenario::ChangedMeanwhile(other)).await;
+    world.process().await.unwrap();
+    assert!(world.metered().is_empty());
+}
+
+#[tokio::test]
+async fn a_failure_is_recorded_without_the_lock_but_not_built_again() {
+    let world = world(Scenario::JobsDown).await;
+    world.unlockable.store(true, Ordering::SeqCst);
+    world.process().await.unwrap_err();
+    assert_eq!(world.read("deployments", "new").await["status"], "failed");
+
+    // The callbacks of the first job cannot be held off, so the last delivery only ends the failure
+    world.deliver(LAST).await.unwrap_err();
+    assert_eq!(world.sent("POST /v1/jobs").len(), 1);
+    let deployment = world.read("deployments", "new").await;
+    assert!(deployment["buildEndedAt"].is_string() && deployment["buildDuration"] == 0, "{deployment}");
+    assert_eq!(world.metered().len(), 1);
 }
