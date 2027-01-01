@@ -74,6 +74,7 @@ jobs:
           - worker-functions
           - worker-jobs
           - worker-mails
+          - worker-alerts
           - worker-maintenance
           - worker-screenshots
           - worker-videos
@@ -166,6 +167,7 @@ jobs:
           - worker-functions
           - worker-jobs
           - worker-mails
+          - worker-alerts
           - worker-maintenance
           - worker-screenshots
           - worker-videos
