@@ -9,7 +9,6 @@
 
 pub mod access;
 pub mod config;
-pub mod datetime;
 pub mod db;
 pub mod dispatch;
 pub mod queue;

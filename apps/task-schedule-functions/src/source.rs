@@ -16,8 +16,8 @@ use tokio::task::JoinSet;
 use utopia_schedule::{BoxError, Cron, Entry, Interval, Made, Row, Shifted, Source};
 use utopia_span::Failure;
 
-use crate::datetime::parse_datetime;
 use crate::db::{FunctionRecord, FunctionScheduleStore, ProjectRecord, ScheduleRow};
+use utopia_database::datetime::Timestamp;
 
 /// Matches `SCHEDULE_RESOURCE_TYPE_FUNCTION` in `app/init/constants.php`.
 pub const RESOURCE_TYPE_FUNCTION: &str = "function";
@@ -157,7 +157,7 @@ impl<S, P> FunctionsSource<S, P> {
             .map(|schedule| {
                 let runnable = schedule.interval.is_some_and(|i| i >= 0);
                 let active = schedule.active && runnable;
-                let active_from = parse_datetime(&schedule.resource_updated_at);
+                let active_from = Timestamp::parse(&schedule.resource_updated_at).map(Into::into);
                 Row {
                     id: schedule.sequence.clone(),
                     version: schedule.resource_updated_at.clone(),

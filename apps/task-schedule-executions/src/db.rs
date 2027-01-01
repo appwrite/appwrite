@@ -15,11 +15,11 @@ use time::OffsetDateTime;
 use utopia_cache::Cache;
 use utopia_database::adapter::pool::{Pool, PoolOptions};
 use utopia_database::database::Hook;
+use utopia_database::datetime::Timestamp;
 use utopia_database::hook::Permissions;
 use utopia_database::value::to_text;
 use utopia_database::{Authorization, Database, Document, Kind, PermissionType, Query, Value};
 
-use crate::datetime::{format_tz, parse_datetime};
 use crate::source::RESOURCE_TYPE_EXECUTION;
 
 /// Matches `APP_DATABASE` in `app/init/constants.php`.
@@ -201,7 +201,7 @@ impl ExecutionScheduleStore for PlatformExecutionStore {
         self.paginate_schedules(vec![
             Query::equal("region", [region]),
             Query::equal("resourceType", [RESOURCE_TYPE_EXECUTION]),
-            Query::greater_than_equal("resourceUpdatedAt", format_tz(since)),
+            Query::greater_than_equal("resourceUpdatedAt", Timestamp::from(since).format_tz()),
         ])
         .await
     }
@@ -293,7 +293,7 @@ fn doc_to_schedule(doc: &Document) -> ScheduleRow {
 fn doc_to_project(doc: &Document) -> ProjectRecord {
     let created_at = doc
         .created_at()
-        .map(|raw| parse_datetime(raw).map(format_tz).unwrap_or_else(|| raw.to_owned()))
+        .map(|raw| Timestamp::parse(raw).map(|at| at.format_tz()).unwrap_or_else(|| raw.to_owned()))
         .unwrap_or_default();
     ProjectRecord {
         id: doc.id().to_owned(),
@@ -331,7 +331,7 @@ fn doc_datetime(doc: &Document, key: &str) -> String {
     if raw.is_empty() {
         return raw;
     }
-    parse_datetime(&raw).map(format_tz).unwrap_or(raw)
+    Timestamp::parse(&raw).map(|at| at.format_tz()).unwrap_or(raw)
 }
 
 #[cfg(test)]

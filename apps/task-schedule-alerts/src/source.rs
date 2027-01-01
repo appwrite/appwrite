@@ -13,8 +13,8 @@ use std::time::Duration;
 use time::OffsetDateTime;
 use utopia_schedule::{At, BoxError, Entry, Interval, Made, Row, Shifted, Source};
 
-use crate::datetime::parse_datetime;
 use crate::db::{ScheduleRow, ScheduleStore};
+use utopia_database::datetime::Timestamp;
 
 /// Matches `SCHEDULE_RESOURCE_TYPE_MONITOR` in `app/init/constants.php`.
 pub const RESOURCE_TYPE_MONITOR: &str = "monitor";
@@ -112,7 +112,7 @@ where
                     Some(secs) => format!("{}:{secs}", schedule.resource_updated_at),
                     None => format!("{}:", schedule.resource_updated_at),
                 };
-                let active_from = parse_datetime(&schedule.resource_updated_at);
+                let active_from = Timestamp::parse(&schedule.resource_updated_at).map(Into::into);
                 let active = schedule.active && interval.is_some();
                 out.push(Row {
                     id: schedule.sequence.clone(),
@@ -130,7 +130,7 @@ where
         raw.into_iter()
             .map(|schedule| {
                 let active = schedule.active && !schedule.schedule.is_empty();
-                let active_from = parse_datetime(&schedule.resource_updated_at);
+                let active_from = Timestamp::parse(&schedule.resource_updated_at).map(Into::into);
                 Row {
                     id: schedule.sequence.clone(),
                     version: schedule.resource_updated_at.clone(),
@@ -197,12 +197,12 @@ where
                 .into())
             }
             AlertRowData::Escalation(schedule) => {
-                let due = parse_datetime(&schedule.schedule)
+                let due = Timestamp::parse(&schedule.schedule)
                     .ok_or_else(|| BoxError::from(format!("invalid escalation schedule '{}'", schedule.schedule)))?;
                 let project_sequence =
                     if schedule.project_id.is_empty() { String::new() } else { schedule.project_internal_id.clone() };
                 Ok(Entry::new(
-                    At::new(due).catch_up(),
+                    At::new(due.into()).catch_up(),
                     AlertPayload {
                         monitor_id: String::new(),
                         alert_id: schedule.resource_id.clone(),

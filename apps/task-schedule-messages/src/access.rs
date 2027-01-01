@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use time::{Duration, OffsetDateTime};
+use utopia_database::datetime::Timestamp;
 use utopia_database::value::to_text;
 use utopia_database::{Database, Document, Value};
 
-use crate::datetime::{format_db, parse_datetime};
 use crate::db::ProjectRecord;
 
 /// Matches `APP_PROJECT_ACCESS` in `app/init/constants.php`.
@@ -35,8 +35,13 @@ impl ProjectAccess {
         if project.id.is_empty() || project.id == "console" {
             return Ok(false);
         }
-        let known =
-            self.stamps.lock().unwrap().get(&project.id).copied().or_else(|| parse_datetime(&project.accessed_at));
+        let known = self
+            .stamps
+            .lock()
+            .unwrap()
+            .get(&project.id)
+            .copied()
+            .or_else(|| Timestamp::parse(&project.accessed_at).map(Into::into));
         if is_recent(known, now, PROJECT_ACCESS) {
             return Ok(false);
         }
@@ -80,13 +85,14 @@ pub async fn touch_document(
     if document.is_empty() {
         return Ok(Touch::Missing);
     }
-    let stored = document.get("accessedAt").map(to_text).and_then(|raw| parse_datetime(&raw));
+    let stored =
+        document.get("accessedAt").map(to_text).and_then(|raw| Timestamp::parse(&raw)).map(OffsetDateTime::from);
     if let Some(stamp) = stored.filter(|stamp| is_recent(Some(*stamp), now, interval)) {
         return Ok(Touch::Recent(stamp));
     }
 
     let mut changes = Document::empty();
-    changes.put("accessedAt", Value::from(format_db(now).as_str()));
+    changes.put("accessedAt", Value::from(Timestamp::from(now)));
     platform
         .update_document(collection, id, changes)
         .await
@@ -108,12 +114,12 @@ mod tests {
     use utopia_database::adapter::memory::Memory;
     use utopia_database::attribute::Attribute;
     use utopia_database::collection::Collection;
+    use utopia_database::datetime::Timestamp;
     use utopia_database::filter::Callback;
     use utopia_database::value::{Array, to_text};
     use utopia_database::{Authorization, Database, Document, Value};
 
     use super::ProjectAccess;
-    use crate::datetime::parse_datetime;
     use crate::db::{ProjectRecord, configure_database};
 
     #[tokio::test]
@@ -140,7 +146,10 @@ mod tests {
         configure_database(&platform, "_console", "console DB").unwrap();
         let stored = async || {
             let doc = platform.get_document("projects", "p1", Vec::new(), false).await.unwrap();
-            (parse_datetime(&to_text(doc.get("accessedAt").unwrap())).unwrap(), to_text(doc.get("secret").unwrap()))
+            (
+                time::OffsetDateTime::from(Timestamp::parse(&to_text(doc.get("accessedAt").unwrap())).unwrap()),
+                to_text(doc.get("secret").unwrap()),
+            )
         };
         let access = ProjectAccess::new(platform.clone());
         let record = ProjectRecord {

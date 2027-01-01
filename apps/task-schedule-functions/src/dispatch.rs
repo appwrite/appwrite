@@ -8,9 +8,9 @@ use time::OffsetDateTime;
 use utopia_schedule::Occurrence;
 use utopia_span::Failure;
 
-use crate::datetime::format_rfc3339_seconds;
 use crate::queue::FunctionQueue;
 use crate::source::{FunctionPolicy, ScheduledFunction};
+use utopia_database::datetime::Timestamp;
 
 /// Dispatches a batch of due function executions.
 #[allow(clippy::too_many_arguments)]
@@ -35,7 +35,7 @@ pub async fn dispatch<Q: FunctionQueue, P: FunctionPolicy>(
         span.set("schedule.id", schedule.schedule_id.as_str());
         span.set("schedule.cron", schedule.schedule.as_str());
         span.set("schedule.interval", schedule.interval);
-        span.set("occurrence.due", format_rfc3339_seconds(occurrence.due));
+        span.set("occurrence.due", Timestamp::from(occurrence.due).format_tz());
         span.set("occurrence.late", late);
         span.set("occurrence.batch", batch);
         span.set("occurrence.index", index as i64);

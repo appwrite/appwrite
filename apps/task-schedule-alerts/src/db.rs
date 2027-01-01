@@ -12,11 +12,11 @@ use time::OffsetDateTime;
 use utopia_cache::Cache;
 use utopia_database::adapter::pool::{Pool, PoolOptions};
 use utopia_database::database::Hook;
+use utopia_database::datetime::Timestamp;
 use utopia_database::hook::Permissions;
 use utopia_database::value::to_text;
 use utopia_database::{Authorization, Database, Document, PermissionType, Query, Value};
 
-use crate::datetime::{format_db, format_tz, parse_datetime};
 use crate::source::RESOURCE_TYPE_ESCALATION;
 
 /// Matches `APP_DATABASE` in `app/init/constants.php`.
@@ -152,7 +152,7 @@ impl ScheduleStore for PlatformScheduleStore {
             vec![
                 Query::equal("region", [region]),
                 Query::equal("resourceType", [resource_type]),
-                Query::greater_than_equal("resourceUpdatedAt", format_tz(since)),
+                Query::greater_than_equal("resourceUpdatedAt", Timestamp::from(since).format_tz()),
             ],
             resource_type,
         )
@@ -179,8 +179,8 @@ impl ScheduleStore for PlatformScheduleStore {
 
         let id = doc.id().to_owned();
         let mut updates = Document::empty();
-        updates.put("schedule", Value::from(format_db(now + ESCALATION_RETRY_DELAY).as_str()));
-        updates.put("resourceUpdatedAt", Value::from(format_tz(now).as_str()));
+        updates.put("schedule", Timestamp::from(now + ESCALATION_RETRY_DELAY).into());
+        updates.put("resourceUpdatedAt", Value::from(Timestamp::from(now).format_tz().as_str()));
         self.db
             .update_document("schedules", &id, updates)
             .await
@@ -239,7 +239,7 @@ fn doc_datetime(doc: &Document, key: &str) -> String {
     if raw.is_empty() {
         return raw;
     }
-    parse_datetime(&raw).map(format_tz).unwrap_or(raw)
+    Timestamp::parse(&raw).map(|at| at.format_tz()).unwrap_or(raw)
 }
 
 #[cfg(test)]
