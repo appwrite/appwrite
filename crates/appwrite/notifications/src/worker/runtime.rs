@@ -56,7 +56,8 @@ pub fn run(config: Config, hooks: Arc<dyn Hooks>, options: Options) -> ExitCode 
             return ExitCode::FAILURE;
         }
     };
-    let code = match serve(&common, &queue, &start, config, hooks, options) {
+    let telemetry = appwrite_worker::telemetry(meters.as_ref());
+    let code = match serve(&common, &queue, &start, config, hooks, options, telemetry) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             start.finish_with(None, Some(error));
@@ -77,6 +78,7 @@ fn serve(
     mut config: Config,
     hooks: Arc<dyn Hooks>,
     options: Options,
+    telemetry: Arc<dyn appwrite_worker::Telemetry>,
 ) -> Result<(), Failure> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -96,7 +98,9 @@ fn serve(
                 dsn => dsn.to_owned(),
             }
         };
-        let state = State::new(config, hooks).await.map_err(|error| Failure::from_error(error.as_ref()))?;
+        let state = State::new_with_telemetry(config, hooks, Some(telemetry))
+            .await
+            .map_err(|error| Failure::from_error(error.as_ref()))?;
         let channels = Channels::new(state, options)?;
         let worker = Worker::connect(&dsn, queue).await.map_err(|error| Failure::from_error(&error))?;
         let action = if channels.state.config.edition == "cloud" {

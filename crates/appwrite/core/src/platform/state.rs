@@ -295,11 +295,20 @@ impl State {
 
     /// Connects to Redis and the databases and loads static data.
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
+        Self::new_with_telemetry(config, hooks, None).await
+    }
+
+    /// Starts a platform using an existing telemetry backend when the caller owns its lifecycle.
+    pub async fn new_with_telemetry(
+        config: Config,
+        hooks: Arc<dyn Hooks>,
+        telemetry: Option<Arc<dyn Telemetry>>,
+    ) -> Result<Self, BootError> {
         // The API signs tokens, so it does not start without a signing key.
         crate::config::signing_keys(&utopia_system::env_raw)?;
         assets::verify(&config.asset(""))?;
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
-        let telemetry = crate::telemetry::from_config(&config);
+        let telemetry = telemetry.unwrap_or_else(|| crate::telemetry::from_config(&config));
         let shadow = Shadow::from_env()?;
 
         let (pools, products) = Self::database_pools(&config, &*telemetry).await?;
