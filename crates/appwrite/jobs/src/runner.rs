@@ -250,7 +250,7 @@ impl<E: Effects> Runner<E> {
             .await;
         let result = result.map(|result| result.unwrap_or(Ok(Completion::Requeue))).and_then(|result| result);
         for pending in batch {
-            let _ = pending.result.send(result.as_ref().map(Clone::clone).map_err(ToString::to_string));
+            let _ = pending.result.send(result.as_ref().cloned().map_err(ToString::to_string));
         }
         result
     }

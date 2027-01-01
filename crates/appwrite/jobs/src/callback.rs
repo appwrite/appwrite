@@ -88,7 +88,7 @@ impl Message {
         self.data
             .get("meta")
             .filter(|meta| !meta.is_null())
-            .map_or_else(|| Ok(Metadata::default()), |meta| Metadata::deserialize(meta))
+            .map_or_else(|| Ok(Metadata::default()), Metadata::deserialize)
     }
 
     pub fn callback(&self) -> Result<Callback, serde_json::Error> {
