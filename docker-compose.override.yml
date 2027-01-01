@@ -774,6 +774,8 @@ services:
         || PathPrefix(`/v1/vcs/github/installations/`)
         || Path(`/v1/presences`)
         || PathPrefix(`/v1/presences/`)
+        || Path(`/v1/notifications`)
+        || PathPrefix(`/v1/notifications/`)
         || PathPrefix(`/v1/tokens/`)
         || PathPrefix(`/v1/videos`)
         || PathPrefix(`/v1/webhooks`)
