@@ -2,6 +2,7 @@ use std::borrow::Cow;
 
 use appwrite_core::config::Config as PlatformConfig;
 use utopia_config::Secret;
+use utopia_dsn::list;
 
 #[derive(Debug, Clone, utopia_config::Config)]
 pub struct Config {
@@ -44,16 +45,13 @@ impl Config {
         if let Some(dsn) = standalone(connections) {
             return Ok(Cow::Borrowed(dsn));
         }
-        let mut entries = connections.split(',').filter_map(|connection| connection.trim().split_once('='));
-        let first = entries.next();
-        let wanted = selection.unwrap_or("queue");
-        if let Some((_, dsn)) = first.into_iter().chain(entries).find(|(name, _)| *name == wanted) {
-            return Ok(Cow::Borrowed(dsn));
+        if let Some(name) = selection {
+            return list::find(connections, name)
+                .map(Cow::Borrowed)
+                .ok_or("The named jobs queue connection is missing");
         }
-        if selection.is_some() {
-            return Err("The named jobs queue connection is missing");
-        }
-        if let Some((_, dsn)) = first {
+        let dsn = list::named(connections, "queue");
+        if !dsn.is_empty() {
             return Ok(Cow::Borrowed(dsn));
         }
         Ok(Cow::Owned(platform.redis.queue.url()))
@@ -61,14 +59,9 @@ impl Config {
 }
 
 fn standalone(value: &str) -> Option<&str> {
-    let (prefix, rest) = value.split_once("://")?;
-    if value.contains(',') {
-        return None;
-    }
-    let scheme = prefix.rsplit('=').next()?;
-    if matches!(scheme, "redis" | "rediss" | "nats" | "tls") && !rest.is_empty() {
-        Some(&value[prefix.len() - scheme.len()..])
-    } else {
-        None
-    }
+    let mut entries = list::entries(value);
+    let dsn = list::unnamed(entries.next()?);
+    let (scheme, address) = dsn.split_once("://")?;
+    (entries.next().is_none() && matches!(scheme, "redis" | "rediss" | "nats" | "tls") && !address.is_empty())
+        .then_some(dsn)
 }
