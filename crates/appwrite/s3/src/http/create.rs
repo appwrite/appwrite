@@ -168,7 +168,8 @@ async fn route(context: &mut Context) -> S3Result<Response> {
             } else {
                 None
             };
-            let copied = base::copy_bytes(context, &storage, &source_file, range).await?;
+            let raw = base::is_raw(storage.as_ref(), &source_file).await?;
+            let copied = base::copy_bytes(context, &storage, &source_file, range, raw).await?;
             (copied, None)
         } else {
             request_body_with_sha256(context)?

@@ -653,8 +653,9 @@ pub async fn copy_bytes(
     device: &Arc<dyn Device>,
     file: &Document,
     range: Option<(i64, i64)>,
+    raw: bool,
 ) -> S3Result<Bytes> {
-    if is_raw(device.as_ref(), file).await? {
+    if raw {
         let path = file.string_or_empty(file_attr::PATH);
         let (offset, length) = range.map_or((0, None), |(start, end)| (start as u64, Some((end - start + 1) as u64)));
         return Ok(device.read(&path, offset, length, None, None).await?.bytes().await?);
@@ -900,12 +901,11 @@ pub async fn copy_object_locked(
     let needs_sniffing = !allowed_extensions(bucket).is_empty()
         && formats::signature_mimes(&path_extension(&target_name).to_ascii_lowercase()).is_some();
 
-    let can_server_copy = |src: &Document| -> (String, String, i64, String, bool) {
+    let can_server_copy = |src: &Document, source_raw: bool| -> (String, String, i64, String, bool) {
         let source_path = src.string_or_empty(file_attr::PATH);
         let source_ct = src.string(file_attr::MIME_TYPE).unwrap_or_else(|| "application/octet-stream".to_owned());
         let source_size = int_attr(src, file_attr::SIZE_ORIGINAL, -1);
         let source_etag = src.string_or_empty(file_attr::SIGNATURE);
-        let source_raw = plain_format(src);
         let ct_known_without_body = {
             let normalized = source_ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
             let ext = path_extension(&target_name).to_ascii_lowercase();
@@ -926,7 +926,8 @@ pub async fn copy_object_locked(
             })?;
             validate_copy_size(context, bucket, &existing)?;
             let metadata = if replace_metadata { request_metadata } else { doc_metadata(&existing) };
-            let (source_path, source_ct, source_size, source_etag, eligible) = can_server_copy(&existing);
+            let raw = is_raw(device.as_ref(), &existing).await?;
+            let (source_path, source_ct, source_size, source_etag, eligible) = can_server_copy(&existing, raw);
             if eligible {
                 let size_usize = source_size as usize;
                 validate_antivirus(bucket, device.as_ref(), size_usize)?;
@@ -958,7 +959,7 @@ pub async fn copy_object_locked(
                 return Ok((file, "update"));
             }
 
-            let source_bytes = copy_bytes(context, device, &existing, None).await?;
+            let source_bytes = copy_bytes(context, device, &existing, None, raw).await?;
             let file =
                 put_object(context, db, device, bucket, key, Some(&existing), source_bytes, None, &source_ct, metadata)
                     .await?;
@@ -968,7 +969,8 @@ pub async fn copy_object_locked(
     }
 
     let metadata = if replace_metadata { request_metadata } else { doc_metadata(source_file) };
-    let (source_path, source_ct, source_size, source_etag, eligible) = can_server_copy(source_file);
+    let raw = is_raw(device.as_ref(), source_file).await?;
+    let (source_path, source_ct, source_size, source_etag, eligible) = can_server_copy(source_file, raw);
 
     if eligible {
         let size_usize = source_size as usize;
@@ -1015,7 +1017,7 @@ pub async fn copy_object_locked(
         .await;
     }
 
-    let source_bytes = copy_bytes(context, device, source_file, None).await?;
+    let source_bytes = copy_bytes(context, device, source_file, None, raw).await?;
     put_object_locked(context, db, device, bucket, key, source_bytes, None, &source_ct, metadata).await
 }
 
