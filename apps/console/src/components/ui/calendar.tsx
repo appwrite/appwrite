@@ -11,7 +11,8 @@ import { DayButton, DayPicker, getDefaultClassNames } from 'react-day-picker'
 import { cn } from '@/lib/utils'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { useI18n } from '@/lib/i18n'
-import { getDayPickerLocale, getIntlLocale } from '@/lib/i18n/date-format'
+import { getIntlLocale } from '@/lib/i18n/date-format'
+import { getDayPickerLocale } from '@/lib/i18n/day-picker-locale'
 
 function Calendar({
   className,

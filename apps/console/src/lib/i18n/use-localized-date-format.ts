@@ -6,7 +6,6 @@ import {
   formatLocalizedDate,
   formatLocalizedDateShort,
   formatLocalizedDateTime,
-  getDayPickerLocale,
   getIntlLocale,
 } from '@/lib/i18n/date-format'
 
@@ -17,7 +16,6 @@ export function useLocalizedDateFormat() {
     () => ({
       language,
       intlLocale: getIntlLocale(language),
-      dayPickerLocale: getDayPickerLocale(language),
       formatDate: (date: Date, pattern: string) =>
         formatLocalizedDate(date, pattern, language),
       formatDateTime: (date: Date, options: Intl.DateTimeFormatOptions) =>

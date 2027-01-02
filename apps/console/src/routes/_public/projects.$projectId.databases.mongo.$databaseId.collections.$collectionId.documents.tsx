@@ -6,11 +6,11 @@ import {
   mongoDocumentsCountQueryOptions,
   mongoDocumentsQueryOptions,
 } from '@/lib/react-query/hooks'
+import { mongoDocumentsRequest } from '@/lib/mongo/documents-search'
 import {
-  mongoDocumentsRequest,
   mongoDocumentsSearchSchema,
   type MongoDocumentsSearch,
-} from '@/lib/mongo/documents-search'
+} from '@/lib/mongo/documents-search-schema'
 import { MongoDocumentsView } from '@/components/pages/projects/$projectId/databases/mongo/MongoDocumentsView'
 
 export const Route = createFileRoute(

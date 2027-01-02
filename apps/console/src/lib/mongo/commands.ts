@@ -140,8 +140,10 @@ export const MONGO_READ_MAX_TIME_MS = 15_000
 /** Counts with a filter scan the collection; past this, show an estimate. */
 export const MONGO_COUNT_MAX_TIME_MS = 5_000
 
-export const MONGO_DEFAULT_PAGE_SIZE = 20
-export const MONGO_PAGE_SIZES = [10, 20, 50, 100] as const
+export {
+  MONGO_DEFAULT_PAGE_SIZE,
+  MONGO_PAGE_SIZES,
+} from './documents-search-schema'
 
 /** `system.*` collections belong to the server (profiler, views, buckets). */
 export function isSystemCollection(name: string): boolean {
