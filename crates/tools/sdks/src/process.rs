@@ -4,7 +4,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use crate::text::trim;
+use crate::{Error, Result, text::trim};
 
 /// What a program printed.
 pub struct Output {
@@ -51,8 +51,9 @@ pub fn gh(arguments: &[&str]) -> Command {
 }
 
 /// Copies files and directories, with the permissions and links of `cp -r`.
-pub fn copy(source: &Path, target: &Path) -> bool {
-    execute(Command::new("cp").arg("-r").arg(source).arg(target)).success
+pub fn copy(source: &Path, target: &Path) -> Result<()> {
+    let output = execute(Command::new("cp").arg("-r").arg(source).arg(target));
+    if output.success { Ok(()) } else { Err(Error::Message(output.text())) }
 }
 
 /// Removes a directory, even one with read-only files.

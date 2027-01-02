@@ -86,7 +86,17 @@ pub fn run(options: &Options) -> Result<ExitCode> {
             documents: &documents,
             platforms: platforms.into_iter().filter(|platform| published(platform)).collect(),
         };
-        publication.publish(options)?;
+        let target = root.join("app/sdks/git/specs/");
+        let published = publication.publish(options, &target);
+        remove(&target);
+        let url = published?;
+        console::success(&format!("Removed temp directory '{}'", target.display()));
+        if !url.is_empty() {
+            console::log("");
+            console::log("Pull Request Summary");
+            console::log(&format!("Specs PR: {url}"));
+            console::log("");
+        }
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -124,21 +134,20 @@ struct Publication<'a> {
 }
 
 impl Publication<'_> {
-    fn publish(&self, options: &Options) -> Result<()> {
+    /// Pushes the documents and examples. Returns the address of the pull request.
+    fn publish(&self, options: &Options, target: &Path) -> Result<String> {
         let (version, name) = (self.version, self.name);
         let branch = format!("feat-{version}-specs");
-        let target = self.root.join("app/sdks/git/specs/");
-
         console::info(&format!("Cloning {REPOSITORY} into {}...", target.display()));
-        remove(&target);
-        create(&target)?;
-        let git = Git::new(&target);
-        let _ = self.clone(&git, &branch);
+        remove(target);
+        create(target)?;
+        let git = Git::new(target);
+        self.clone(&git, &branch)?;
 
         create(&target.join("specs").join(name))?;
         for document in self.documents {
             let file = document.path.file_name().unwrap_or_default().display();
-            copy(&document.path, &target.join(format!("specs/{name}/{file}")));
+            copy(&document.path, &target.join(format!("specs/{name}/{file}")))?;
             console::success(&format!("Copied spec file to repo: specs/{name}/{file}"));
         }
 
@@ -150,24 +159,18 @@ impl Publication<'_> {
             console::warning(&format!("SDK examples generation returned non-zero exit code: {}", output.code));
             console::warning(&output.text());
         }
-        self.copy_examples(&target)?;
+        self.copy_examples(target)?;
 
-        let _ = git
-            .run(&["add", "-A"])
-            .and_then(|_| git.run(&["commit", "-m", self.message]))
-            .and_then(|_| git.run(&["push", "-u", "origin", &branch]));
-        console::success(&format!("Pushed specs to {REPOSITORY} on branch {branch}"));
-
-        let url = self.open(&target, &branch);
-        remove(&target);
-        console::success(&format!("Removed temp directory '{}'", target.display()));
-        if !url.is_empty() {
-            console::log("");
-            console::log("Pull Request Summary");
-            console::log(&format!("Specs PR: {url}"));
-            console::log("");
+        git.run(&["add", "-A"])?;
+        if git.run(&["status", "--porcelain"])?.is_empty() {
+            console::log("No changes to commit, specs are up to date");
+        } else {
+            git.run(&["commit", "-m", self.message])?;
+            git.run(&["push", "-u", "origin", &branch])?;
+            console::success(&format!("Pushed specs to {REPOSITORY} on branch {branch}"));
         }
-        Ok(())
+
+        Ok(self.open(target, &branch))
     }
 
     /// Checks out the branch, which is pushed first when it is new.
@@ -218,7 +221,7 @@ impl Publication<'_> {
                 console::info(&format!("Skipping SDK examples for platform '{platform}': examples/{version}/{name}"));
                 continue;
             }
-            copy(&folder, &destination);
+            copy(&folder, &destination)?;
             console::success(&format!("Copied SDK examples to repo: examples/{version}/{name}"));
         }
         Ok(())

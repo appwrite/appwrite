@@ -50,7 +50,7 @@ fn try_push(sdk: &Sdk, target: &Path, source: &Path, message: &str) -> Result<()
     // Everything but the workflows of the repository is replaced by what was generated.
     let _ = git.run(&["rm", "-rf", "--cached", "."]);
     let _ = git.run(&["clean", "-fdx", "-e", ".git", "-e", ".github"]);
-    copy(&source.join("."), target);
+    copy(&source.join("."), target)?;
 
     git.run(&["add", "--all"])?;
     git.run(&["update-index", "-q", "--refresh"])?;

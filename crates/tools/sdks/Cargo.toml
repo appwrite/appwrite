@@ -14,7 +14,7 @@ publish = false
 
 [dependencies]
 indexmap = { version = "2", features = ["serde"] }
-sdk-generator = { git = "https://github.com/appwrite/sdk-generator", rev = "d99b0296f66b3953aeb4d83e50cf74f40ee8ed88" }
+sdk-generator = { git = "https://github.com/appwrite/sdk-generator", rev = "ebc8cf4b46cf68fc86f1064a11f4437ca23c56af" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"

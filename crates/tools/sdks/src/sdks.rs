@@ -155,7 +155,10 @@ pub fn run(options: &Options) -> Result<ExitCode> {
             }
 
             let examples = root.join(format!("docs/examples/{}/{key}-{}", generation.version, sdk.key));
-            copy_examples(sdk, &generation.version, &directory, &examples);
+            if let Err(error) = copy_examples(sdk, &generation.version, &directory, &examples) {
+                console::error(&error.to_string());
+                failed = true;
+            }
         }
     }
 
@@ -258,9 +261,9 @@ fn add_spec(directory: &Path, spec: &str) -> Result<()> {
     Ok(())
 }
 
-fn copy_examples(sdk: &Sdk, version: &str, directory: &Path, target: &Path) {
+fn copy_examples(sdk: &Sdk, version: &str, directory: &Path, target: &Path) -> Result<()> {
     if version == "latest" {
-        return;
+        return Ok(());
     }
     let titles: Vec<&str> = match &sdk.doc_directories {
         Some(directories) => directories.keys().map(String::as_str).collect(),
@@ -275,12 +278,12 @@ fn copy_examples(sdk: &Sdk, version: &str, directory: &Path, target: &Path) {
         }
 
         let destination = format!("{}{path}", target.display());
-        if fs::create_dir_all(&destination).is_ok() {
-            copy(&source, target);
-        }
+        fs::create_dir_all(&destination).map_err(|source| Error::File { path: PathBuf::from(&destination), source })?;
+        copy(&source, target)?;
         let label = if title.is_empty() { String::new() } else { format!(" ({title})") };
         console::success(&format!("  Examples{label} copied to {destination}"));
     }
+    Ok(())
 }
 
 fn summarize(pulls: &IndexMap<&str, IndexMap<&str, String>>) {
