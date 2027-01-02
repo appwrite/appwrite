@@ -2,6 +2,7 @@
 
 namespace Appwrite\GraphQL;
 
+use Appwrite\Platform\Retired;
 use Appwrite\SDK\Declaration;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
@@ -47,6 +48,33 @@ final class RustRoutes
     public static function module(string $name): array
     {
         return self::$modules[$name] ??= self::load($name);
+    }
+
+    /**
+     * The routes retired one by one in modules that keep other PHP routes.
+     *
+     * @return list<Route>
+     */
+    public static function retired(): array
+    {
+        $entries = [];
+        foreach (Retired::routes() as $entry) {
+            $module = \explode('/', $entry)[2];
+            if (!\in_array($module, Retired::MODULES, true)) {
+                $entries[$module][$entry] = true;
+            }
+        }
+
+        $routes = [];
+        foreach ($entries as $module => $retired) {
+            foreach (self::module($module) as $route) {
+                if (isset($retired[$route->getMethod() . ' ' . $route->getPath()])) {
+                    $routes[] = $route;
+                }
+            }
+        }
+
+        return $routes;
     }
 
     /**

@@ -52,6 +52,8 @@ RUN apt-get update \
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
+# appwrite-server reads the routes retired one by one from the file PHP reads.
+COPY app/config/retired-routes.json ./app/config/
 # Cargo resolves the optional tasks in the appwrite manifest even for package builds.
 COPY apps/task-schedule-alerts/Cargo.toml ./apps/task-schedule-alerts/
 COPY apps/task-schedule-alerts/src/lib.rs ./apps/task-schedule-alerts/src/
