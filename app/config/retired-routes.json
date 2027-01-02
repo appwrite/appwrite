@@ -1,0 +1,15 @@
+[
+    "GET /v1/teams",
+    "POST /v1/teams",
+    "GET /v1/teams/:teamId",
+    "PUT /v1/teams/:teamId",
+    "DELETE /v1/teams/:teamId",
+    "GET /v1/teams/:teamId/prefs",
+    "PUT /v1/teams/:teamId/prefs",
+    "GET /v1/teams/:teamId/memberships",
+    "POST /v1/teams/:teamId/memberships",
+    "GET /v1/teams/:teamId/memberships/:membershipId",
+    "PATCH /v1/teams/:teamId/memberships/:membershipId",
+    "DELETE /v1/teams/:teamId/memberships/:membershipId",
+    "PATCH /v1/teams/:teamId/memberships/:membershipId/status"
+]

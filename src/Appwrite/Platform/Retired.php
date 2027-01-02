@@ -26,26 +26,12 @@ final class Retired
     public const array MODULES = ['users', 'storage', 'teams', 'locale', 's3', 'avatars', 'messaging', 'videos', 'tokens', 'presences', 'notifications'];
 
     /**
-     * Routes retired one by one, as `METHOD path`, the form `_APP_RUST_FALLBACK_RETIRED` takes.
-     * A module with routes here is retired for these alone, whether or not `MODULES` names it.
-     * A `:` segment matches any one segment, and HEAD is served as GET.
+     * Routes retired one by one, as `METHOD path`, the form `_APP_RUST_FALLBACK_RETIRED` takes:
+     * the list appwrite-server reads too. A module with routes there is retired for these alone,
+     * whether or not `MODULES` names it. A `:` segment matches any one segment, and HEAD is
+     * served as GET.
      */
-    private const array ROUTES = [
-        // Cloud also registers installations and SSO under /v1/teams.
-        'GET /v1/teams',
-        'POST /v1/teams',
-        'GET /v1/teams/:teamId',
-        'PUT /v1/teams/:teamId',
-        'DELETE /v1/teams/:teamId',
-        'GET /v1/teams/:teamId/prefs',
-        'PUT /v1/teams/:teamId/prefs',
-        'GET /v1/teams/:teamId/memberships',
-        'POST /v1/teams/:teamId/memberships',
-        'GET /v1/teams/:teamId/memberships/:membershipId',
-        'PATCH /v1/teams/:teamId/memberships/:membershipId',
-        'DELETE /v1/teams/:teamId/memberships/:membershipId',
-        'PATCH /v1/teams/:teamId/memberships/:membershipId/status',
-    ];
+    private const string ROUTES = __DIR__ . '/../../../app/config/retired-routes.json';
 
     /** Set by the Rust API on what it declines to this process: never sent back. */
     private const string DECLINED = 'x-appwrite-fallback';
@@ -80,11 +66,19 @@ final class Retired
             return false;
         }
 
-        $routes = \array_filter(self::ROUTES, static fn (string $route): bool => self::module(\explode(' ', $route, 2)[1]) === $module);
+        $routes = \array_filter(self::routes(), static fn (string $route): bool => self::module(\explode(' ', $route, 2)[1]) === $module);
 
         return $routes === []
             ? \in_array($module, self::MODULES, true)
             : self::matches($routes, $request->getMethod(), $uri);
+    }
+
+    /** @return array<string> */
+    public static function routes(): array
+    {
+        static $routes = null;
+
+        return $routes ??= \json_decode((string) \file_get_contents(self::ROUTES), true, flags: JSON_THROW_ON_ERROR);
     }
 
     /** The request's URI without a query. */

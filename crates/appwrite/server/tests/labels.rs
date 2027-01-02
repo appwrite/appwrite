@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use appwrite_core::platform::{Limit, Route};
-use appwrite_server::{MODULES, RETIRED};
+use appwrite_server::{MODULES, RETIRED, is_retired_route};
 
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
 const DIFFERENCES: &[(&str, &str, &str)] = &[];
@@ -468,7 +468,7 @@ fn every_rust_route_keeps_its_php_labels() {
     // A retired module's Rust routes are the only source of its labels.
     let modules = MODULES.iter().filter(|(module, _)| !RETIRED.contains(&module.name()));
     let routes = modules.flat_map(|(module, _)| module.routes());
-    for route in routes.filter(|route| route.is_rust() || route.is_ready()) {
+    for route in routes.filter(|route| (route.is_rust() || route.is_ready()) && !is_retired_route(route)) {
         let method = route.method().as_str();
         if CONTROLLERS.contains(&(method, route.path())) {
             continue;

@@ -38,6 +38,7 @@
 !app/config/scopes/project.json
 !app/config/scopes/organization.json
 !app/config/storage/outputs.json
+!app/config/retired-routes.json
 !app/config/avatars/browsers.json
 !app/config/avatars/credit-cards.json
 !app/config/avatars/flags.json

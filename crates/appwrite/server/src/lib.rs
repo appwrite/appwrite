@@ -1,6 +1,8 @@
 //! The modules the Appwrite Rust API serves, and where the router sends each: shared by the
 //! binary and the tests that check every route against PHP's.
 
+use std::sync::LazyLock;
+
 use appwrite_core::platform::{Module, Route};
 
 mod http;
@@ -85,16 +87,37 @@ pub const RETIRED: &[&str] = &[
     "notifications",
 ];
 
-/// Applies `_APP_RUST_MODULES` to `config`. `retired` serves the [`RETIRED`] modules only: every
-/// other module is declined (`_APP_RUST_ROUTES_DISABLED`) for the fallback to send to PHP, as the
+/// The routes whose PHP actions are deleted one by one, as `METHOD path`, in modules that may keep
+/// other PHP routes. PHP reads the same file.
+pub static RETIRED_ROUTES: LazyLock<Vec<String>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../app/config/retired-routes.json"))
+        .expect("app/config/retired-routes.json is a list of strings")
+});
+
+/// Whether `route` is one of [`RETIRED_ROUTES`].
+pub fn is_retired_route(route: &Route) -> bool {
+    let name = format!("{} {}", route.method(), route.path());
+    RETIRED_ROUTES.contains(&name)
+}
+
+/// Applies `_APP_RUST_MODULES` to `config`. `retired` serves the [`RETIRED`] modules and
+/// [`RETIRED_ROUTES`] only: everything else is declined (`_APP_RUST_ROUTES_DISABLED`) for the fallback to send to PHP, as the
 /// PHP E2E lanes run. Unset or `all`, every module runs. `ready` is `all` and, in development
 /// only, the routes PHP still serves whose Rust handler is complete. Always, a declined request of a
 /// retired module is answered here rather than sent to PHP (`_APP_RUST_FALLBACK_RETIRED`).
 pub fn scope(config: &mut appwrite_core::config::Config, modules: &str) {
     if modules.eq_ignore_ascii_case("retired") {
         for (module, _) in runtime_modules() {
-            if !RETIRED.contains(&module.name()) && !config.routes_disabled.iter().any(|entry| entry == module.name()) {
-                config.routes_disabled.push(module.name().to_owned());
+            if RETIRED.contains(&module.name()) {
+                continue;
+            }
+            let routes = module.routes();
+            if !routes.iter().any(is_retired_route) {
+                disable(config, module.name().to_owned());
+                continue;
+            }
+            for route in routes.iter().filter(|route| route.is_rust() && !is_retired_route(route)) {
+                disable(config, format!("{} {}", route.method(), route.path()));
             }
         }
     }
@@ -104,10 +127,21 @@ pub fn scope(config: &mut appwrite_core::config::Config, modules: &str) {
             tracing::warn!("_APP_RUST_MODULES=ready is for development only: serving `all`");
         }
     }
-    for module in RETIRED {
-        if !config.fallback_retired.iter().any(|entry| entry == module) {
-            config.fallback_retired.push((*module).to_owned());
+    let partial = runtime_modules()
+        .filter(|(module, _)| !RETIRED.contains(&module.name()))
+        .flat_map(|(module, _)| module.routes())
+        .filter(is_retired_route)
+        .map(|route| format!("{} {}", route.method(), route.path()));
+    for entry in RETIRED.iter().map(|module| (*module).to_owned()).chain(partial) {
+        if !config.fallback_retired.contains(&entry) {
+            config.fallback_retired.push(entry);
         }
+    }
+}
+
+fn disable(config: &mut appwrite_core::config::Config, entry: String) {
+    if !config.routes_disabled.contains(&entry) {
+        config.routes_disabled.push(entry);
     }
 }
 
