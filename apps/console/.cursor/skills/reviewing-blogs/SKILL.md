@@ -108,7 +108,8 @@ For each inaccuracy found, note: the claim in the post, what the docs actually s
 
 - [ ] All doc links in the closing section are directly relevant to the post's topic
 - [ ] No filler links to Discord, GitHub, or the Appwrite homepage unless nothing more specific exists
-- [ ] Closing section includes a link to [Appwrite Cloud](https://cloud.appwrite.io) unless the post is specifically about self-hosting
+- [ ] Closing section includes a link to [Appwrite Cloud](/sign-up) unless the post is specifically about self-hosting
+- [ ] Every link that sends readers to Appwrite Cloud uses the `/sign-up` path, not `/sign-in` or `https://cloud.appwrite.io`
 - [ ] All linked URLs resolve (cross-check against the local doc files in `src/content/docs/`)
 
 ### Common pitfalls
