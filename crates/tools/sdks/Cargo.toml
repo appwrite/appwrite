@@ -1,6 +1,6 @@
 [package]
 name = "sdks"
-description = "Renders the API specifications, and generates, pushes and releases the SDKs."
+description = "Generates, pushes and releases the SDKs."
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"

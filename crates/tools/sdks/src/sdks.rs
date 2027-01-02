@@ -214,7 +214,7 @@ fn read_spec(root: &Path, version: &str, family: &str) -> Result<String> {
     let path = root.join(format!("app/config/specs/open-api3-{version}-{family}.json"));
     if !path.exists() {
         return Err(Error::Message(format!(
-            "Spec file not found: {}. Please run \"docker compose exec appwrite specs --version={version}\" first to generate the specs.",
+            "Spec file not found: {}. Please run \"docker compose exec appwrite appwrite-rust specs --version={version} --output=/usr/src/code/app/config/specs\" first to generate the specs.",
             path.display()
         )));
     }
