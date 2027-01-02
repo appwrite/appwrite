@@ -46,43 +46,32 @@ final class SpecParityTest extends TestCase
 
     #[DataProvider('modes')]
     #[RunInSeparateProcess]
-    public function testSpecBytes(string $mode, string $preview): void
+    public function testSpecDocuments(string $mode, string $preview): void
     {
         $root = \dirname(__DIR__, 3);
         $directory = $root . '/app/config/specs';
-        $this->assertSame([], $this->outputs($directory), 'Requires a disposable container with an empty specs directory');
         $version = $preview === 'enabled' ? 'preview' : 'latest';
         \putenv("_APP_SDK_PREVIEW=$preview");
         $variant = $mode === 'mocks' ? 'mocks' : $version;
-        $renderMode = $preview === 'enabled' ? 'preview' : $mode;
-        $reference = [];
-        foreach (['', '-client', '-server', '-console'] as $suffix) {
-            $render = (new Command('/usr/local/bin/appwrite-rust'))->argument('specs')->argument("--mode=$renderMode");
-            if ($suffix !== '') {
-                $render->argument('--platform=' . \substr($suffix, 1));
-            }
-            $stdout = '';
-            $stderr = '';
-            $this->assertSame(0, Console::execute($render, '', $stdout, $stderr), 'Direct Rust rendering failed');
-            $this->assertTrue(\json_validate($stdout));
-            $reference["open-api3-$variant$suffix.json"] = \hash('sha256', $stdout);
-        }
-        \ksort($reference);
+        $output = "$directory/$variant";
+        $this->assertDirectoryDoesNotExist($output);
 
-        // Exercise the shipped CE entry point without PHP HTTP registration.
-        $command = (new Command(PHP_BINARY))
-            ->argument($root . '/app/cli.php')
+        $command = (new Command('/usr/local/bin/appwrite-rust'))
             ->argument('specs')
             ->argument("--version=$version")
             ->argument("--mode=$mode")
-            ->argument('--git=no');
+            ->argument("--output=$output");
         $stdout = '';
         $stderr = '';
         $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Specs CLI failed');
-        $this->assertSame($reference, $this->collect($directory, 'rust'));
+        $files = \array_map(static fn (string $suffix) => "open-api3-$variant$suffix.json", ['-client', '-console', '-server', '']);
+        $this->assertSame($files, \array_values(\array_diff(\scandir($output), ['.', '..'])));
+        foreach ($files as $file) {
+            $this->assertTrue(\json_validate(\file_get_contents("$output/$file")));
+        }
 
         if ($mode === 'normal') {
-            $spec = \json_decode(\file_get_contents("$directory/rust/open-api3-$version.json"), true, flags: JSON_THROW_ON_ERROR);
+            $spec = \json_decode(\file_get_contents("$output/open-api3-$version.json"), true, flags: JSON_THROW_ON_ERROR);
             $this->assertSame('pingGet', $spec['paths']['/ping']['get']['operationId']);
             $this->assertNullableParameterSchemas($spec['paths']);
             $this->assertStorageContracts($spec);
@@ -307,31 +296,5 @@ final class SpecParityTest extends TestCase
         $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Rust route export failed');
 
         return \json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
-    }
-
-    /** @return list<string> */
-    private function outputs(string $directory): array
-    {
-        return \array_values(\array_diff(\scandir($directory), ['.', '..', 'rust']));
-    }
-
-    /** @return array<string, string> */
-    private function collect(string $directory, string $source): array
-    {
-        if (!\is_dir("$directory/$source")) {
-            $this->assertTrue(\mkdir("$directory/$source"));
-        }
-
-        $files = [];
-        foreach ($this->outputs($directory) as $name) {
-            $file = "$directory/$name";
-            $destination = "$directory/$source/$name";
-            $this->assertFileDoesNotExist($destination);
-            $this->assertGreaterThan(0, \filesize($file));
-            $files[$name] = \hash_file('sha256', $file);
-            $this->assertTrue(\rename($file, $destination));
-        }
-
-        return $files;
     }
 }

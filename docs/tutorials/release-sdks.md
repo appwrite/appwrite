@@ -35,20 +35,20 @@ The SDK generator script heavily relies on API specification files (specs). When
 Generate specs for the latest version:
 
 ```bash
-docker compose exec appwrite specs
+docker compose exec appwrite appwrite-rust specs --output=/usr/src/code/app/config/specs
 ```
 
 Also generate specs for the current stable Appwrite version:
 
 ```bash
-docker compose exec appwrite specs --version=1.8.x
+docker compose exec appwrite appwrite-rust specs --version=1.8.x --output=/usr/src/code/app/config/specs
 ```
 
 ### Keep documentation examples aligned
 
 Regenerate examples with the released generator and the intended server specification. Review the generated API and response-format changes against the published SDK before pushing. A security-only release should preserve the existing API contract; do not replace a released spec with an unreleased server snapshot.
 
-Publish the reviewed specs and examples to `appwrite/specs` before updating the `@appwrite.io/specs` commit in `apps/console/package.json`. A newer generator lock alone does not update the website's reference snippets: `apps/console/scripts/generate-specs.ts` copies examples from that pinned package. After updating the package and Bun lockfile, run `bun run generate:specs` in `apps/console` and build the website to copy its reference artifacts.
+Publish the reviewed specs and examples with the [Generate Specs workflow in Cloud](../releases.md#generate) before updating the `@appwrite.io/specs` commit in `apps/console/package.json`. A newer generator lock alone does not update the website's reference snippets: `apps/console/scripts/generate-specs.ts` copies examples from that pinned package. After updating the package and Bun lockfile, run `bun run generate:specs` in `apps/console` and build the website to copy its reference artifacts.
 
 Keep human quick starts and their `prompt.md` AI instructions synchronized. Check supported interpreter versions, dependency pins, SDK catalog entries, and upgrade instructions. Preserve historical self-hosted compatibility rows unless the replacement SDK was validated against that server version.
 

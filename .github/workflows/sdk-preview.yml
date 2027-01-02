@@ -60,7 +60,8 @@ jobs:
 
       - name: Generate Specs
         run: |
-          docker compose exec -e _APP_SDK_PREVIEW=enabled appwrite specs --version=latest --mode=normal --git=no
+          docker compose exec -T -e _APP_SDK_PREVIEW=enabled appwrite appwrite-rust specs \
+            --version=latest --mode=normal --output=/usr/src/code/app/config/specs
 
       - name: Generate SDK
         env:

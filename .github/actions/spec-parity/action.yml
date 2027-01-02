@@ -1,5 +1,5 @@
 name: SDK specification parity
-description: Check the packaged CLI against direct Rust rendering and the registered SDK actions.
+description: Check the Rust specifications and the registered SDK actions.
 runs:
   using: composite
   steps:
@@ -7,7 +7,7 @@ runs:
       shell: bash
       run: mkdir generated-specs
 
-    - name: Compare release CLI bytes with the Rust renderer and check action coverage
+    - name: Check generated specifications and action coverage
       shell: bash
       run: >-
         docker run --rm --network none --entrypoint php
