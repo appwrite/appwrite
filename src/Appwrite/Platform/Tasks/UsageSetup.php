@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Tasks;
 
+use Appwrite\Errors\Adapter as ErrorStore;
 use Appwrite\Execution\Store;
 use Appwrite\Logs\Logs;
 use Appwrite\Platform\Action;
@@ -22,10 +23,11 @@ class UsageSetup extends Action
             ->inject('usageConnection')
             ->inject('executionStore')
             ->inject('logs')
+            ->inject('errorStore')
             ->callback($this->action(...));
     }
 
-    public function action(Connection $usageConnection, Store $executionStore, Logs $logs): void
+    public function action(Connection $usageConnection, Store $executionStore, Logs $logs, ErrorStore $errorStore): void
     {
         // An operator may run this before ClickHouse finishes starting, so
         // retry on the same ladder the boot-time setup uses.
@@ -55,6 +57,12 @@ class UsageSetup extends Action
                 $health = $logs->getAdapter()->healthCheck();
                 if (($health['schemaReady'] ?? false) !== true) {
                     throw new \RuntimeException('Log schema health check failed');
+                }
+
+                $errorStore->setup();
+                $health = $errorStore->healthCheck();
+                if (($health['schemaReady'] ?? false) !== true) {
+                    throw new \RuntimeException('Error schema health check failed');
                 }
 
                 Console::success('ClickHouse schemas are ready');

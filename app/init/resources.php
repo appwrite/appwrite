@@ -5,6 +5,7 @@ use Appwrite\Database\Factory as DatabaseFactory;
 use Appwrite\Encryption\CachePurge;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
+use Appwrite\Errors\Adapter\ClickHouse as ErrorsClickHouse;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Alert as AlertPublisher;
 use Appwrite\Event\Publisher\Audit as AuditPublisher;
@@ -331,6 +332,37 @@ $container->set('logs', function () {
         table: 'runtime_logs',
         retention: (int) System::getEnv('_APP_MAINTENANCE_RETENTION_EXECUTION', 1209600),
     ));
+}, []);
+
+$container->set('errorStore', function (): ErrorsClickHouse {
+    $client = new HttpClientPool(new Connections(
+        new SwoolePoolAdapter(),
+        'errors',
+        max(1, (int) System::getEnv('_APP_POOL_SIZE_EXECUTIONS', 2)),
+        fn () => new Client((new SwooleClientAdapter())->withConnectionReuse()),
+        timeout: 3.0,
+    ));
+
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
+    $connection = System::getEnv('_APP_CONNECTIONS_DB_ERRORS', '');
+    if ($connection === '') {
+        $connection = System::getEnv(
+            '_APP_CONNECTIONS_DB_EXECUTIONS',
+            System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection)
+        );
+    }
+    if ($connection === '') {
+        $connection = $defaultConnection;
+    }
+
+    return new ErrorsClickHouse(
+        dsn: $connection,
+        client: $client,
+        retention: (int) System::getEnv('_APP_MAINTENANCE_RETENTION_ERRORS', 30),
+    );
 }, []);
 
 $container->set('publisherForBuilds', fn (Publisher $publisher) => new BuildPublisher(

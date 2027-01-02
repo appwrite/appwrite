@@ -477,6 +477,35 @@ $http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorke
         }
 
         Span::current()?->finish();
+
+        /** @var \Appwrite\Errors\Adapter $errorStore */
+        $errorStore = $container->get('errorStore');
+
+        Span::init('errors.setup');
+
+        $max = 15;
+        $sleep = 2;
+        $attempts = 0;
+
+        while (true) {
+            try {
+                $attempts++;
+                $errorStore->setup();
+                Console::success('[Setup] - Error schema is ready');
+                break;
+            } catch (\Throwable $e) {
+                if ($attempts >= $max) {
+                    Span::add('errors.ready', false);
+                    Console::warning('[Setup] - Skip: error schema is not ready: ' . $e->getMessage());
+                    break;
+                }
+
+                Console::warning("  └── Error schema setup failed. Retrying ({$attempts})...");
+                sleep($sleep);
+            }
+        }
+
+        Span::current()?->finish();
     });
 
     Span::init('http.server.start');
