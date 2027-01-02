@@ -1,0 +1,24 @@
+[package]
+name = "utopia-openapi"
+description = "OpenAPI 3.0 and 3.1 documents, read into one immutable, typed model."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+repository.workspace = true
+# The SDK generator reads it from this repository. Publishing it also needs an entry in release-plz.toml.
+publish = false
+
+[dependencies]
+indexmap = { workspace = true, features = ["serde"] }
+php-std.workspace = true
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[package.metadata.utopia]
+category = "data"
+php-sync = "45b22879fb44785fecaa31af17ec14aa2d80bf12"
+
+[lints]
+workspace = true
