@@ -24,7 +24,7 @@ export const neonAlternativeContent: AlternativeContent = {
         },
         {
           label: 'Branching',
-          appwrite: { value: 'Snapshot branches', note: 'Short-lived, never merge back' },
+          appwrite: { value: 'Snapshot branches', note: 'Keep or expire, never merge back' },
           competitor: { value: 'Copy-on-write branches', note: 'A Neon strength' },
         },
       ],

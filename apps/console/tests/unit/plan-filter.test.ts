@@ -6,6 +6,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import {
+  type CanonicalPlanId,
   getPlanNameFromTier,
   isMovingToFreePlan,
   isSelfServiceProPlan,
@@ -17,7 +18,7 @@ import {
  * must name the same plan.
  */
 describe('getPlanNameFromTier', () => {
-  test.each([
+  test.each<[string, CanonicalPlanId]>([
     ['tier-0', 'free'],
     ['tier-1-1', 'start'],
     ['tier-1', 'pro'],
