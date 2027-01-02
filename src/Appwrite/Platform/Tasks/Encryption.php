@@ -5,19 +5,16 @@ namespace Appwrite\Platform\Tasks;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Database\Provisioner;
 use Appwrite\Encryption\CachePurge;
+use Appwrite\Encryption\FileRewriter;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Project\Owner;
 use Appwrite\Encryption\Rewriter;
 use Appwrite\Encryption\Wrapper\Env;
-use Appwrite\Storage\Encryption as FileEncryption;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
-use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Platform\Action;
-use Utopia\Psr7\Stream;
-use Utopia\Storage\Cipher;
 use Utopia\Storage\Device;
 use Utopia\System\System;
 use Utopia\Validator\Boolean;
@@ -52,8 +49,6 @@ class Encryption extends Action
 
     /** Cloud's backup schedules: they name their project by `projectId` only */
     public const string SCHEDULE_BACKUP = 'backup';
-
-    private int $pause = 0;
 
     public static function getName(): string
     {
@@ -108,7 +103,6 @@ class Encryption extends Action
         $commit = \strval($commit) === 'true' || $commit === true;
         $batch = (int) $batch;
         $version = EncryptionKey::version();
-        $this->pause = (int) $pause;
 
         $unit = $moving ? ' values' : ' documents';
 
@@ -166,6 +160,7 @@ class Encryption extends Action
         }
 
         $rewriter = new Rewriter($dbForPlatform, $databaseFactory, $projectKeys, $moving, $commit, $batch, (int) $pause);
+        $fileRewriter = new FileRewriter($projectKeys, $commit, $batch, (int) $pause);
         $total = 0;
 
         if ($after === '' && $projectId === '' && $moving && $documents) {
@@ -182,7 +177,7 @@ class Encryption extends Action
             // The console keeps buckets of its own, such as `default` for files uploaded to the console
             if ($files) {
                 $console = new Document(['$id' => 'console', '$sequence' => 'console']);
-                $total += $this->files($dbForPlatform, $getDeviceForFiles($console), $console, $projectKeys, $version, $commit, $batch);
+                $total += $fileRewriter->rewrite($console, $dbForPlatform, $getDeviceForFiles($console));
             }
             Console::log('Project console done');
         }
@@ -207,7 +202,7 @@ class Encryption extends Action
             }
 
             if ($files) {
-                $count += $this->files($dbForProject, $getDeviceForFiles($project), $project, $projectKeys, $version, $commit, $batch);
+                $count += $fileRewriter->rewrite($project, $dbForProject, $getDeviceForFiles($project));
             }
 
             if (!$documents) {
@@ -248,110 +243,5 @@ class Encryption extends Action
         Console::success(($commit ? 'Re-encrypted ' : 'Found ') . $total . ' documents with values under an older key version');
 
         return $total;
-    }
-
-    protected function wait(int $milliseconds): void
-    {
-        \usleep($milliseconds * 1000);
-    }
-
-    /**
-     * Re-encrypt every file in the project's buckets stored under an older key version, returning how many there were.
-     */
-    private function files(Database $dbForProject, Device $device, Document $project, Keys $projectKeys, string $version, bool $commit, int $batch): int
-    {
-        $count = 0;
-
-        foreach ($dbForProject->cursor('buckets', batchSize: $batch) as $bucket) {
-            $collection = 'bucket_' . $bucket->getSequence();
-            // A bucket's metadata row can outlive its table; querying the table then throws `Collection not found`
-            if ($dbForProject->findCollection($collection) === null || !$dbForProject->collectionExists($collection)) {
-                continue;
-            }
-
-            $stale = [Query::isNotNull('openSSLCipher'), Query::notEqual('openSSLVersion', $version)];
-
-            foreach ($dbForProject->cursor($collection, $stale, batchSize: $batch) as $file) {
-                // A key wrapped by a project key is under no `_APP_OPENSSL_KEY_V*` version: it is never rewritten here.
-                // A null projectKey counts, as it does for the readers.
-                $metadata = $file->getAttribute('metadata', []);
-                $envelope = $metadata['encryption'] ?? null;
-                if ($file->getAttribute('openSSLCipher', '') === '' || (\is_array($envelope) && \array_key_exists('projectKey', $envelope))) {
-                    continue;
-                }
-
-                if (!$commit) {
-                    $count++;
-                    continue;
-                }
-
-                $old = (string) $file->getAttribute('path', '');
-                $path = null;
-
-                try {
-                    if ($file->getAttribute('openSSLCipher') === Cipher::NAME) {
-                        // Only the file's own key is under the old version: wrap it again, the stored bytes stay as they are
-                        $metadata['encryption'] = [
-                            'key' => \base64_encode(FileEncryption::cipher($metadata['encryption'] ?? throw new \RuntimeException('no file key'), $projectKeys, $project, $file->getId())->wrap(EncryptionKey::current())),
-                            'version' => $version,
-                        ];
-                        $updates = ['metadata' => $metadata, 'openSSLVersion' => $version];
-                    } else {
-                        // One envelope over the whole file: stored again the way uploads are stored now, under a key of
-                        // its own, so a later rotation only has to wrap that key again
-                        $metadata['encryption'] = FileEncryption::create($projectKeys, $project);
-                        $data = FileEncryption::cipher($metadata['encryption'], $projectKeys, $project, $file->getId())->encrypt(new FileEncryption($file, $project, $projectKeys)->decrypt((string) $device->read($old)), 0, true);
-
-                        // Written beside the old object, not over it: until the document points here, a reader still
-                        // holds the old IV and tag, and those only decrypt the old bytes. The extension stays, previews read it.
-                        $extension = \pathinfo($old, PATHINFO_EXTENSION);
-                        $path = \dirname($old) . '/' . Id::unique() . ($extension === '' ? '' : '.' . $extension);
-                        $device->write($path, new Stream($data), (string) $file->getAttribute('mimeType', ''));
-
-                        $updates = [
-                            'path' => $path,
-                            'metadata' => $metadata,
-                            'sizeActual' => \strlen($data),
-                            'openSSLVersion' => $metadata['encryption']['version'] ?? null,
-                            'openSSLCipher' => Cipher::NAME,
-                            'openSSLTag' => null,
-                            'openSSLIV' => null,
-                        ];
-                    }
-
-                    $updated = $dbForProject->withPreserveDates(true, fn () => $dbForProject->updateDocument($collection, $file->getId(), new Document($updates)));
-                } catch (\Throwable $error) {
-                    Console::warning('  ' . $collection . '/' . $file->getId() . ': ' . $error->getMessage() . ', skipped');
-                    if ($path !== null && $device->exists($path)) {
-                        $device->delete($path);
-                    }
-                    continue;
-                }
-
-                // Deleted while it was being rewritten: the new object is the only thing left of it
-                if ($updated->isEmpty()) {
-                    if ($path !== null) {
-                        $device->delete($path);
-                    }
-                    continue;
-                }
-
-                if ($path !== null) {
-                    $device->delete($old);
-                }
-                $count++;
-
-                // As for documents: a wait after each batch of files written
-                if ($count % $batch === 0 && $this->pause > 0) {
-                    $this->wait($this->pause);
-                }
-            }
-        }
-
-        if ($count > 0) {
-            Console::log('  files: ' . $count);
-        }
-
-        return $count;
     }
 }

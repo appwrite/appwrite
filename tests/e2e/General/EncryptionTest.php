@@ -7,6 +7,8 @@ namespace Tests\E2E\General;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Platform\Tasks\Encryption;
+use CURLFile;
+use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
@@ -15,12 +17,14 @@ use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Id;
+use Utopia\Storage\Cipher;
 use Utopia\System\System;
 
 /**
  * The `encryption` command, on values stored under the server key as they were before project keys.
  * What it rewrites, row by row, is covered by Tests\Unit\Encryption\RewriterTest, and which cached keys --purge
- * deletes by Tests\Unit\Encryption\CachePurgeTest.
+ * deletes by Tests\Unit\Encryption\CachePurgeTest. File rotation cases are in Tests\Unit\Encryption\FileRewriterTest.
  */
 final class EncryptionTest extends Scope
 {
@@ -137,6 +141,65 @@ final class EncryptionTest extends Scope
         }
 
         $this->assertSame($before, [$this->stored($project), $this->stored($abroad)]);
+    }
+
+    public function testRotateFiles(): void
+    {
+        $project = $this->getProject(true);
+        $headers = ['x-appwrite-project' => $project['$id'], 'x-appwrite-key' => $project['apiKey']];
+        $source = __DIR__ . '/../../resources/logo.png';
+        $contents = (string) \file_get_contents($source);
+
+        $bucket = $this->client->call(Client::METHOD_POST, '/storage/buckets', ['content-type' => 'application/json', ...$headers], [
+            'bucketId' => Id::unique(),
+            'name' => 'Rotation',
+            'encryption' => false,
+        ]);
+        $this->assertSame(201, $bucket['headers']['status-code']);
+        $files = '/storage/buckets/' . $bucket['body']['$id'] . '/files';
+        $file = $this->client->call(Client::METHOD_POST, $files, ['content-type' => 'multipart/form-data', ...$headers], [
+            'fileId' => Id::unique(),
+            'file' => new CURLFile($source, 'image/png', 'logo.png'),
+        ]);
+        $this->assertSame(201, $file['headers']['status-code']);
+
+        $sequence = $this->withFactory(fn ($factory) => $this->database($factory, $project, 'buckets')->getDocument('buckets', $bucket['body']['$id'])->getSequence());
+        $collection = 'bucket_' . $sequence;
+        $raw = fn (): Document => $this->withFactory(function ($factory) use ($project, $collection, $file): Document {
+            $database = $this->database($factory, $project, $collection);
+
+            return $database->getAdapter()->getDocument($database->getCollection($collection), $file['body']['$id']);
+        });
+
+        // Store the file under a server key envelope, marked as an older key version
+        $cipher = Cipher::generate();
+        $data = $cipher->encrypt($contents, 0, true);
+        $this->assertNotFalse(\file_put_contents((string) $raw()->getAttribute('path'), $data));
+        $this->overwrite($project, $collection, $file['body']['$id'], [
+            'openSSLCipher' => Cipher::NAME,
+            'openSSLVersion' => '0',
+            'sizeActual' => \strlen($data),
+            'metadata' => (string) \json_encode(['encryption' => [
+                'key' => \base64_encode($cipher->wrap(EncryptionKey::current())),
+                'version' => EncryptionKey::version(),
+            ]]),
+        ]);
+
+        // Test for SUCCESS: a dry run counts and writes nothing
+        [$code, $output] = $this->execute(['--only=files']);
+        $this->assertSame(0, $code, $output);
+        $this->assertStringContainsString('Project ' . $project['$id'] . ' done, 1 documents', $output);
+        $this->assertSame('0', $raw()->getAttribute('openSSLVersion'));
+
+        // Test for SUCCESS: with --commit the file moves to the current version and still downloads
+        [$code, $output] = $this->execute(['--only=files', '--commit=true', '--pause=0']);
+        $this->assertSame(0, $code, $output);
+        $this->assertStringContainsString('Project ' . $project['$id'] . ' done, 1 documents', $output);
+        $this->assertSame(EncryptionKey::version(), (string) $raw()->getAttribute('openSSLVersion'));
+
+        $download = $this->client->call(Client::METHOD_GET, $files . '/' . $file['body']['$id'] . '/download', $headers);
+        $this->assertSame(200, $download['headers']['status-code']);
+        $this->assertSame($contents, $download['body']);
     }
 
     public function testPurge(): void
@@ -338,7 +401,7 @@ final class EncryptionTest extends Scope
     {
         $platform = $factory->platform();
 
-        return $collection === 'variables' ? $factory->project($platform->getDocument('projects', $project['$id'])) : $platform;
+        return \in_array($collection, ['variables', 'buckets'], true) || \str_starts_with($collection, 'bucket_') ? $factory->project($platform->getDocument('projects', $project['$id'])) : $platform;
     }
 
     /**
