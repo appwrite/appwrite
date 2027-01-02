@@ -58,7 +58,15 @@ export const markdownNegotiationMiddleware = createMiddleware({
         )
       },
     )
-    if (page === pathname) twin.headers.set('Vary', 'User-Agent')
+    if (page === pathname) {
+      // UA-negotiated Markdown shares the HTML page URL, and Cloudflare does
+      // not vary its cache key by User-Agent. Mark it non-cacheable so agent
+      // traffic can never poison the shared HTML cache for human visitors.
+      twin.headers.set('Vary', 'User-Agent')
+      twin.headers.set('Cache-Control', 'private, no-store')
+      twin.headers.set('CDN-Cache-Control', 'no-store')
+      twin.headers.set('Cloudflare-CDN-Cache-Control', 'no-store')
+    }
     throw twin
   }
 
@@ -97,6 +105,11 @@ export const markdownNegotiationMiddleware = createMiddleware({
     const headers = new Headers(response.headers)
     headers.set('Vary', 'Accept, User-Agent')
     headers.set('Link', HOME_LINK_HEADER)
+    // Content-negotiated Markdown at `/` shares the HTML homepage URL, and
+    // Cloudflare does not vary cache keys by Accept or User-Agent.
+    headers.set('Cache-Control', 'private, no-store')
+    headers.set('CDN-Cache-Control', 'no-store')
+    headers.set('Cloudflare-CDN-Cache-Control', 'no-store')
     throw new Response(HOME_MARKDOWN_FRONTMATTER + (await response.text()), {
       status: response.status,
       headers,
