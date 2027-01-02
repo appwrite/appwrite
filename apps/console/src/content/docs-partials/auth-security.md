@@ -389,9 +389,115 @@ To force a password reset, navigate to **Auth** > **Settings** > **Security acti
 
 ## Reset one user's password {% #force-password-reset-one-user %}
 
-When only one account may be compromised, open the user in **Auth** > **Users** and use **Force password reset**, or call the Users service's `deletePassword` endpoint with an API key granted the `users.write` scope. The user's password stops working in the same way, and other users are not affected.
+When only one account may be compromised, you can force a password reset for that user alone. Their current password stops working for email and password sign-in, and every other user in the project keeps signing in as usual.
 
-The endpoint keeps the user's sessions active, so call `deleteSessions` as well to sign them out. The Appwrite Console does this by default.
+Appwrite refuses a sign-in with the old password and returns the `user_password_reset_required` error, the same error as the project-wide reset. Appwrite checks the password before the reset, so a sign-in with a wrong password still gets the usual `user_invalid_credentials` error, and only the correct old password gets `user_password_reset_required`.
+
+The block lifts as soon as the user has a new password, set in any of these ways:
+
+- **Password recovery.** The user requests a recovery email and sets a new password from the link or code. See [password recovery](/docs/products/auth/email-password#password-recovery).
+- **A password change from a signed-in session.** A user who is still signed in changes their password in your app, which requires the current password.
+- **The Users API.** Your server sets a new password for the user.
+
+Appwrite doesn't send the user an email when you force a reset, so let them know why they need a new password.
+
+The reset only blocks email and password sign-in. Users who don't have a password, such as those who only sign in with OAuth2, magic URL, email OTP, phone, or passkeys, are not affected. A user who has a password and also signs in another way can still use that other way, so block the user instead when you need to stop every kind of sign-in.
+
+### Reset a user's password from the Console {% #force-password-reset-one-user-console %}
+
+1. In the Appwrite Console, go to **Auth** > **Users** and open the user.
+2. In the **Force password reset** card, click **Reset password**.
+3. Keep **Sign out of all sessions** selected to sign the user out on every device, or clear it to keep their sessions active.
+4. Click **Reset password** to confirm.
+
+{% only_dark %}
+![The Force password reset dialog in the Appwrite Console, with the Sign out of all sessions option selected](/images/docs/auth/force-password-reset/dark/dialog.avif)
+{% /only_dark %}
+{% only_light %}
+![The Force password reset dialog in the Appwrite Console, with the Sign out of all sessions option selected](/images/docs/auth/force-password-reset/dialog.avif)
+{% /only_light %}
+
+### Reset a user's password from your server {% #force-password-reset-one-user-server %}
+
+Call `deletePassword` on the Users service with an API key that has the `users.write` scope. The user's password hash stays stored. Appwrite only stops accepting it for sign-in.
+
+The call keeps the user's existing sessions active. If the account may be compromised, call `deleteSessions` as well. Otherwise, whoever is signed in and knows the current password can set the new one themselves.
+
+{% multicode %}
+```server-nodejs
+import { Client, Users } from 'node-appwrite';
+
+const client = new Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .setProject('<PROJECT_ID>')
+    .setKey('<YOUR_API_KEY>');
+
+const users = new Users(client);
+
+// Require a new password before the next email and password sign-in
+await users.deletePassword({ userId: '<USER_ID>' });
+
+// Optional: sign the user out on every device
+await users.deleteSessions({ userId: '<USER_ID>' });
+```
+
+```server-python
+from appwrite.client import Client
+from appwrite.services.users import Users
+
+client = Client()
+client.set_endpoint('https://<REGION>.cloud.appwrite.io/v1')
+client.set_project('<PROJECT_ID>')
+client.set_key('<YOUR_API_KEY>')
+
+users = Users(client)
+
+# Require a new password before the next email and password sign-in
+users.delete_password(user_id = '<USER_ID>')
+
+# Optional: sign the user out on every device
+users.delete_sessions(user_id = '<USER_ID>')
+```
+
+```server-php
+<?php
+
+use Appwrite\Client;
+use Appwrite\Services\Users;
+
+$client = (new Client())
+    ->setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    ->setProject('<PROJECT_ID>')
+    ->setKey('<YOUR_API_KEY>');
+
+$users = new Users($client);
+
+// Require a new password before the next email and password sign-in
+$users->deletePassword(userId: '<USER_ID>');
+
+// Optional: sign the user out on every device
+$users->deleteSessions(userId: '<USER_ID>');
+```
+
+```server-dart
+import 'package:dart_appwrite/dart_appwrite.dart';
+
+Client client = Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .setProject('<PROJECT_ID>')
+    .setKey('<YOUR_API_KEY>');
+
+Users users = Users(client);
+
+// Require a new password before the next email and password sign-in
+await users.deletePassword(userId: '<USER_ID>');
+
+// Optional: sign the user out on every device
+await users.deleteSessions(userId: '<USER_ID>');
+```
+{% /multicode %}
+
+Each reset fires the `users.[userId].password.delete` event, so a [webhook](/docs/apis/webhooks) or a [function](/docs/products/functions/functions#events) can react to it, for example by emailing the user.
 
 # Memberships privacy {% #memberships-privacy %}
 

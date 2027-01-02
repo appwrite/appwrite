@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-force-user-password-reset",
+    "href": "/blog/post/announcing-force-user-password-reset",
+    "title": "Announcing force password reset for a single user",
+    "description": "Appwrite Auth can now force one user to reset their password from the Console or the Users API, so you can secure one account without touching anyone else.",
+    "date": "2027-01-01",
+    "lastUpdated": "2027-01-01",
+    "timeToRead": 5,
+    "author": "matej-baco",
+    "category": "announcements, security",
+    "featured": false,
+    "cover": "/images/blog/announcing-force-user-password-reset/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "december-product-update-rust-runtimes-and-more",
     "href": "/blog/post/december-product-update-rust-runtimes-and-more",
     "title": "December product update: Rust, runtimes and more",
