@@ -67,7 +67,7 @@ pub struct Response {
     headers_sent: bool,
     headers: Headers,
     /// Headers sent but not counted in `size`.
-    uncounted: Vec<(String, String)>,
+    uncounted: Headers,
     cookies: Vec<(usize, Cookie)>,
     next_cookie: usize,
     start: Instant,
@@ -152,7 +152,7 @@ impl Response {
             sent: false,
             headers_sent: false,
             headers: Headers::new(),
-            uncounted: Vec::new(),
+            uncounted: Headers::new(),
             cookies: Vec::new(),
             next_cookie: 0,
             start,
@@ -428,7 +428,7 @@ impl Response {
     /// PHP: `getSwooleResponse()->header($key, $value)`.
     pub fn set_uncounted_header(&mut self, name: &str, value: impl Into<String>) -> &mut Self {
         self.headers.remove(name);
-        self.uncounted.push((name.to_owned(), value.into()));
+        self.uncounted.set(name, value);
         self
     }
 
@@ -637,8 +637,8 @@ impl Response {
         for (name, values) in self.headers.iter() {
             self.wire.header(name, values);
         }
-        for (name, value) in self.uncounted.iter().filter(|(name, _)| !self.headers.has(name)) {
-            self.wire.header(name, std::slice::from_ref(value));
+        for (name, values) in self.uncounted.iter().filter(|(name, _)| !self.headers.has(name)) {
+            self.wire.header(name, values);
         }
         if self.default_content_type && !self.headers.has("content-type") {
             self.wire.header("content-type", &[content_type::HTML.to_owned()]);
@@ -1080,12 +1080,14 @@ mod tests {
         let mut r = Response::with_body(StatusCode::OK, "text/plain", "ignored");
         r.stage_stream(chunks, 4);
         r.add_header("x-late", "1");
-        r.set_uncounted_header("x-uncounted", "a".repeat(200));
+        r.set_uncounted_header("x-uncounted", "old");
+        r.set_uncounted_header("X-Uncounted", "a".repeat(200));
         r.flush();
         assert!(r.is_sent());
         assert!((4..200).contains(&r.size()));
         let http = r.into_http();
         assert_eq!(http.headers()["x-late"], "1");
+        assert_eq!(http.headers().get_all("x-uncounted").iter().count(), 1);
         assert_eq!(http.headers()["x-uncounted"].len(), 200);
         assert!(!http.headers().contains_key("content-length"));
         let body = utopia_async::run(http.into_body().collect()).unwrap().to_bytes();
