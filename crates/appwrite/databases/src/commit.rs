@@ -14,7 +14,7 @@ use bytes::Bytes;
 use php_std::datetime::{DateTime, TzInfo};
 use php_std::json::Flags;
 use utopia_database::database::BATCH_SIZE;
-use utopia_database::database::readback::{Snapshot, capture, capture_create, capture_update, capture_update_row};
+use utopia_database::database::readback::{Snapshot, capture, capture_create, capture_update};
 use utopia_database::value::{ArrayKey, Str};
 use utopia_database::{Array, Database, Document, Kind, PermissionType, Query, Value};
 
@@ -425,18 +425,13 @@ async fn insert(
     result
 }
 
-/// Run an update. With a `slot`, keep the image it wrote and the row it locked there.
+/// Run an update. With a `slot`, keep the image it wrote.
 async fn update(
     slot: Option<&mut Option<Snapshot>>,
     write: impl Future<Output = utopia_database::Result<Document>>,
-    row: Option<(&str, &str)>,
 ) -> utopia_database::Result<Document> {
     let Some(slot) = slot else { return write.await };
-    let write = Box::pin(write);
-    let (result, snapshot) = match row {
-        Some((table, id)) => capture_update_row(table, id, write).await,
-        None => capture_update(write).await,
-    };
+    let (result, snapshot) = capture_update(Box::pin(write)).await;
     *slot = snapshot;
     result
 }
@@ -478,7 +473,6 @@ where
 /// whose row is kept to be read back.
 pub(crate) async fn replay<'a>(
     db: &Database,
-    api: Api,
     plan: &'a Plan,
     readback: Option<usize>,
 ) -> std::result::Result<Replayed, Failure<'a>> {
@@ -558,9 +552,7 @@ pub(crate) async fn replay<'a>(
                     }
                     Action::Update => {
                         let write = db.update_document(table, id, operation.document(None)?);
-                        // As a single PATCH does, compare the grant rows of a table's row too.
-                        let row = (api == Api::Tables).then_some((table.as_str(), id));
-                        let document = update(slot, db.with_request_timestamp(stamp, write), row).await?;
+                        let document = update(slot, db.with_request_timestamp(stamp, write)).await?;
                         if document.is_empty() && !dependent {
                             return Err(utopia_database::Error::new(Kind::NotFound, ""));
                         }
@@ -590,7 +582,7 @@ pub(crate) async fn replay<'a>(
                                 db.decrease_document_attribute(table, id, attribute, value.clone(), bound.clone()).await
                             }
                         };
-                        let result = update(slot, db.with_request_timestamp(stamp, change), None).await;
+                        let result = update(slot, db.with_request_timestamp(stamp, change)).await;
                         // Both the field and the document can be missing. Check visibility as
                         // the caller while earlier operations are still in the transaction.
                         if result.as_ref().is_err_and(|e| e.is_a(Kind::NotFound))

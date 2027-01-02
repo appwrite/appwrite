@@ -117,7 +117,6 @@ impl Commit {
             recheck: None,
             receipt: None,
             row_sequence: None,
-            pre: None,
             skip: Some("response"),
             transaction: Some(Transaction { project: context.project.sequence.parse().ok(), operations }),
         }))))
@@ -143,7 +142,6 @@ impl Commit {
                 recheck: None,
                 receipt: Some(receipt.clone()),
                 row_sequence: None,
-                pre: None,
                 skip: Some("response"),
                 transaction: None,
             });
@@ -185,7 +183,6 @@ impl Commit {
             outcome.skip = Some("snapshot");
             return None;
         };
-        outcome.pre = snapshot.grant_pre_state();
         Some((outcome, slot, snapshot))
     }
 }
@@ -216,7 +213,6 @@ fn is_update(route: &str) -> bool {
 // Only log the comparison labels, never a document or a driver error.
 struct MismatchLog {
     word: &'static str,
-    pre: Option<&'static str>,
     route: &'static str,
     update: bool,
     create: Option<Arc<Create>>,
@@ -245,7 +241,7 @@ impl Drop for MismatchLog {
         let row_lock = lock_word(adapter, self.detail.row_locked());
         if self.update {
             let date_sent = self.detail.date_sent();
-            tracing::info!(parent: None, route, word = self.word, pre = self.pre, reason = "none", ?fields, ?labels, row_sequence, linked_row_sequence, recheck, adapter, row_lock, date_sent, time_ms = receipt.map(|r| r.time), build = receipt.map(|r| r.build.as_str()), project_sequence = receipt.and_then(|r| r.project), database_sequence = receipt.and_then(|r| r.database), table_sequence = receipt.and_then(|r| r.table), correlation = receipt.and_then(|r| r.correlation.as_deref()), "database update readback");
+            tracing::info!(parent: None, route, word = self.word, reason = "none", ?fields, ?labels, row_sequence, linked_row_sequence, recheck, adapter, row_lock, date_sent, time_ms = receipt.map(|r| r.time), build = receipt.map(|r| r.build.as_str()), project_sequence = receipt.and_then(|r| r.project), database_sequence = receipt.and_then(|r| r.database), table_sequence = receipt.and_then(|r| r.table), correlation = receipt.and_then(|r| r.correlation.as_deref()), "database update readback");
         } else {
             tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, ?labels, row_sequence, linked_row_sequence, recheck, adapter, row_lock, time_ms = receipt.map(|r| r.time), build = receipt.map(|r| r.build.as_str()), project_sequence = receipt.and_then(|r| r.project), database_sequence = receipt.and_then(|r| r.database), table_sequence = receipt.and_then(|r| r.table), correlation = self.create.as_ref().map(|c| c.key.as_str()), "database create readback");
         }
@@ -255,7 +251,6 @@ impl Drop for MismatchLog {
 /// One owner from commit through flush and detached verification. A dropped
 /// response, aborted task or early return must still close the accounting.
 struct Outcome {
-    pre: Option<&'static str>,
     route: &'static str,
     /// Whether the row was updated. A transaction's route does not tell.
     update: bool,
@@ -296,9 +291,8 @@ impl Outcome {
             && matches!(snapshot.engine(), "mysql" | "mariadb" | "sqlite");
         let word = match utopia_async::timeout(Duration::from_secs(2), snapshot.diagnose_retaining_missing()).await {
             Ok(Ok((Verdict::Match, _, _))) => "match",
-            Ok(Ok((verdict @ (Verdict::Mismatch | Verdict::SameDate | Verdict::DriftPreserved), Some(detail), _))) => {
+            Ok(Ok((verdict @ (Verdict::Mismatch | Verdict::SameDate), Some(detail), _))) => {
                 let word = match verdict {
-                    Verdict::DriftPreserved => "drift-preserved",
                     Verdict::SameDate => "same-date",
                     _ => "mismatch",
                 };
@@ -309,7 +303,6 @@ impl Outcome {
                     route: self.route,
                     update: self.update,
                     word,
-                    pre: self.pre,
                     create: self.create.take(),
                     receipt: self.receipt.take(),
                     detail,
@@ -339,9 +332,7 @@ impl Outcome {
                 if proven && result == "absent" { "gone" } else { "missing" }
             }
             Ok(Ok((Verdict::Missing, _, _))) => "missing",
-            Ok(Ok((Verdict::Mismatch | Verdict::SameDate | Verdict::DriftPreserved, None, _)))
-            | Ok(Err(_))
-            | Err(_) => "error",
+            Ok(Ok((Verdict::Mismatch | Verdict::SameDate, None, _))) | Ok(Err(_)) | Err(_) => "error",
         };
         self.skip = None;
         self.record(word, "none");
@@ -363,7 +354,7 @@ impl Outcome {
         let receipt = self.receipt.as_ref().and_then(|slot| slot.get());
         let row = receipt.and_then(|r| r.row);
         if self.update {
-            tracing::info!(parent: None, route = self.route, word, pre = self.pre, reason, row_sequence = row, time_ms = receipt.map(|r| r.time), build = receipt.map(|r| r.build.as_str()), project_sequence = receipt.and_then(|r| r.project), database_sequence = receipt.and_then(|r| r.database), table_sequence = receipt.and_then(|r| r.table), correlation = receipt.and_then(|r| r.correlation.as_deref()), "database update readback");
+            tracing::info!(parent: None, route = self.route, word, reason, row_sequence = row, time_ms = receipt.map(|r| r.time), build = receipt.map(|r| r.build.as_str()), project_sequence = receipt.and_then(|r| r.project), database_sequence = receipt.and_then(|r| r.database), table_sequence = receipt.and_then(|r| r.table), correlation = receipt.and_then(|r| r.correlation.as_deref()), "database update readback");
         } else {
             // A tracked create names its row only if no linked row can be the missing one.
             let row_sequence = self.row_sequence.or(row.filter(|_| self.create.is_none()));
@@ -432,7 +423,6 @@ mod receipts {
             correlation: None,
         });
         let outcome = |route: &'static str, create: Option<Arc<Create>>| Outcome {
-            pre: None,
             route,
             update: is_update(route),
             counter: MemoryTelemetry::new().counter("test", None, None),

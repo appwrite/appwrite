@@ -212,8 +212,10 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                     // The line names the engine and says no row was read first for an insert.
                     assert!(line.contains(r#"adapter="sqlite""#) && line.contains(r#"row_lock="none""#), "{line}");
                     assert!(!line.contains("Third") && !line.contains("stored-marker") && !line.contains("another"));
-                    if let Some(drift) = logs.lines().find(|line| line.contains("drift-preserved")) {
-                        assert!(drift.contains("updateRow") && drift.contains(r#"pre="drift""#));
+                    if let Some(drift) =
+                        logs.lines().find(|line| line.contains("database update readback") && line.contains("mismatch"))
+                    {
+                        assert!(drift.contains("updateRow"));
                         assert!(drift.contains("grant_rows") && drift.contains("unchanged"));
                         assert!(!drift.contains("grant-marker") && !drift.contains("prior"));
                         // The line carries the receipt of its write.
@@ -266,15 +268,9 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
         ] {
             let labels = vec![("operation".into(), operation.into())];
             assert_eq!(eligible().iter().filter(|p| p.attributes == labels).count(), count);
-            let mismatches = usize::from(probe && operation == "createRow");
+            let mismatches = usize::from(probe && (operation == "createRow" || operation == "updateRow"));
             assert_eq!(count_outcomes(&telemetry, operation, "mismatch", "none"), mismatches);
-            let preserved = usize::from(probe && operation == "updateRow");
-            assert_eq!(count_outcomes(&telemetry, operation, "drift-preserved", "none"), preserved);
-            assert_eq!(
-                count_outcomes(&telemetry, operation, word, reason),
-                count - mismatches - preserved,
-                "{operation} {word}"
-            );
+            assert_eq!(count_outcomes(&telemetry, operation, word, reason), count - mismatches, "{operation} {word}");
         }
         if rate == 1.0 {
             // A missing encrypted column in both response and storage must not
@@ -683,7 +679,7 @@ async fn permission_change_with_preserved_date_is_a_mismatch() {
         result.unwrap();
         let original = db.get_document(table, id, vec![], false).await.unwrap();
         match verdict {
-            Verdict::DriftPreserved | Verdict::SameDate => unreachable!("insert snapshots have no locked pre-image"),
+            Verdict::SameDate => unreachable!("an insert is never judged same date"),
             Verdict::Match => {}
             Verdict::Mismatch if id == "dates" => {
                 let edit = format!(
