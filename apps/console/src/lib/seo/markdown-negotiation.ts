@@ -24,6 +24,9 @@ function quality(accept: string, type: string): number {
   return best
 }
 
+/** Set by the middleware from the original `Accept`, before it is rewritten. */
+export const PREFERS_MARKDOWN_HEADER = 'x-prefers-markdown'
+
 /** True when the client ranks text/markdown above text/html (RFC 9110 §12.5.1). */
 export function prefersMarkdown(accept: string | null): boolean {
   if (!accept) return false

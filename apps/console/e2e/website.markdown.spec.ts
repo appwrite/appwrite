@@ -491,3 +491,43 @@ test.describe('markdown exports (read-only)', () => {
     expect(body).toMatch(/\(https?:\/\/[^\s)]+\/blog\/post\/[^\s)]+\.md\)/)
   })
 })
+test.describe('docs Accept: text/markdown negotiation', () => {
+  const markdown = { Accept: 'text/markdown, text/html;q=0.5' }
+
+  for (const path of ['/docs', '/docs/apis/graphql']) {
+    test(`serves Markdown for ${path}`, async ({ request }) => {
+      const response = await request.get(path, { headers: markdown })
+
+      expect(response.status()).toBe(200)
+      expect(response.headers()['content-type']).toContain('text/markdown')
+      expect(response.headers()['vary']).toContain('Accept')
+      expect(response.headers()['link']).toContain('rel="canonical"')
+    })
+  }
+
+  test('keeps HTML for browsers', async ({ request }) => {
+    const response = await request.get('/docs/apis/graphql', {
+      headers: { Accept: 'text/html' },
+    })
+
+    expect(response.headers()['content-type']).toContain('text/html')
+    expect(response.headers()['vary']).toContain('Accept')
+  })
+
+  test('falls back to HTML without a Markdown export', async ({ request }) => {
+    const response = await request.get('/docs/quick-starts', {
+      headers: markdown,
+    })
+
+    expect(response.status()).toBe(200)
+    expect(response.headers()['content-type']).toContain('text/html')
+  })
+
+  test('honors a low Markdown quality', async ({ request }) => {
+    const response = await request.get('/docs/apis/graphql', {
+      headers: { Accept: 'text/markdown;q=0.05' },
+    })
+
+    expect(response.headers()['content-type']).toContain('text/markdown')
+  })
+})

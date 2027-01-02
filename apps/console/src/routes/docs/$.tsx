@@ -8,6 +8,8 @@ import { respondWithPrebuiltOrRuntime } from '@/lib/seo/export-response'
 import { generateDocsLlmsTxt } from '@/lib/seo/llms-content'
 import { trackServerPageview } from '@/lib/server-analytics'
 import { getDocsRouteHead } from '@/lib/docs/route-meta'
+import { PREFERS_MARKDOWN_HEADER } from '@/lib/seo/markdown-negotiation'
+import { MARKETING_SITE_ORIGIN } from '@/lib/marketing/urls'
 import {
   getDocsArticleSchema,
   getDocsBreadcrumbSchema,
@@ -34,38 +36,53 @@ export const Route = createFileRoute('/docs/$')({
           )
         }
 
-        if (!splat.endsWith('.md')) {
+        // A page URL that prefers Markdown gets the same export as its `.md` URL.
+        const isMarkdownUrl = splat.endsWith('.md')
+        if (
+          !isMarkdownUrl &&
+          request.headers.get(PREFERS_MARKDOWN_HEADER) !== '1'
+        ) {
           return next()
         }
 
-        const slug = splat.slice(0, -3)
+        const slug = isMarkdownUrl
+          ? splat.slice(0, -3)
+          : splat.replace(/\/+$/, '')
+
         // Match the HTML route: partners and analytics docs stay available on
         // the server until the client can apply a local override. A hard 404
         // here made `/docs/partners/...md` fail while the page itself rendered.
         // Zero and Beep docs follow the server flag: a Markdown export has no
         // client to apply an override, so it would publish them before launch.
-        if (
-          isFeatureGatedDocsSlugHidden(slug, {
-            deferPartnersOnServer: true,
-            deferAnalyticsOnServer: true,
-          })
-        ) {
-          return new Response('Not found', { status: 404 })
-        }
+        const isHidden = isFeatureGatedDocsSlugHidden(slug, {
+          deferPartnersOnServer: true,
+          deferAnalyticsOnServer: true,
+        })
+        const markdown = isHidden ? null : await getDocsMarkdownExport(slug)
 
-        const markdown = await getDocsMarkdownExport(slug)
         if (!markdown) {
-          return new Response('Not found', { status: 404 })
+          // A page URL falls back to HTML, which also keeps redirects working.
+          return isMarkdownUrl
+            ? new Response('Not found', { status: 404 })
+            : next()
         }
 
         trackServerPageview(request)
 
-        return new Response(markdown, {
-          headers: {
-            'Content-Type': 'text/markdown; charset=utf-8',
-            'Cache-Control': 'public, max-age=3600',
-          },
+        const headers = new Headers({
+          'Content-Type': 'text/markdown; charset=utf-8',
+          'Cache-Control': isMarkdownUrl ? 'public, max-age=3600' : 'no-store',
         })
+        if (!isMarkdownUrl) {
+          // Not cached: a CDN that ignores `Vary` could serve this to browsers.
+          headers.set('Vary', 'Accept')
+          headers.set(
+            'Link',
+            `<${MARKETING_SITE_ORIGIN}/docs/${slug}>; rel="canonical"`,
+          )
+        }
+
+        return new Response(markdown, { headers })
       },
     },
   },
