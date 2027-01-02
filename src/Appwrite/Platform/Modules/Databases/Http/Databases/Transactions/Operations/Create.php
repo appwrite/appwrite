@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Databases\Http\Databases\Transactions\Operations;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Databases\RelatedCollections;
 use Appwrite\Databases\TransactionState;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Databases\Http\Databases\Transactions\Action;
@@ -124,7 +125,7 @@ class Create extends Action
             );
         }
 
-        $databases = $collections = $dbsForDatabases = $staged = [];
+        $databases = $collections = $dbsForDatabases = $related = $staged = [];
         foreach ($operations as $operation) {
             // The commit stores the ID a create names as it is staged, so `unique()` gets its generated ID here.
             if ($operation['action'] === 'create' && ($operation[$this->getResourceId()] ?? null) === CustomId::UNIQUE) {
@@ -237,6 +238,11 @@ class Create extends Action
                         if (!$authorization->isValid(new Input(PermissionType::Delete, $permissions))) {
                             throw new Exception(Exception::USER_UNAUTHORIZED);
                         }
+                    }
+
+                    if (\in_array($operation['action'], ['create', 'update', 'upsert']) && \is_array($operation['data'] ?? null)) {
+                        $related[$database->getId()] ??= new RelatedCollections($dbForProject, $database, $this->getParentNotFoundException());
+                        $related[$database->getId()]->assertData($collection, $operation['data'], creates: $operation['action'] === 'create');
                     }
 
                     if ($operation['action'] !== 'delete') {

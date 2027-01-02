@@ -102,6 +102,9 @@ class Get extends Action
             throw new Exception(Exception::GENERAL_QUERY_INVALID, $e->getMessage());
         }
 
+        $related = $this->relatedCollections($dbForProject, $database, $isAPIKey || $isPrivilegedUser);
+        $related?->assertQueries($collection, $queries);
+
         try {
             $selects = Query::groupByType($queries)->selections;
             $collectionTableId = 'database_' . $database->getSequence() . '_collection_' . $collection->getSequence();
@@ -134,6 +137,8 @@ class Get extends Action
         if ($document->isEmpty()) {
             throw new Exception($this->getNotFoundException(), params: [$documentId]);
         }
+
+        $related?->strip($collection, $document);
 
         $reads = $operations->reads([$document]);
         $usage

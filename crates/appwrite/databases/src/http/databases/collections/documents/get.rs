@@ -17,8 +17,10 @@ use appwrite_core::{Error, Result, ok, params};
 use crate::api::{self};
 use crate::http::database_fields::Field;
 use crate::metadata::{Graph, Metadata};
+use crate::related;
 use crate::transaction::{self, Read, Staged};
 use crate::unported::Unported;
+use crate::write::Catalog;
 use crate::{Api, DOCUMENTS_READ, GROUPS, LABELS, model};
 
 /// `APP_LIMIT_ARRAY_ELEMENT_SIZE`.
@@ -152,6 +154,11 @@ pub(crate) async fn read(
     let queries = Query::parse_queries(&queries, false)?;
     if queries.iter().any(|query| query.method().is_join()) {
         return Err(context.refuse(Unported::Join));
+    }
+    if !api::trusted(context) {
+        let mut catalog = Catalog::new(&db, &parents);
+        let queries = queries.iter().map(|query| &**query).collect();
+        related::check_queries(api, parents.collection.clone(), queries, &mut catalog).await?;
     }
     let selects = Query::group_by_type(&queries)?.selections;
     // A read within a transaction is served here when it names no queries and the collection

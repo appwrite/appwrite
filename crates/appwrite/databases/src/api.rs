@@ -409,7 +409,7 @@ pub(crate) async fn load_collection(
 }
 
 /// `getAttribute('enabled', false)`, as PHP's `!` reads it.
-fn enabled(document: &Document) -> bool {
+pub(crate) fn enabled(document: &Document) -> bool {
     document.get("enabled").is_some_and(Value::truthy)
 }
 

@@ -7,6 +7,7 @@ use crate::http::database_fields::{DocumentData, DocumentPermissions};
 use crate::http::databases::collections::documents::get::TransactionId;
 use crate::metadata::{Graph, Metadata};
 use crate::model;
+use crate::related;
 use crate::staging;
 use crate::unported::Unported;
 use crate::write::{self, Catalog, Refusals};
@@ -142,7 +143,7 @@ async fn save_document(
     let databases_db = write::open_write_database(context, &parents.database).await?;
     let graph = Graph::load(&db, &parents, true).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
-    databases_db.add_hook(Hook::decorator(metadata))?;
+    databases_db.add_hook(Hook::decorator(metadata.clone()))?;
 
     if operation == Operation::Upsert && databases_db.adapter().upserts().is_none() {
         return Err(context.refuse(Unported::UpsertAdapter));
@@ -191,6 +192,9 @@ async fn save_document(
         data.set(key("$permissions"), list(permissions.iter().map(|p| Value::from(p.as_str()))));
     }
     let mut catalog = Catalog::new(&db, &parents);
+    if !privileged {
+        related::check_data(api, parents.collection.clone(), &data, false, &mut catalog).await?;
+    }
     write::prepare(api, &mut data, parents.collection.clone(), &mut catalog, privileged).await?;
     write::remove_readonly(api, &mut data, privileged);
     let new_document = Document::new(data.clone())?;
@@ -341,11 +345,14 @@ async fn save_document(
         }
     };
 
-    let updated = if operation == Operation::Upsert && updated.is_empty() {
+    let mut updated = if operation == Operation::Upsert && updated.is_empty() {
         databases_db.get_document(&parents.table, &document_id, Vec::new(), false).await?
     } else {
         updated
     };
+    if !privileged {
+        metadata.strip(&parents.table, &mut updated);
+    }
     let updated_id = updated.id().to_owned();
     let (mut response, payload) = model::render_written(context.render(), api, updated)?;
     if let Some((commit, slot, snapshot)) = readback {

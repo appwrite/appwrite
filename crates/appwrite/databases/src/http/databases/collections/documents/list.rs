@@ -34,8 +34,10 @@ use crate::http::database_fields::Field;
 use crate::list_cache::{self, ListCache};
 use crate::metadata::{Graph, Metadata};
 use crate::model::{self, Kind};
+use crate::related;
 use crate::transaction::{self, Staged};
 use crate::unported::{TimingOut, Unported};
+use crate::write::Catalog;
 use crate::{Api, DOCUMENTS_READ, GROUPS, LABELS};
 
 params! { Params {
@@ -180,6 +182,12 @@ pub(crate) async fn list(
         .map_err(|e| tagged(context, api, Stage::Parent, e))?;
 
     let mut queries = Query::parse_queries(&queries, false)?;
+    // Before the list cache, which can hold what was read while a related collection was enabled.
+    if !api::trusted(context) {
+        let mut catalog = Catalog::new(&db, &parents);
+        let queries = queries.iter().map(|query| &**query).collect();
+        related::check_queries(api, parents.collection.clone(), queries, &mut catalog).await?;
+    }
     let Some(databases_db) =
         context.databases_db(&parents.database).await.map_err(|e| tagged(context, api, Stage::Tenant, e))?
     else {

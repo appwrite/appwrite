@@ -18,6 +18,7 @@ use appwrite_core::{Error, ErrorType, Result};
 
 use crate::api;
 use crate::metadata::{Graph, Metadata};
+use crate::related;
 use crate::staging;
 use crate::unported::Unported;
 use crate::write::{self, Catalog, Refusals, WRITE_LIMITS};
@@ -209,13 +210,16 @@ pub(crate) async fn create(context: &mut ActionContext<'_>, api: Api, creation: 
     let databases_db = write::open_write_database(context, &parents.database).await?;
     let graph = Graph::load(&db, &parents, true).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
-    databases_db.add_hook(Hook::decorator(metadata))?;
+    databases_db.add_hook(Hook::decorator(metadata.clone()))?;
 
     let privileged = api::trusted(context);
     data.set(key("$collection"), Value::from(parents.collection.id()));
     let id = if document_id == "unique()" { appwrite_core::database::unique_id() } else { document_id.clone() };
     data.set(key("$id"), Value::from(id.as_str()));
     let mut catalog = Catalog::new(&db, &parents);
+    if !privileged {
+        related::check_data(api, parents.collection.clone(), &data, true, &mut catalog).await?;
+    }
     write::prepare(api, &mut data, parents.collection.clone(), &mut catalog, privileged).await?;
     write::remove_readonly(api, &mut data, privileged);
     let mut document = Document::new(data)?;
@@ -332,7 +336,10 @@ pub(crate) async fn create(context: &mut ActionContext<'_>, api: Api, creation: 
             return Err(refusals.answer(error).await);
         }
     };
-    let created = created.remove(0);
+    let mut created = created.remove(0);
+    if !privileged {
+        metadata.strip(&parents.table, &mut created);
+    }
 
     let database_sequence = parents.database_sequence();
     context.resource_metric(api.writes_metric(), writes.max(1), "database", parents.database.id(), &database_sequence);

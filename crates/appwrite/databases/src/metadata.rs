@@ -8,7 +8,7 @@
 //! `relatedCollection`, over the database's collections ([`Graph::load`]). The decorator then
 //! reads no database while the read holds its connection.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
@@ -20,12 +20,15 @@ use utopia_database::value::{Ext, to_text};
 use utopia_database::{Collection, Database, Document, Result, Value};
 
 use crate::api::Parents;
+use crate::related;
 
 /// A relationship attribute: its key and the internal ID of the collection it relates to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Relationship {
     key: String,
     related: String,
+    /// [`related::links_on_related`].
+    links_on_related: bool,
 }
 
 /// The collections a read can reach through relationships, by their internal IDs
@@ -34,6 +37,8 @@ struct Relationship {
 pub(crate) struct Graph {
     public_ids: HashMap<String, String>,
     relationships: HashMap<String, Vec<Relationship>>,
+    /// The disabled ones, by their internal IDs.
+    disabled: HashSet<String>,
 }
 
 impl Graph {
@@ -59,7 +64,7 @@ impl Graph {
         let mut graph = Graph::default();
         // Relationships by the public ID of the collection they relate to, until every
         // collection is read.
-        let mut named: HashMap<String, Vec<(String, String)>> = HashMap::new();
+        let mut named: HashMap<String, Vec<(String, String, bool)>> = HashMap::new();
         let mut seen = vec![parents.collection.id().to_owned()];
         // One depth at a time: the collections a depth relates to are read at the same time, as
         // many as the database's fan-out allows (each holds at most one connection, on a miss).
@@ -70,6 +75,9 @@ impl Graph {
             for collection in &level {
                 let internal = table(collection);
                 graph.public_ids.insert(internal.clone(), collection.id().to_owned());
+                if !related::is_enabled(collection) {
+                    graph.disabled.insert(internal.clone());
+                }
                 let mut relationships = Vec::new();
                 for attribute in collection.documents("attributes").unwrap_or_default() {
                     if !matches!(attribute.get("type"), Some(Value::Str(kind)) if kind.as_bytes() == b"relationship") {
@@ -83,7 +91,12 @@ impl Graph {
                         seen.push(related.clone());
                         reads.push(related.clone());
                     }
-                    relationships.push((attribute.get("key").map(to_text).unwrap_or_default(), related));
+                    let links_on_related = related::links_on_related(&attribute);
+                    relationships.push((
+                        attribute.get("key").map(to_text).unwrap_or_default(),
+                        related,
+                        links_on_related,
+                    ));
                 }
                 named.insert(internal, relationships);
             }
@@ -113,8 +126,12 @@ impl Graph {
             .map(|(collection, relationships)| {
                 let relationships = relationships
                     .into_iter()
-                    .filter_map(|(key, related)| {
-                        tables.get(related.as_str()).map(|table| Relationship { key, related: (*table).to_owned() })
+                    .filter_map(|(key, related, links_on_related)| {
+                        tables.get(related.as_str()).map(|table| Relationship {
+                            key,
+                            related: (*table).to_owned(),
+                            links_on_related,
+                        })
                     })
                     .collect();
                 (collection, relationships)
@@ -198,6 +215,30 @@ impl Metadata {
             }
         }
         operations
+    }
+
+    /// `RelatedCollections::strip()`: leaves the documents of disabled related collections out of
+    /// `document`, a document of `table` a write answers with. It reads nothing, so it cannot
+    /// fail once the write is stored.
+    pub(crate) fn strip(&self, table: &str, document: &mut Document) {
+        for relationship in self.graph.relationships(table) {
+            let Some(value) = document.get_mut(&relationship.key) else {
+                continue;
+            };
+            if self.graph.disabled.contains(&relationship.related) {
+                related::strip(value, relationship.links_on_related);
+                continue;
+            }
+            let mut nested = |relation: &mut Value| {
+                if let Value::Ext(Ext::Document(relation)) = relation {
+                    self.strip(&relationship.related, relation);
+                }
+            };
+            match value {
+                Value::Array(relations) => relations.for_each_value_mut(&mut nested),
+                relation => nested(relation),
+            }
+        }
     }
 
     /// `decorateRelationships()`: stamps the related documents of `document`, a document of

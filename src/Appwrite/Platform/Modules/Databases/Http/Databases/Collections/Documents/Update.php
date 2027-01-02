@@ -184,6 +184,8 @@ class Update extends Action
         if ($callerProvidedPermissions) {
             $data['$permissions'] = $permissions;
         }
+        $related = $this->relatedCollections($dbForProject, $database, $isAPIKey || $isPrivilegedUser);
+        $related?->assertData($collection, $data);
         $data = $this->prepareRelationships($data, $collection, $dbForProject, $database, $isAPIKey || $isPrivilegedUser, $transactionId !== null);
         $data = $this->removeReadonlyAttributes($data, $isAPIKey || $isPrivilegedUser);
         $newDocument = new Document($data);
@@ -257,6 +259,8 @@ class Update extends Action
                 ...$data
             ]);
 
+            $related?->strip($collection, $mockDocument);
+
             $queueForEvents->reset();
 
             $response
@@ -299,6 +303,8 @@ class Update extends Action
         } catch (LimitException $e) {
             throw new Exception($this->getLimitException(), $e->getMessage());
         }
+
+        $related?->strip($collection, $document);
 
         $response->dynamic($document, $this->getResponseModel());
 

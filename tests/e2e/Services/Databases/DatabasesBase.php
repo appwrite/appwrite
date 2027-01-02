@@ -1673,6 +1673,143 @@ trait DatabasesBase
     }
 
     /**
+     * A disabled collection answers a client that reaches it through a relationship as it answers one that names it.
+     * API keys and privileged users keep their access, as they do when they name it.
+     */
+    public function testDisabledCollectionIsNotReachedThroughRelationships(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->markTestSkipped('Adapter does not support relationships');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $permissions = [Permission::read(Role::any()), Permission::create(Role::any()), Permission::update(Role::any())];
+        $ids = [];
+        foreach (['posts', 'authors'] as $name) {
+            $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $this->getServerHeaders(), [
+                $this->getContainerIdParam() => Id::unique(),
+                'name' => $name,
+                'permissions' => $permissions,
+                $this->getSecurityParam() => false,
+            ]);
+            $this->assertSame(201, $container['headers']['status-code']);
+            $ids[$name] = $container['body']['$id'];
+            $attribute = $this->createAttribute($databaseId, $ids[$name], 'string', ['key' => 'name', 'size' => 128, 'required' => false]);
+            $this->assertSame(202, $attribute['headers']['status-code']);
+            $this->waitForAttribute($databaseId, $ids[$name], 'name');
+        }
+        $relationship = $this->createAttribute($databaseId, $ids['posts'], 'relationship', [
+            $this->getRelatedIdParam() => $ids['authors'],
+            'type' => RelationshipType::ManyToOne->value,
+            'key' => 'author',
+            'twoWay' => false,
+            'onDelete' => RelationshipDeleteAction::SetNull->value,
+        ]);
+        $this->assertSame(202, $relationship['headers']['status-code']);
+        $this->waitForAttribute($databaseId, $ids['posts'], 'author');
+
+        foreach ([['authors', 'alice', ['name' => 'Alice']], ['posts', 'first', ['name' => 'First', 'author' => 'alice']]] as [$name, $id, $data]) {
+            $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $ids[$name]), $this->getServerHeaders(), [
+                $this->getRecordIdParam() => $id,
+                'data' => $data,
+            ]);
+            $this->assertSame(201, $record['headers']['status-code']);
+        }
+
+        $headers = \array_merge(['content-type' => 'application/json', 'x-appwrite-project' => $this->getProject()['$id']], $this->getHeaders());
+        $posts = $this->getRecordUrl($databaseId, $ids['posts']);
+        $first = $this->getRecordUrl($databaseId, $ids['posts'], 'first');
+        $select = [Query::select(['name', 'author.*'])->toString()];
+        $cached = ['queries' => $select, 'ttl' => 3600];
+
+        foreach ([[$posts, ['queries' => $select]], [$first, ['queries' => $select]], [$posts, $cached]] as [$url, $params]) {
+            $read = $this->client->call(Client::METHOD_GET, $url, $headers, $params);
+            $this->assertSame(200, $read['headers']['status-code']);
+            $this->assertStringContainsString('Alice', \json_encode($read['body']), 'an enabled collection is read through the relationship');
+        }
+
+        $disabled = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $ids['authors']), $this->getServerHeaders(), [
+            'name' => 'authors',
+            'permissions' => $permissions,
+            'enabled' => false,
+            $this->getSecurityParam() => false,
+        ]);
+        $this->assertSame(200, $disabled['headers']['status-code']);
+        $this->assertFalse($disabled['body']['enabled']);
+
+        $client = $this->getSide() === 'client';
+        $assertRefused = function (array $response, string $message) use ($ids): void {
+            $type = $this->getRecordResource() === 'rows' ? Exception::TABLE_NOT_FOUND : Exception::COLLECTION_NOT_FOUND;
+            $this->assertSame(404, $response['headers']['status-code'], $message);
+            $this->assertSame($type, $response['body']['type'], $message);
+            $this->assertStringContainsString($ids['authors'], $response['body']['message'], $message);
+        };
+
+        foreach ([
+            'list select' => [$posts, ['queries' => $select]],
+            'get select' => [$first, ['queries' => $select]],
+            'cached list' => [$posts, $cached],
+            'filter' => [$posts, ['queries' => [Query::startsWith('author.name', 'Al')->toString()]]],
+            'nested filter' => [$posts, ['queries' => [Query::or([Query::equal('name', ['none']), Query::equal('author.name', ['Alice'])])->toString()]]],
+        ] as $case => [$url, $params]) {
+            $read = $this->client->call(Client::METHOD_GET, $url, $headers, $params);
+            if ($client) {
+                $assertRefused($read, $case);
+            } elseif ($case !== 'nested filter') {
+                $this->assertSame(200, $read['headers']['status-code'], $case);
+            }
+        }
+
+        $plain = $this->client->call(Client::METHOD_GET, $posts, $headers);
+        $this->assertSame(200, $plain['headers']['status-code'], 'the enabled collection stays readable');
+        $this->assertStringNotContainsString('Alice', \json_encode($plain['body']));
+
+        if (!$client) {
+            return;
+        }
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertSame(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+        $changed = ['author' => ['$id' => 'alice', 'name' => 'Changed']];
+        $planted = ['name' => 'New', 'author' => ['$id' => 'planted', 'name' => 'Planted']];
+        $create = [$this->getRecordIdParam() => 'second', 'data' => $planted];
+        foreach ([
+            'create' => [Client::METHOD_POST, $posts, $create],
+            'update' => [Client::METHOD_PATCH, $first, ['data' => $changed]],
+            'upsert' => [Client::METHOD_PUT, $first, ['data' => $changed]],
+            'staged create' => [Client::METHOD_POST, $posts, [...$create, 'transactionId' => $transactionId]],
+            'staged update' => [Client::METHOD_PATCH, $first, ['data' => $changed, 'transactionId' => $transactionId]],
+            'staged operation' => [Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', ['operations' => [[
+                'action' => 'create',
+                'databaseId' => $databaseId,
+                $this->getContainerIdParam() => $ids['posts'],
+                $this->getRecordIdParam() => 'second',
+                'data' => $planted,
+            ]]]],
+        ] as $case => [$method, $url, $params]) {
+            $assertRefused($this->client->call($method, $url, $headers, $params), $case);
+        }
+
+        $authors = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $ids['authors']), $this->getServerHeaders());
+        $this->assertSame(['Alice'], \array_column($authors['body'][$this->getRecordResource()], 'name'), 'no write reached the disabled collection');
+
+        foreach ([
+            'update' => [Client::METHOD_PATCH, $first, ['data' => ['name' => 'Renamed']], 200],
+            'link' => [Client::METHOD_POST, $posts, [$this->getRecordIdParam() => 'third', 'data' => ['name' => 'Third', 'author' => 'alice']], 201],
+            'read in a transaction' => [Client::METHOD_GET, $first, ['transactionId' => $transactionId], 200],
+            'list in a transaction' => [Client::METHOD_GET, $posts, ['transactionId' => $transactionId], 200],
+        ] as $case => [$method, $url, $params, $status]) {
+            $response = $this->client->call($method, $url, $headers, $params);
+            $this->assertSame($status, $response['headers']['status-code'], "{$case}: the enabled collection stays writable and readable");
+            $this->assertStringNotContainsString('Alice', \json_encode($response['body']), "{$case} leaves the related document out of its answer");
+        }
+
+        $post = $this->client->call(Client::METHOD_GET, $first, $this->getServerHeaders(), ['queries' => $select]);
+        $this->assertSame('Alice', $post['body']['author']['name'], 'the link survives a client update');
+    }
+
+    /**
      * Regression: upsert must only role-check permissions the caller **supplied**, not
      * permissions **inherited** from the existing document (parity with update). Before the
      * fix, a non-privileged user with update permission upserting a shared document whose
