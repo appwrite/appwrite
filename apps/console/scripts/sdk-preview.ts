@@ -170,7 +170,7 @@ const run = (command: string[], cwd: string) => {
 // writes are mounted, with no network and no Docker socket: this runs a branch's code.
 const MOUNTS = ['app', 'src', 'packages', 'docs', 'public']
 
-const cli = (entrypoint: string, args: string[]) =>
+const runInImage = (entrypoint: string, args: string[]) =>
   run(
     [
       'docker',
@@ -190,6 +190,8 @@ const cli = (entrypoint: string, args: string[]) =>
     REPOSITORY,
   )
 
+const cli = (args: string[]) => runInImage('php', ['app/cli.php', ...args])
+
 const readSpec = (path: string): Spec => JSON.parse(readFileSync(path, 'utf8'))
 
 function main() {
@@ -200,7 +202,7 @@ function main() {
     )
   }
 
-  cli('/usr/local/bin/appwrite-rust', [
+  runInImage('/usr/local/bin/appwrite-rust', [
     'specs',
     '--version=latest',
     '--mode=normal',
@@ -219,8 +221,7 @@ function main() {
   console.log(`This branch: ${count(branch)}`)
   console.log(`Preview: ${count(preview)}`)
 
-  cli('php', [
-    'app/cli.php',
+  cli([
     'sdks',
     '--platform=console',
     '--sdk=web',

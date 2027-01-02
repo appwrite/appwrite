@@ -48,9 +48,7 @@ class SDKs extends Action
     public static function getPlatforms(): array
     {
         return [
-            APP_SDK_PLATFORM_CLIENT,
-            APP_SDK_PLATFORM_SERVER,
-            APP_SDK_PLATFORM_CONSOLE,
+            ...Specs::getPlatforms(),
             APP_SDK_PLATFORM_STATIC,
         ];
     }
