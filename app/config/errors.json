@@ -1693,6 +1693,31 @@
         "description": "A video profile with the same ID, or the same width, height, bitrates, and codec, already exists.",
         "code": 409
     },
+    "video_drm_provider_not_found": {
+        "name": "video_drm_provider_not_found",
+        "description": "Video DRM provider with the requested ID could not be found.",
+        "code": 404
+    },
+    "video_drm_provider_already_exists": {
+        "name": "video_drm_provider_already_exists",
+        "description": "A video DRM provider with the same ID or of the same type already exists. A project connects one provider of each type.",
+        "code": 409
+    },
+    "video_drm_provider_incorrect_type": {
+        "name": "video_drm_provider_incorrect_type",
+        "description": "Video DRM provider with the requested ID is of the incorrect type. Use the update route of the provider's own type.",
+        "code": 400
+    },
+    "video_drm_provider_missing_credentials": {
+        "name": "video_drm_provider_missing_credentials",
+        "description": "The video DRM provider cannot be enabled until everything its type needs has been given.",
+        "code": 400
+    },
+    "video_drm_provider_conflict": {
+        "name": "video_drm_provider_conflict",
+        "description": "Another enabled video DRM provider already licenses one of the same DRM systems. Disable it first.",
+        "code": 409
+    },
     "video_codec_disabled": {
         "name": "video_codec_disabled",
         "description": "The requested video codec is not enabled on this instance.",
@@ -1757,6 +1782,36 @@
         "name": "video_timeline_in_progress",
         "description": "Cannot delete a video while its timeline is being generated. Wait for the job to finish, or wait until a stuck timeline is older than the retention window.",
         "code": 409
+    },
+    "video_protection_output_unsupported": {
+        "name": "video_protection_output_unsupported",
+        "description": "A protected video cannot be packaged as HLS, whose segments are MPEG-TS. Create a CMAF rendition instead; HLS players read it too.",
+        "code": 400
+    },
+    "video_protection_unavailable": {
+        "name": "video_protection_unavailable",
+        "description": "No enabled video DRM provider can license this video for the requested DRM system. Connect and enable a provider in the project settings.",
+        "code": 409
+    },
+    "video_protection_in_use": {
+        "name": "video_protection_in_use",
+        "description": "The protection of a video cannot change while it has renditions. Delete its renditions first, then change the protection and create them again.",
+        "code": 409
+    },
+    "video_key_not_found": {
+        "name": "video_key_not_found",
+        "description": "The video has no encryption key for this output yet. Licences can be requested once a rendition of the output is ready.",
+        "code": 404
+    },
+    "video_license_not_valid": {
+        "name": "video_license_not_valid",
+        "description": "The licence request is not valid. Send the request body exactly as the device's DRM module wrote it.",
+        "code": 400
+    },
+    "video_license_failed": {
+        "name": "video_license_failed",
+        "description": "The DRM provider refused or failed the licence request. Check the provider's credentials and endpoint.",
+        "code": 424
     },
     "review_not_found": {
         "name": "review_not_found",

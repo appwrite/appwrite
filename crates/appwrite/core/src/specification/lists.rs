@@ -135,6 +135,7 @@ pub fn general_and_list_models() -> Models {
     models.insert("videoList".into(), list("Videos List", "videos", "video"));
     models.insert("videoCodecList".into(), list("Video Codecs List", "codecs", "videoCodec"));
     models.insert("videoProfileList".into(), list("Video Profiles List", "profiles", "videoProfile"));
+    models.insert("videoDrmProviderList".into(), list("Video DRM Providers List", "providers", "videoDrmProvider"));
     models.insert("videoRenditionList".into(), list("Video Renditions List", "renditions", "videoRendition"));
     models.insert("videoCaptionList".into(), list("Video Captions List", "captions", "videoCaption"));
     models.insert("teamList".into(), list("Teams List", "teams", "team"));

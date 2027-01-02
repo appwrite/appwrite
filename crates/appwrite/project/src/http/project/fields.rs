@@ -66,6 +66,17 @@ pub(super) enum Field {
     PrivateKey,
     MicrosoftPrompt,
     KakaoPrompt,
+    VideoDrmProviderEnabled,
+    CommunicationKeyId,
+    UpdatedCommunicationKeyId,
+    CommunicationKey,
+    UpdatedCommunicationKey,
+    LicenceEndpoint,
+    UpdatedLicenceEndpoint,
+    FairplayCertificate,
+    UpdatedFairplayCertificate,
+    LicenceDuration,
+    UpdatedLicenceDuration,
 }
 
 impl Parameter for Field {
@@ -213,6 +224,29 @@ impl Parameter for Field {
             }
             Self::KakaoPrompt => {
                 json!({"validator":"WhiteList","default":null,"optional":true,"nullable":true,"arrayMax":4,"values":["none","login","create","select_account"],"strict":true,"enum":{"name":"ProjectOAuth2KakaoPrompt"}})
+            }
+            Self::VideoDrmProviderEnabled => {
+                json!({"validator":"Boolean","default":true,"optional":true,"loose":false})
+            }
+            Self::CommunicationKeyId => json!({"validator":"Text","default":"","max":36,"min":36}),
+            Self::UpdatedCommunicationKeyId => {
+                json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":36,"min":0})
+            }
+            Self::CommunicationKey => json!({"validator":"Text","default":"","max":44,"min":44}),
+            Self::UpdatedCommunicationKey => {
+                json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":44,"min":0})
+            }
+            Self::LicenceEndpoint => json!({"validator":"Text","default":"","optional":true,"max":2048,"min":0}),
+            Self::UpdatedLicenceEndpoint => {
+                json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":2048,"min":0})
+            }
+            Self::FairplayCertificate => json!({"validator":"Text","default":"","optional":true,"max":8192,"min":0}),
+            Self::UpdatedFairplayCertificate => {
+                json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":8192,"min":0})
+            }
+            Self::LicenceDuration => json!({"validator":"Range","default":0,"optional":true,"min":0,"max":31536000}),
+            Self::UpdatedLicenceDuration => {
+                json!({"validator":"Range","default":null,"optional":true,"nullable":true,"min":0,"max":31536000})
             }
         }
     }

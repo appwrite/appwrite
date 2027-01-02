@@ -6,6 +6,7 @@ params! { Params {
     file_id: param!("fileId", Uid, "Source file unique ID."),
     name: param!("name", Text(2048, ""), "Video name. Defaults to the source file name. Max length: 2048 chars."),
     permissions: param!("permissions", VideoPermissions, "An array of permission strings. By default, only the current user is granted all permissions. [Learn more about permissions](https://appwrite.io/docs/permissions)."),
+    protection: param!("protection", ProtectionChoice, "How the video is protected. `drm` encrypts its renditions, which then play only with a licence from one of the project's video DRM providers. Only API keys and console users can protect a video."),
 } }
 
 pub const ROUTE: Route = route!(
@@ -34,7 +35,7 @@ fn is_source(mime: &str) -> bool {
 }
 
 async fn action(context: &mut Context) -> Result<Response> {
-    let Params { video_id, bucket_id, file_id, name, permissions } = Params::read(context)?;
+    let Params { video_id, bucket_id, file_id, name, permissions, protection: protected } = Params::read(context)?;
     let file = access::file(context, &bucket_id, &file_id).await?;
     if !is_source(&file.string_or_empty("mimeType")) {
         return Err(Error::new(ErrorType::VideoNotValid));
@@ -52,6 +53,14 @@ async fn action(context: &mut Context) -> Result<Response> {
         None => Vec::new(),
     };
     access::check_roles(context, &permissions)?;
+    // Protection decides what the project's providers are asked to license, so it is the project's
+    // call, like creating a rendition.
+    if protected != protection::NONE && !access::trusted(context) {
+        return Err(Error::with_message(
+            ErrorType::UserUnauthorized,
+            "Only API keys and console users can protect a video.",
+        ));
+    }
 
     // Any signed-in user may create videos, so each is counted on their own: one cannot spend the
     // budget the project's servers share, or lock every other user out.
@@ -73,6 +82,11 @@ async fn action(context: &mut Context) -> Result<Response> {
     video.put("captionsExtracted", Value::Bool(false));
     video.put("timelineStatus", Value::from(status::PENDING));
     video.put("search", Value::from(format!("{} {name}", file.id()).as_str()));
+    // Written only when set: a project whose database has no such attribute yet keeps creating
+    // videos in the clear.
+    if protected != protection::NONE {
+        video.put("protection", Value::from(protected.as_str()));
+    }
 
     let db = context.db()?;
     context.commit();

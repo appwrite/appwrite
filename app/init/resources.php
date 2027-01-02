@@ -41,6 +41,7 @@ use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\InstallationTokens;
 use Appwrite\Vcs\RepositoryWebhooks;
+use Appwrite\Video\Provider as VideoDrmProvider;
 use Executor\Executor;
 use OpenRuntimes\Orchestrator\Jobs;
 use Psr\Http\Client\ClientInterface;
@@ -62,6 +63,7 @@ use Utopia\Database\Validator\Authorization;
 use Utopia\DI\Container;
 use Utopia\DNS\Lookup\Recursive;
 use Utopia\DSN\DSN;
+use Utopia\Http\Http;
 use Utopia\Messaging\Adapter\SMS as SMSAdapter;
 use Utopia\Pools\Adapter\Swoole as SwoolePoolAdapter;
 use Utopia\Pools\Group;
@@ -139,6 +141,8 @@ $container->set('publicHostname', function () {
 }, []);
 
 $container->set('publicURL', fn (PublicHostname $publicHostname) => new PublicURL($publicHostname), ['publicHostname']);
+
+$container->set('videoDrmProvider', fn () => new VideoDrmProvider(Http::isDevelopment()), []);
 
 $container->set('deploymentHostname', fn () => new DeploymentHostname(
     System::getEnv('_APP_DOMAIN', ''),

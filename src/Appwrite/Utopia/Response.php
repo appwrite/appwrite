@@ -168,6 +168,8 @@ class Response extends SwooleResponse
     public const MODEL_VIDEO_CODEC_LIST = 'videoCodecList';
     public const MODEL_VIDEO_PROFILE = 'videoProfile';
     public const MODEL_VIDEO_PROFILE_LIST = 'videoProfileList';
+    public const MODEL_VIDEO_DRM_PROVIDER = 'videoDrmProvider';
+    public const MODEL_VIDEO_DRM_PROVIDER_LIST = 'videoDrmProviderList';
     public const MODEL_VIDEO_RENDITION = 'videoRendition';
     public const MODEL_VIDEO_RENDITION_LIST = 'videoRenditionList';
     public const MODEL_VIDEO_CAPTION = 'videoCaption';

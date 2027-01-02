@@ -527,6 +527,15 @@ fn video() -> Model {
         json!([]),
     );
     model.rules["renditions"]["array"] = json!(true);
+    model.required(
+        "protection",
+        "enum",
+        "How the video is protected: `none`, or `drm` when its renditions are encrypted and play only with a licence from one of the project's video DRM providers.",
+        "none",
+        "none",
+    );
+    model.rules["protection"]["enum"] = json!(["none", "drm"]);
+    model.rules["protection"]["enumSDKName"] = json!("VideoProtection");
     model
 }
 
@@ -560,6 +569,27 @@ fn video_profile() -> Model {
     model.required("audioBitRate", "integer", "Target audio bitrate in bits per second.", 0, 64000);
     model.required("width", "integer", "Target video width in pixels.", 0, 640);
     model.required("height", "integer", "Target video height in pixels.", 0, 360);
+    model
+}
+
+fn video_drm_provider() -> Model {
+    let mut model = Model::named("Video DRM provider");
+    model.required("$id", "string", "Video DRM provider ID.", "", "5e5ea5c16897e");
+    model.required("$createdAt", "datetime", "Video DRM provider creation time in ISO 8601 format.", "", DATETIME);
+    model.required("$updatedAt", "datetime", "Video DRM provider update date in ISO 8601 format.", "", DATETIME);
+    model.required("name", "string", "Video DRM provider name.", "", "Axinom");
+    model.required("provider", "string", "DRM provider type, such as `axinom`.", "", "axinom");
+    model.required("enabled", "boolean", "Whether the provider licenses protected videos.", false, true);
+    model.optional(
+        "options",
+        "json",
+        "Provider settings that are safe to read back, such as the address of a licence service. Credentials are write-only and never returned.",
+        json!({}),
+        json!({
+            "communicationKeyId": "aa0151d7-081c-4699-a049-fc584556c9d2",
+            "widevineEndpoint": "https://tenant.drm-widevine-licensing.axprod.net/AcquireLicense",
+        }),
+    );
     model
 }
 
@@ -614,6 +644,13 @@ fn video_rendition() -> Model {
     model.rules["codec"]["enum"] = json!(["h264", "hevc", "vp9"]);
     model.rules["codec"]["enumSDKName"] = json!("VideoCodecId");
     model.required("size", "integer", "Stored rendition size in bytes.", 0, 18350080);
+    model.required(
+        "encryption",
+        "string",
+        "Encryption scheme the rendition is packaged with: `cenc` for DASH or `cbcs` for CMAF. Empty when the rendition is in the clear.",
+        "",
+        "cbcs",
+    );
     model
 }
 
@@ -674,6 +711,7 @@ pub fn register_reviews_models(models: &mut Models) {
     models.insert("video".into(), video());
     models.insert("videoCodec".into(), video_codec());
     models.insert("videoProfile".into(), video_profile());
+    models.insert("videoDrmProvider".into(), video_drm_provider());
     models.insert("videoRendition".into(), video_rendition());
     models.insert("videoCaption".into(), video_caption());
     models.insert("mock".into(), mock());

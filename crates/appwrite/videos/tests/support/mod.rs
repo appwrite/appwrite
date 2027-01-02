@@ -304,11 +304,15 @@ pub async fn collections(db: &Database) {
         "videosProfiles",
         "videosCaptions",
         "videosCaptionsSegments",
+        "videosDrmKeys",
+        "videosDrmProviders",
     ];
     configured(db, include_str!("../../../../../app/config/collections/projects.json"), &videos).await;
 }
 
-/// Creates the collections `ids` as `config` has them.
+/// Creates the collections `ids` as `config` has them, but for `encrypt`: there are no project
+/// keys here, so a key or a provider's credentials are stored as they are, and read back as the
+/// filter would hand them over.
 async fn configured(db: &Database, config: &str, ids: &[&str]) {
     let config: Json = serde_json::from_str(config).unwrap();
     for &id in ids {
@@ -321,9 +325,8 @@ async fn configured(db: &Database, config: &str, ids: &[&str]) {
                 "datetime" => Attribute::datetime(key),
                 _ => Attribute::string(key, size as _),
             };
-            built.filters.extend(
-                attribute["filters"].as_array().into_iter().flatten().filter_map(Json::as_str).map(str::to_owned),
-            );
+            let filters = attribute["filters"].as_array().into_iter().flatten().filter_map(Json::as_str);
+            built.filters.extend(filters.filter(|filter| *filter != "encrypt").map(str::to_owned));
             built
         });
         let indexes = config[id]["indexes"].as_array().into_iter().flatten().filter(|index| index["type"] == "unique");
@@ -472,9 +475,15 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) 
 }
 
 /// A platform serving the Videos module over `pools` and a Redis at `redis_port`, with an
-/// edition's `hooks`.
-async fn platform(pools: &HashMap<String, Connections>, redis_port: u16, hooks: Arc<dyn Hooks>) -> Platform {
+/// edition's `hooks`, in development mode or not.
+async fn platform(
+    pools: &HashMap<String, Connections>,
+    redis_port: u16,
+    hooks: Arc<dyn Hooks>,
+    development: bool,
+) -> Platform {
     let mut config = Config::from_env();
+    config.development = development;
     config.edition = "self-hosted".to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
@@ -527,11 +536,20 @@ impl Bench {
     }
 
     pub async fn with(test: &str, hooks: Arc<dyn Hooks>) -> Self {
+        Self::built(test, hooks, false).await
+    }
+
+    /// A bench of an instance in development mode (`_APP_ENV=development`).
+    pub async fn development(test: &str) -> Self {
+        Self::built(test, Arc::new(DefaultHooks), true).await
+    }
+
+    async fn built(test: &str, hooks: Arc<dyn Hooks>, development: bool) -> Self {
         let pools = pools(test).await;
         let (_, db) = seed(&pools).await;
         let sent = Arguments::default();
         let port = redis(sent.clone());
-        let platform = platform(&pools, port, hooks).await;
+        let platform = platform(&pools, port, hooks, development).await;
         Self { platform, db, sent }
     }
 
@@ -559,6 +577,51 @@ pub async fn put(db: &Database, collection: &str, id: &str, permissions: &[&str]
         row.put(key.clone(), Value::from_json(value));
     }
     db.create_document(collection, row).await.unwrap()
+}
+
+/// A file of `tests/fixtures/manifests`.
+pub fn fixture(name: &str) -> String {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manifests").join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// An MPD without its indentation.
+pub fn flat(manifest: &str) -> String {
+    let lines: Vec<&str> = manifest.split_whitespace().collect();
+    lines.join(" ").replace("> <", "><").replace(" >", ">")
+}
+
+/// Stores a video of the manifests' fixture with everything under it, readable by anyone. What
+/// `video` holds beside its ID and lists is its own.
+pub async fn store(db: &Database, video: &Json) {
+    let sequence = |row: &Document| row.sequence().map(utopia_database::value::to_text).unwrap();
+    let id = video["$id"].as_str().unwrap();
+    let mut own = video.clone();
+    for listed in ["$id", "renditions", "captions"] {
+        own.as_object_mut().unwrap().remove(listed);
+    }
+    own["name"] = id.into();
+    let row = put(db, "videos", id, &["read(\"any\")"], own).await;
+    for (list, collection, parent) in
+        [("renditions", "videosRenditions", "rendition"), ("captions", "videosCaptions", "caption")]
+    {
+        for child in video[list].as_array().unwrap() {
+            let mut fields = child.clone();
+            let child_id = fields.as_object_mut().unwrap().remove("$id").unwrap();
+            let segments = fields.as_object_mut().unwrap().remove("segments").unwrap();
+            fields["videoId"] = id.into();
+            fields["videoInternalId"] = sequence(&row).into();
+            // The database encodes it (`json`).
+            let child = put(db, collection, child_id.as_str().unwrap(), &[], fields).await;
+            for segment in segments.as_array().unwrap() {
+                let mut fields = segment.clone();
+                let segment_id = fields.as_object_mut().unwrap().remove("$id").unwrap();
+                fields[format!("{parent}Id")] = child_id.clone();
+                fields[format!("{parent}InternalId")] = sequence(&child).into();
+                put(db, &format!("{collection}Segments"), segment_id.as_str().unwrap(), &[], fields).await;
+            }
+        }
+    }
 }
 
 /// A response: its status, JSON body and headers (a repeated one joined by `, `).

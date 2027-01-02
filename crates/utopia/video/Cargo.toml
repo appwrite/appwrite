@@ -8,16 +8,32 @@ license = "MIT"
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Licensing: the `Drm` contract and the adapters that ask a licence service for the
+# key a device needs. Off by default, so encoding does not pull in an HTTP client.
+drm = ["dep:aes", "dep:async-trait", "dep:base64", "dep:hmac", "dep:sha2", "dep:utopia-client", "dep:x509-parser"]
+
 [dependencies]
+aes = { workspace = true, optional = true }
+async-trait = { workspace = true, optional = true }
+base64 = { workspace = true, optional = true }
+hmac = { workspace = true, optional = true }
 quick-xml.workspace = true
 rustix = { workspace = true, features = ["process"] }
 serde_json.workspace = true
+sha2 = { workspace = true, optional = true }
 thiserror.workspace = true
 utopia-async.workspace = true
+utopia-client = { workspace = true, default-features = false, optional = true }
+x509-parser = { workspace = true, optional = true }
 zeroize.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+
+[[test]]
+name = "drm"
+required-features = ["drm"]
 
 [package.metadata.utopia]
 category = "processing"

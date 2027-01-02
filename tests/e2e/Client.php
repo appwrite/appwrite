@@ -469,7 +469,8 @@ class Client
             'application/graphql' => $params[0],
             'text/plain' => $params,
             'image/png' => $params,
-            default => http_build_query($params),
+            // A body a device wrote, such as a DRM licence request, goes as it is.
+            default => \is_string($params) ? $params : http_build_query($params),
         };
 
         $formattedHeaders = [];

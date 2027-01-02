@@ -35,13 +35,15 @@ fn filled<'a>(stream: &'a Json, key: &str) -> Option<&'a str> {
 }
 
 /// The master playlist: one audio entry per source track, the captions, then a stream per
-/// rendition.
+/// rendition. `keys` are the session keys of a protected video, which let a player ask for its
+/// licence before it has picked a stream; they take version 7.
 pub(super) fn master(
     video: &Document,
     output: &str,
     renditions: &[Document],
     captions: &[Document],
     links: &Links,
+    keys: &[String],
 ) -> String {
     let packaged: Vec<(&Document, Json)> =
         renditions.iter().map(|rendition| (rendition, rendition.json("metadata").unwrap_or_default())).collect();
@@ -72,7 +74,10 @@ pub(super) fn master(
     }
     let names = audio_names(&audios.iter().map(|(name, ..)| name.as_str()).collect::<Vec<_>>());
 
-    let mut out = "#EXTM3U\n#EXT-X-VERSION:4\n".to_owned();
+    let mut out = format!("#EXTM3U\n#EXT-X-VERSION:{}\n", if keys.is_empty() { 4 } else { 7 });
+    for key in keys {
+        let _ = writeln!(out, "#EXT-X-SESSION-KEY:{key}");
+    }
     for ((_, language, uri), name) in audios.iter().zip(&names) {
         let _ =
             write!(out, "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"group_audio\",NAME=\"{}\",AUTOSELECT=YES", quoted(name));
@@ -149,13 +154,15 @@ fn with_audio_codec(codecs: String) -> String {
 }
 
 /// The media playlist of one stream. Fragmented MP4 names its initialization segment, which
-/// takes version 7.
+/// takes version 7. `keys` name how each DRM system opens an encrypted stream, ahead of the
+/// segments they apply to.
 pub(super) fn playlist(
     video: &Document,
     output: &str,
     rendition: &Document,
     segments: &[Document],
     links: &Links,
+    keys: &[String],
 ) -> String {
     let base = format!("{}/renditions/{}/segments/", base(video, output), rendition.id());
     let link = |segment: &Document| links.to(&format!("{base}{}", segment.id()));
@@ -167,6 +174,9 @@ pub(super) fn playlist(
         if map.is_some() { 7 } else { 4 },
         number(rendition, "targetDuration"),
     );
+    for key in keys {
+        let _ = writeln!(out, "#EXT-X-KEY:{key}");
+    }
     if let Some(map) = map {
         let _ = writeln!(out, "#EXT-X-MAP:URI=\"{}\"", link(map));
     }

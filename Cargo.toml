@@ -148,6 +148,7 @@ utopia-telemetry = { path = "crates/utopia/telemetry", version = "0.1.1", defaul
 utopia-user-agent = { path = "crates/utopia/user-agent", version = "0.1.1" }
 utopia-vcs = { path = "crates/utopia/vcs", version = "0.2.0" }
 utopia-validators = { path = "crates/utopia/validators", version = "0.1.2" }
+utopia-video = { path = "crates/utopia/video", version = "0.2.0" }
 
 # 0.17.3: borrow-checked class payloads with cycle collection (#824), opt-in constructor-less
 # classes via #[php(no_constructor)] (#855), union/untyped arg declarations (#857), and Rust

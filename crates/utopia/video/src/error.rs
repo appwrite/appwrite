@@ -39,6 +39,8 @@ pub enum Cause {
     Signal(i32),
     /// Files could not be written or read back, or are not what was expected.
     Output,
+    /// A service that was asked did not answer, or refused.
+    Service,
 }
 
 /// Work that did not finish: a command failed or timed out, a directory could

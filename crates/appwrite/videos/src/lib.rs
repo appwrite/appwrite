@@ -3,6 +3,8 @@
 //!
 //! The routes only queue the jobs: probing, encoding and packaging a video is the videos
 //! worker's. Every playback read checks the video's own permissions, never its source file's.
+//! A protected video is packaged encrypted, and a device that may read it is licensed through the
+//! project's DRM provider.
 
 use std::sync::Arc;
 
@@ -13,11 +15,13 @@ use utopia_storage::Device;
 
 mod access;
 pub mod codec;
+pub mod drm;
 mod http;
 mod jobs;
 mod listing;
 mod model;
 mod playback;
+mod protection;
 
 /// The Videos module.
 pub struct Videos;
@@ -40,6 +44,8 @@ const CAPTIONS: &str = "videosCaptions";
 const CAPTION_SEGMENTS: &str = "videosCaptionsSegments";
 const TIMELINES: &str = "videosTimelines";
 const PROFILES: &str = "videosProfiles";
+const DRM_KEYS: &str = "videosDrmKeys";
+const DRM_PROVIDERS: &str = "videosDrmProviders";
 
 /// The timeline's cue file, stored and listed beside the thumbnail sheets it names.
 const CUES: &str = "timeline.vtt";

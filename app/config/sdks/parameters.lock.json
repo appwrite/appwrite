@@ -923,7 +923,8 @@
             "bucketId",
             "fileId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.createCaption": [
             "videoId",
@@ -932,6 +933,22 @@
             "name",
             "language",
             "default"
+        ],
+        "videos.createClearKeyLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createFairPlayLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createPlayReadyLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createWidevineLicense": [
+            "videoId",
+            "output"
         ],
         "videos.delete": [
             "videoId"
@@ -971,6 +988,10 @@
         ],
         "videos.getDashManifest": [
             "videoId"
+        ],
+        "videos.getFairPlayCertificate": [
+            "videoId",
+            "output"
         ],
         "videos.getHlsManifest": [
             "videoId"
@@ -1021,7 +1042,8 @@
         "videos.update": [
             "videoId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.updateCaption": [
             "videoId",
@@ -3279,6 +3301,23 @@
             "name",
             "bundleIdentifier"
         ],
+        "project.createAxinomVideoDrmProvider": [
+            "providerId",
+            "name",
+            "communicationKeyId",
+            "communicationKey",
+            "widevineEndpoint",
+            "playreadyEndpoint",
+            "fairplayEndpoint",
+            "fairplayCertificate",
+            "duration",
+            "enabled"
+        ],
+        "project.createClearKeyVideoDrmProvider": [
+            "providerId",
+            "name",
+            "enabled"
+        ],
         "project.createEphemeralKey": [
             "scopes",
             "duration"
@@ -3343,6 +3382,9 @@
         "project.deleteVariable": [
             "variableId"
         ],
+        "project.deleteVideoDrmProvider": [
+            "providerId"
+        ],
         "project.deleteVideoProfile": [
             "profileId"
         ],
@@ -3369,6 +3411,9 @@
         "project.getPrefs": [],
         "project.getVariable": [
             "variableId"
+        ],
+        "project.getVideoDrmProvider": [
+            "providerId"
         ],
         "project.getVideoProfile": [
             "profileId"
@@ -3401,6 +3446,10 @@
             "queries",
             "total"
         ],
+        "project.listVideoDrmProviders": [
+            "queries",
+            "total"
+        ],
         "project.listVideoProfiles": [
             "queries",
             "total"
@@ -3418,6 +3467,23 @@
         ],
         "project.updateAuthMethod": [
             "methodId",
+            "enabled"
+        ],
+        "project.updateAxinomVideoDrmProvider": [
+            "providerId",
+            "name",
+            "communicationKeyId",
+            "communicationKey",
+            "widevineEndpoint",
+            "playreadyEndpoint",
+            "fairplayEndpoint",
+            "fairplayCertificate",
+            "duration",
+            "enabled"
+        ],
+        "project.updateClearKeyVideoDrmProvider": [
+            "providerId",
+            "name",
             "enabled"
         ],
         "project.updateDenyAliasedEmailPolicy": [
@@ -5542,7 +5608,8 @@
             "bucketId",
             "fileId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.createCaption": [
             "videoId",
@@ -5552,9 +5619,25 @@
             "language",
             "default"
         ],
+        "videos.createClearKeyLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createFairPlayLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createPlayReadyLicense": [
+            "videoId",
+            "output"
+        ],
         "videos.createRendition": [
             "videoId",
             "profileId",
+            "output"
+        ],
+        "videos.createWidevineLicense": [
+            "videoId",
             "output"
         ],
         "videos.delete": [
@@ -5595,6 +5678,10 @@
         ],
         "videos.getDashManifest": [
             "videoId"
+        ],
+        "videos.getFairPlayCertificate": [
+            "videoId",
+            "output"
         ],
         "videos.getHlsManifest": [
             "videoId"
@@ -5645,7 +5732,8 @@
         "videos.update": [
             "videoId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.updateCaption": [
             "videoId",
@@ -7863,6 +7951,23 @@
             "name",
             "bundleIdentifier"
         ],
+        "project.createAxinomVideoDrmProvider": [
+            "providerId",
+            "name",
+            "communicationKeyId",
+            "communicationKey",
+            "widevineEndpoint",
+            "playreadyEndpoint",
+            "fairplayEndpoint",
+            "fairplayCertificate",
+            "duration",
+            "enabled"
+        ],
+        "project.createClearKeyVideoDrmProvider": [
+            "providerId",
+            "name",
+            "enabled"
+        ],
         "project.createEphemeralKey": [
             "scopes",
             "duration"
@@ -7920,6 +8025,9 @@
         "project.deleteVariable": [
             "variableId"
         ],
+        "project.deleteVideoDrmProvider": [
+            "providerId"
+        ],
         "project.deleteVideoProfile": [
             "profileId"
         ],
@@ -7946,6 +8054,9 @@
         "project.getPrefs": [],
         "project.getVariable": [
             "variableId"
+        ],
+        "project.getVideoDrmProvider": [
+            "providerId"
         ],
         "project.getVideoProfile": [
             "profileId"
@@ -7978,6 +8089,10 @@
             "queries",
             "total"
         ],
+        "project.listVideoDrmProviders": [
+            "queries",
+            "total"
+        ],
         "project.listVideoProfiles": [
             "queries",
             "total"
@@ -7995,6 +8110,23 @@
         ],
         "project.updateAuthMethod": [
             "methodId",
+            "enabled"
+        ],
+        "project.updateAxinomVideoDrmProvider": [
+            "providerId",
+            "name",
+            "communicationKeyId",
+            "communicationKey",
+            "widevineEndpoint",
+            "playreadyEndpoint",
+            "fairplayEndpoint",
+            "fairplayCertificate",
+            "duration",
+            "enabled"
+        ],
+        "project.updateClearKeyVideoDrmProvider": [
+            "providerId",
+            "name",
             "enabled"
         ],
         "project.updateDenyAliasedEmailPolicy": [
@@ -9996,7 +10128,8 @@
             "bucketId",
             "fileId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.createCaption": [
             "videoId",
@@ -10006,9 +10139,25 @@
             "language",
             "default"
         ],
+        "videos.createClearKeyLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createFairPlayLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createPlayReadyLicense": [
+            "videoId",
+            "output"
+        ],
         "videos.createRendition": [
             "videoId",
             "profileId",
+            "output"
+        ],
+        "videos.createWidevineLicense": [
+            "videoId",
             "output"
         ],
         "videos.delete": [
@@ -10049,6 +10198,10 @@
         ],
         "videos.getDashManifest": [
             "videoId"
+        ],
+        "videos.getFairPlayCertificate": [
+            "videoId",
+            "output"
         ],
         "videos.getHlsManifest": [
             "videoId"
@@ -10099,7 +10252,8 @@
         "videos.update": [
             "videoId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.updateCaption": [
             "videoId",

@@ -21,6 +21,7 @@ use Appwrite\Platform\Modules\Mock\Http\Mock\Tests\General\OAuth2\User\Get as Ge
 use Appwrite\Platform\Modules\Mock\Http\Mock\Tests\General\OAuth2\User\NoEmail\Get as GetOAuth2UserNoEmail;
 use Appwrite\Platform\Modules\Mock\Http\Mock\Tests\General\OAuth2\User\Unverified\Get as GetOAuth2UserUnverified;
 use Appwrite\Platform\Modules\Mock\Http\Mock\Tests\Locale\Get as GetLocale;
+use Appwrite\Platform\Modules\Mock\Http\Mock\Tests\Videos\Axinom\Licenses\Create as CreateAxinomLicense;
 use Appwrite\Platform\Modules\Mock\Http\Shutdown;
 use Utopia\Platform\Service;
 
@@ -49,6 +50,7 @@ class Http extends Service
         $this->addAction('getOAuth2Failure', GetOAuth2Failure::class);
         $this->addAction('createAPIKeyUnprefixed', CreateAPIKeyUnprefixed::class);
         $this->addAction('getGitHubCallback', GetGitHubCallback::class);
+        $this->addAction('createMockAxinomLicense', CreateAxinomLicense::class);
         $this->addAction('shutdown', Shutdown::class);
     }
 }

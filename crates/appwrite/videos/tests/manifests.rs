@@ -6,56 +6,11 @@
 
 mod support;
 
-use std::path::PathBuf;
-
-use serde_json::{Value as Json, json};
-use support::{Bench, put, raw};
-use utopia_database::Document;
+use serde_json::Value as Json;
+use support::{Bench, fixture, flat, raw, store};
 
 const UPDATED: &str = "2026-01-02T03%3A04%3A05.000%2B00%3A00";
 const BINDING: &str = "project=p1&environment=env%201";
-
-fn fixture(name: &str) -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manifests").join(name);
-    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
-}
-
-fn sequence(row: &Document) -> String {
-    row.sequence().map(utopia_database::value::to_text).unwrap()
-}
-
-/// Stores a video of the fixture with everything under it.
-async fn store(bench: &Bench, video: &Json) {
-    let db = &bench.db;
-    let id = video["$id"].as_str().unwrap();
-    let row = put(db, "videos", id, &["read(\"any\")"], json!({"name": id})).await;
-    for (list, collection, parent) in
-        [("renditions", "videosRenditions", "rendition"), ("captions", "videosCaptions", "caption")]
-    {
-        for child in video[list].as_array().unwrap() {
-            let mut fields = child.clone();
-            let child_id = fields.as_object_mut().unwrap().remove("$id").unwrap();
-            let segments = fields.as_object_mut().unwrap().remove("segments").unwrap();
-            fields["videoId"] = id.into();
-            fields["videoInternalId"] = sequence(&row).into();
-            // The database encodes it (`json`).
-            let child = put(db, collection, child_id.as_str().unwrap(), &[], fields).await;
-            for segment in segments.as_array().unwrap() {
-                let mut fields = segment.clone();
-                let segment_id = fields.as_object_mut().unwrap().remove("$id").unwrap();
-                fields[format!("{parent}Id")] = child_id.clone();
-                fields[format!("{parent}InternalId")] = sequence(&child).into();
-                put(db, &format!("{collection}Segments"), segment_id.as_str().unwrap(), &[], fields).await;
-            }
-        }
-    }
-}
-
-/// An MPD without its indentation.
-fn flat(manifest: &str) -> String {
-    let lines: Vec<&str> = manifest.split_whitespace().collect();
-    lines.join(" ").replace("> <", "><").replace(" >", ">")
-}
 
 #[utopia_async::test]
 async fn the_manifests_are_the_ones_php_renders() {
@@ -63,7 +18,7 @@ async fn the_manifests_are_the_ones_php_renders() {
     let videos: Json = serde_json::from_str(&fixture("videos.json")).unwrap();
     let mut compared = 0;
     for video in videos["videos"].as_array().unwrap() {
-        store(&bench, video).await;
+        store(&bench.db, video).await;
         let id = video["$id"].as_str().unwrap();
         let updated = bench.row("videos", id).await.updated_at().unwrap().to_owned();
         let updated = updated.replace(':', "%3A").replace('+', "%2B");

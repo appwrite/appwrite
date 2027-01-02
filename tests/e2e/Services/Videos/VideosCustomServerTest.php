@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Videos;
 
+use Appwrite\Platform\Modules\Mock\Http\Mock\Tests\Videos\Axinom\Licenses\Create as AxinomLicenseMock;
 use Appwrite\Platform\Modules\Videos\Base;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -5842,5 +5843,1047 @@ final class VideosCustomServerTest extends Scope
         $stderr = '';
         $code = Console::execute($command, '', $stdout, $stderr);
         $this->assertSame(0, $code, "Time-travel command failed with code $code: $stderr ($stdout)");
+    }
+
+    // -------------------------------------------------------------- protection
+
+    // The whole loop for a protected video: it is encrypted when encoded, its
+    // manifests name the systems the project can license, a device gets a licence
+    // only from the routes and only for the key of that video, and the media
+    // really is locked to that key.
+    //
+    // Licence services are mocks on the instance itself. Clear Key needs none.
+    // Axinom is pointed at the Mock module through the address the PHP API has
+    // in the stack's network, which the checked client may reach.
+
+    /** Where the Mock module answers inside the stack's network (docker-compose.override.yml). */
+    private const string AXINOM_MOCK = 'http://172.16.238.250/v1/mock/tests/videos/axinom';
+
+    private const string WIDEVINE = 'urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed';
+    private const string PLAYREADY = 'urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95';
+    private const string CLEARKEY = 'urn:uuid:e2719d58-a985-b3c9-781a-b030af78d30e';
+
+    private function clearProviders(): void
+    {
+        $list = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $this->headers());
+        $this->assertSame(200, $list['headers']['status-code'], \json_encode($list['body']) ?: '');
+
+        foreach ($list['body']['providers'] as $provider) {
+            $this->client->call(Client::METHOD_DELETE, '/project/videos/providers/' . $provider['$id'], $this->headers());
+        }
+    }
+
+    /**
+     * Clear Key hands the key over in the clear, so the tests learn from it
+     * which key a video was encrypted with.
+     */
+    private function connectClearKey(): string
+    {
+        $response = $this->client->call(Client::METHOD_POST, '/project/videos/providers/clearkey', $this->headers(), [
+            'providerId' => Id::unique(),
+            'name' => 'Clear Key',
+        ]);
+        $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']) ?: '');
+
+        return $response['body']['$id'];
+    }
+
+    /**
+     * The mock tenant's licence service for one DRM system.
+     */
+    private function axinomEndpoint(string $system): string
+    {
+        return self::AXINOM_MOCK . '/' . $system . '/AcquireLicense';
+    }
+
+    /**
+     * Connects the mock Axinom tenant for the systems named: Axinom licenses
+     * those it is given a licence service for.
+     *
+     * @param list<string> $systems
+     */
+    private function connectAxinom(array $systems): string
+    {
+        $params = [
+            'providerId' => Id::unique(),
+            'name' => 'Axinom',
+            'communicationKeyId' => AxinomLicenseMock::COMMUNICATION_KEY_ID,
+            'communicationKey' => AxinomLicenseMock::COMMUNICATION_KEY,
+            'duration' => 3600,
+        ];
+
+        foreach ($systems as $system) {
+            $params[$system . 'Endpoint'] = $this->axinomEndpoint($system);
+        }
+
+        if (\in_array('fairplay', $systems, true)) {
+            $params['fairplayCertificate'] = self::fairPlayCertificate();
+        }
+
+        $response = $this->client->call(Client::METHOD_POST, '/project/videos/providers/axinom', $this->headers(), $params);
+        $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']) ?: '');
+
+        return $response['body']['$id'];
+    }
+
+    /** A FairPlay application certificate, DER in base64: self-signed for tests, its private key never used. */
+    private static function fairPlayCertificate(): string
+    {
+        return \trim((string) \file_get_contents(__DIR__ . '/../../../resources/drm/certificate.txt'));
+    }
+
+    private function protectedVideo(): string
+    {
+        $response = $this->client->call(Client::METHOD_POST, '/videos', $this->headers(), [
+            'videoId' => Id::unique(),
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+            'protection' => 'drm',
+        ]);
+
+        $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']) ?: '');
+        $this->assertSame('drm', $response['body']['protection']);
+
+        $videoId = $response['body']['$id'];
+        $this->assertGreaterThan(0, (int) $this->waitForVideoProbed($videoId)['duration']);
+
+        return $videoId;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function rendition(string $videoId, string $output): array
+    {
+        return $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), [
+            'profileId' => $this->profile('360p')['$id'],
+            'output' => $output,
+        ]);
+    }
+
+    private function readyRendition(string $videoId, string $output): string
+    {
+        $created = $this->rendition($videoId, $output);
+        $this->assertSame(202, $created['headers']['status-code'], \json_encode($created['body']) ?: '');
+
+        $body = $this->waitForRenditionTerminalState($videoId, $created['body']['$id']);
+        $this->assertSame('ready', $body['status'], 'The rendition did not become ready: ' . ($body['error'] ?? ''));
+
+        return $created['body']['$id'];
+    }
+
+    private function mpd(string $videoId, string $output): \DOMDocument
+    {
+        $response = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/' . $output . '/master.mpd', $this->headers(), decode: false);
+        $this->assertSame(200, $response['headers']['status-code'], (string) $response['body']);
+
+        $document = new \DOMDocument();
+        $this->assertTrue($document->loadXML((string) $response['body']));
+
+        return $document;
+    }
+
+    /**
+     * Every ContentProtection element of the first adaptation set, keyed by scheme ID.
+     *
+     * @return array<string, \DOMElement>
+     */
+    private function protection(\DOMDocument $mpd): array
+    {
+        $set = $mpd->getElementsByTagName('AdaptationSet')->item(0);
+        $this->assertInstanceOf(\DOMElement::class, $set);
+
+        $elements = [];
+
+        foreach ($set->getElementsByTagName('ContentProtection') as $element) {
+            $elements[$element->getAttribute('schemeIdUri')] = $element;
+        }
+
+        return $elements;
+    }
+
+    private function kid(\DOMDocument $mpd): string
+    {
+        $generic = $this->protection($mpd)['urn:mpeg:dash:mp4protection:2011'] ?? null;
+        $this->assertInstanceOf(\DOMElement::class, $generic);
+
+        return \str_replace('-', '', $generic->getAttributeNS('urn:mpeg:cenc:2013', 'default_KID'));
+    }
+
+    /** A key ID as the UUID DASH and FairPlay write it. */
+    private function uuid(string $kid): string
+    {
+        return \substr($kid, 0, 8) . '-' . \substr($kid, 8, 4) . '-' . \substr($kid, 12, 4) . '-' . \substr($kid, 16, 4) . '-' . \substr($kid, 20);
+    }
+
+    /**
+     * The video's init segment and first media segment, as the manifest addresses them.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function firstSegments(\DOMDocument $mpd): array
+    {
+        foreach ($mpd->getElementsByTagName('AdaptationSet') as $set) {
+            if ($set->getAttribute('contentType') !== 'video') {
+                continue;
+            }
+
+            $representation = $set->getElementsByTagName('Representation')->item(0);
+            $this->assertInstanceOf(\DOMElement::class, $representation);
+
+            $base = \trim((string) $representation->getElementsByTagName('BaseURL')->item(0)?->textContent);
+            $init = (string) $representation->getElementsByTagName('Initialization')->item(0)?->getAttribute('sourceURL');
+            $media = (string) $representation->getElementsByTagName('SegmentURL')->item(0)?->getAttribute('media');
+
+            return [$this->download($base . $init), $this->download($base . $media)];
+        }
+
+        $this->fail('The manifest has no video');
+    }
+
+    /**
+     * The IV a cbcs init segment decrypts every sample with: the constant IV of
+     * its `tenc` box, as 32 hex characters. FairPlay delivers it with the key.
+     */
+    private function constantIv(string $init): string
+    {
+        $tenc = \strpos($init, 'tenc');
+        $this->assertNotFalse($tenc, 'The init segment has no tenc box');
+
+        // After the box type: version and flags (4 bytes), reserved (1), pattern
+        // (1), protected (1), per-sample IV size (1), key ID (16), then the
+        // constant IV's size and the IV.
+        $box = \substr($init, $tenc + 4);
+        $this->assertSame(0, \ord($box[7]), 'cbcs uses one constant IV, not one per sample');
+
+        return \str_pad(\bin2hex(\substr($box, 25, \ord($box[24]))), 32, '0');
+    }
+
+    /**
+     * @param array<string, string>|null $headers Who asks. The project's key, when not said.
+     */
+    private function download(string $url, ?array $headers = null): string
+    {
+        $path = \str_starts_with($url, '/v1/') ? \substr($url, 3) : $url;
+        $response = $this->client->call(Client::METHOD_GET, $path, $headers ?? $this->headers(), decode: false);
+        $this->assertSame(200, $response['headers']['status-code'], $url);
+
+        return (string) $response['body'];
+    }
+
+    /**
+     * Every track of a manifest, whole: the init segment and all the media
+     * segments of its first representation, joined as a device buffers them
+     * and fetched by whoever $headers say is asking.
+     *
+     * @param array<string, string> $headers
+     * @return array<string, string> The bytes of each track, by content type.
+     */
+    private function tracks(\DOMDocument $mpd, array $headers): array
+    {
+        $tracks = [];
+
+        foreach ($mpd->getElementsByTagName('AdaptationSet') as $set) {
+            $type = $set->getAttribute('contentType');
+
+            if ($type !== 'video' && $type !== 'audio') {
+                continue;
+            }
+
+            $representation = $set->getElementsByTagName('Representation')->item(0);
+            $this->assertInstanceOf(\DOMElement::class, $representation);
+
+            $base = \trim((string) $representation->getElementsByTagName('BaseURL')->item(0)?->textContent);
+            $track = $this->download($base . $representation->getElementsByTagName('Initialization')->item(0)?->getAttribute('sourceURL'), $headers);
+
+            foreach ($representation->getElementsByTagName('SegmentURL') as $segment) {
+                $track .= $this->download($base . $segment->getAttribute('media'), $headers);
+            }
+
+            $tracks[$type] = $track;
+        }
+
+        return $tracks;
+    }
+
+    /**
+     * Plays a track as a device does once it holds $key: every segment,
+     * decoded. `seconds` is how much of it came out, and `errors` what ffmpeg
+     * said on the way, which is nothing when the key opens the track.
+     *
+     * @return array{seconds: float, errors: string}
+     */
+    private function play(string $track, ?string $key): array
+    {
+        $command = ['docker', 'exec', '-i', 'appwrite-worker-videos', 'ffmpeg', '-v', 'error', '-nostats', '-progress', 'pipe:1'];
+
+        if ($key !== null) {
+            \array_push($command, '-decryption_key', $key);
+        }
+
+        \array_push($command, '-i', 'pipe:0', '-f', 'null', '-');
+
+        // As decode() does: the track is written whole, and nothing reads what
+        // ffmpeg says until it has ended.
+        $progress = (string) \tempnam(\sys_get_temp_dir(), 'play');
+        $errors = (string) \tempnam(\sys_get_temp_dir(), 'play');
+        $process = \proc_open($command, [0 => ['pipe', 'r'], 1 => ['file', $progress, 'w'], 2 => ['file', $errors, 'w']], $pipes);
+        $this->assertIsResource($process);
+
+        try {
+            @\fwrite($pipes[0], $track);
+            \fclose($pipes[0]);
+            \proc_close($process);
+
+            // ffmpeg reports how far it got as `out_time_us`, in microseconds.
+            $seconds = 0.0;
+
+            foreach (\explode("\n", (string) \file_get_contents($progress)) as $line) {
+                if (\str_starts_with($line, 'out_time_us=')) {
+                    $seconds = \max($seconds, (int) \substr($line, 12) / 1_000_000);
+                }
+            }
+
+            return ['seconds' => $seconds, 'errors' => (string) \file_get_contents($errors)];
+        } finally {
+            @\unlink($progress);
+            @\unlink($errors);
+        }
+    }
+
+    /**
+     * The key a Clear Key licence hands out, as hex.
+     */
+    private function clearKey(string $videoId, string $output, string $kid): string
+    {
+        $licence = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/' . $output . '/licenses/clearkey', $this->headers(), [
+            'kids' => [\rtrim(\strtr(\base64_encode((string) \hex2bin($kid)), '+/', '-_'), '=')],
+            'type' => 'temporary',
+        ]);
+
+        $this->assertSame(200, $licence['headers']['status-code'], \json_encode($licence['body']) ?: '');
+        $this->assertSame('no-store', $licence['headers']['cache-control']);
+        $this->assertCount(1, $licence['body']['keys']);
+
+        $key = $licence['body']['keys'][0];
+        $this->assertSame('oct', $key['kty']);
+
+        return \bin2hex((string) \base64_decode(\strtr($key['k'], '-_', '+/'), true));
+    }
+
+    /**
+     * A licence request as a device's DRM module writes it for $system, sent
+     * as it is.
+     *
+     * @return array<string, mixed>
+     */
+    private function license(string $videoId, string $output, string $system, string $request, bool $decode = false): array
+    {
+        $headers = match ($system) {
+            'playready' => [
+                'content-type' => 'text/xml; charset=utf-8',
+                'soapaction' => '"http://schemas.microsoft.com/DRM/2007/03/protocols/AcquireLicense"',
+            ],
+            default => ['content-type' => 'application/octet-stream'],
+        };
+
+        return $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/' . $output . '/licenses/' . $system, \array_merge($this->headers(), $headers), $request, decode: $decode);
+    }
+
+    /**
+     * What ffmpeg says decoding the joined segments: nothing at all when the
+     * key opens them, and errors about the picture when it does not. The
+     * worker's container has ffmpeg; the one the tests run in does not.
+     */
+    private function decode(string $init, string $media, ?string $key): string
+    {
+        $command = ['docker', 'exec', '-i', 'appwrite-worker-videos', 'ffmpeg', '-v', 'error'];
+
+        if ($key !== null) {
+            \array_push($command, '-decryption_key', $key);
+        }
+
+        \array_push($command, '-i', 'pipe:0', '-map', '0:v', '-f', 'null', '-');
+
+        // Console::execute() writes its input once to a pipe that does not block, so a
+        // segment larger than the pipe would arrive cut short. What ffmpeg says goes to a
+        // file: nothing reads it while the segments are still being written.
+        $errors = (string) \tempnam(\sys_get_temp_dir(), 'decode');
+        $process = \proc_open($command, [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', $errors, 'w']], $pipes);
+        $this->assertIsResource($process);
+
+        try {
+            // ffmpeg may stop reading at the first sample it cannot use.
+            @\fwrite($pipes[0], $init . $media);
+            \fclose($pipes[0]);
+            \proc_close($process);
+
+            return (string) \file_get_contents($errors);
+        } finally {
+            @\unlink($errors);
+        }
+    }
+
+    /**
+     * How many keys the project holds under a video ID. No API returns keys,
+     * so this reads the project database.
+     */
+    private function countKeys(string $videoId): int
+    {
+        $count = 0;
+        $read = function () use ($videoId, &$count): void {
+            global $register;
+            $authorization = new Authorization();
+            $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), $authorization);
+
+            $authorization->skip(function () use ($factory, $videoId, &$count): void {
+                $dbForProject = $factory->project($factory->platform()->getDocument('projects', $this->getProject()['$id']));
+                $count = $dbForProject->count('videosDrmKeys', [Query::equal('videoId', [$videoId])]);
+            });
+        };
+
+        if (Coroutine::getCid() >= 0) {
+            $read();
+        } else {
+            run($read);
+        }
+
+        return $count;
+    }
+
+    /**
+     * The s3 lane runs it against an S3 device: the source is read from it and
+     * the encrypted segments are written to it.
+     */
+    #[Group('s3')]
+    public function testAProtectedVideoIsEncryptedSoOnlyItsKeyOpensIt(): void
+    {
+        $this->clearProviders();
+        $this->connectClearKey();
+
+        $videoId = $this->protectedVideo();
+        $renditionId = $this->readyRendition($videoId, 'cmaf');
+
+        $rendition = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/renditions/' . $renditionId, $this->headers());
+        $this->assertSame('cbcs', $rendition['body']['encryption']);
+
+        $mpd = $this->mpd($videoId, 'cmaf');
+        $protection = $this->protection($mpd);
+        $this->assertSame('cbcs', $protection['urn:mpeg:dash:mp4protection:2011']->getAttribute('value'));
+
+        $clearKey = $protection[self::CLEARKEY] ?? null;
+        $this->assertInstanceOf(\DOMElement::class, $clearKey, 'the Clear Key provider is enabled, so its system is signalled');
+        $laurl = \trim((string) $clearKey->getElementsByTagNameNS('https://dashif.org/CPS', 'Laurl')->item(0)?->textContent);
+        $this->assertStringStartsWith('http', $laurl, 'a licence URL is absolute: players use it as written');
+        $this->assertStringContainsString('/v1/videos/' . $videoId . '/outputs/cmaf/licenses/clearkey?project=' . $this->getProject()['$id'], $laurl);
+
+        // Nothing else is signalled: no other provider is connected.
+        $this->assertArrayNotHasKey(self::WIDEVINE, $protection);
+        $this->assertArrayNotHasKey(self::PLAYREADY, $protection);
+
+        $kid = $this->kid($mpd);
+        $this->assertSame(32, \strlen($kid));
+
+        $key = $this->clearKey($videoId, 'cmaf', $kid);
+        [$init, $media] = $this->firstSegments($mpd);
+
+        $this->assertSame('', $this->decode($init, $media, $key), 'the key from the licence decodes every frame');
+        $this->assertNotSame('', $this->decode($init, $media, \str_repeat('0', 32)), 'any other key decodes garbage');
+        $this->assertNotSame('', $this->decode($init, $media, null), 'without a key nothing decodes');
+    }
+
+    /**
+     * DASH plays with cenc, so it has a key of its own; every rendition of one
+     * output shares one.
+     */
+    public function testEachOutputHasItsOwnKey(): void
+    {
+        $this->clearProviders();
+        $this->connectClearKey();
+
+        $videoId = $this->protectedVideo();
+        $this->readyRendition($videoId, 'cmaf');
+        $dash = $this->readyRendition($videoId, 'dash');
+
+        $rendition = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/renditions/' . $dash, $this->headers());
+        $this->assertSame('cenc', $rendition['body']['encryption']);
+
+        $dashMpd = $this->mpd($videoId, 'dash');
+        $this->assertSame('cenc', $this->protection($dashMpd)['urn:mpeg:dash:mp4protection:2011']->getAttribute('value'));
+
+        $cmafKid = $this->kid($this->mpd($videoId, 'cmaf'));
+        $dashKid = $this->kid($dashMpd);
+        $this->assertNotSame($cmafKid, $dashKid);
+
+        $dashKey = $this->clearKey($videoId, 'dash', $dashKid);
+        [$init, $media] = $this->firstSegments($dashMpd);
+        $this->assertSame('', $this->decode($init, $media, $dashKey));
+        $this->assertNotSame($dashKey, $this->clearKey($videoId, 'cmaf', $cmafKid));
+        $this->assertSame(2, $this->countKeys($videoId));
+    }
+
+    /**
+     * Axinom builds the licence. Its tenant is handed the device's request as
+     * the device wrote it, and the video's key in a message signed with the
+     * communication key the project stored: the mock tenant answers with what
+     * it read from both, so a licence shows what it was sent.
+     */
+    public function testAxinomLicensesWidevineAndPlayReadyWithTheVideosKey(): void
+    {
+        $this->clearProviders();
+        $this->connectClearKey();
+        $this->connectAxinom(['widevine', 'playready']);
+
+        $videoId = $this->protectedVideo();
+        $this->readyRendition($videoId, 'cmaf');
+
+        $mpd = $this->mpd($videoId, 'cmaf');
+        $protection = $this->protection($mpd);
+        $kid = $this->kid($mpd);
+        $key = $this->clearKey($videoId, 'cmaf', $kid);
+
+        $widevine = $protection[self::WIDEVINE] ?? null;
+        $this->assertInstanceOf(\DOMElement::class, $widevine);
+        $this->assertNotSame('', \trim((string) $widevine->getElementsByTagNameNS('urn:mpeg:cenc:2013', 'pssh')->item(0)?->textContent));
+        $this->assertStringContainsString(
+            '/v1/videos/' . $videoId . '/outputs/cmaf/licenses/widevine?project=' . $this->getProject()['$id'],
+            (string) $widevine->getElementsByTagNameNS('https://dashif.org/CPS', 'Laurl')->item(0)?->textContent
+        );
+
+        $playready = $protection[self::PLAYREADY] ?? null;
+        $this->assertInstanceOf(\DOMElement::class, $playready);
+        $this->assertNotSame('', \trim((string) $playready->getElementsByTagNameNS('urn:microsoft:playready', 'pro')->item(0)?->textContent));
+
+        // Widevine: the tenant reads the video's key from the signed message, and the request it was sent.
+        $licence = $this->license($videoId, 'cmaf', 'widevine', "\x08\x01challenge");
+        $this->assertSame(200, $licence['headers']['status-code'], (string) $licence['body']);
+        $this->assertSame('no-store', $licence['headers']['cache-control']);
+        $this->assertSame('application/octet-stream', $licence['headers']['content-type']);
+        $this->assertSame('widevine ' . $kid . ' ' . $key . ' ' . \bin2hex("\x08\x01challenge") . ' 3600', $licence['body']);
+
+        // A browser first asks whether it may send SOAPAction from another origin.
+        $preflight = $this->client->call(Client::METHOD_OPTIONS, '/videos/' . $videoId . '/outputs/cmaf/licenses/playready', [
+            'origin' => 'http://localhost',
+            'access-control-request-method' => 'POST',
+            'access-control-request-headers' => 'content-type,soapaction',
+        ]);
+        $this->assertSame(204, $preflight['headers']['status-code']);
+        $this->assertContains('SOAPAction', \array_map('trim', \explode(',', $preflight['headers']['access-control-allow-headers'])));
+
+        // PlayReady: the SOAP request goes up as it is, and the answer comes back as XML.
+        $soap = $this->license($videoId, 'cmaf', 'playready', '<challenge/>');
+        $this->assertSame(200, $soap['headers']['status-code'], (string) $soap['body']);
+        $this->assertStringStartsWith('text/xml', $soap['headers']['content-type']);
+        $this->assertSame('no-store', $soap['headers']['cache-control']);
+        $this->assertSame('playready ' . $kid . ' ' . $key . ' ' . \bin2hex('<challenge/>') . ' 3600', $soap['body']);
+
+        // The tenant was given no FairPlay service, so nothing names FairPlay and nobody licenses it.
+        $master = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/cmaf/master.m3u8', $this->headers(), decode: false);
+        $this->assertSame(200, $master['headers']['status-code']);
+        $this->assertStringContainsString('KEYFORMAT="com.microsoft.playready"', (string) $master['body']);
+        $this->assertStringNotContainsString('com.apple.streamingkeydelivery', (string) $master['body']);
+
+        $fairplay = $this->license($videoId, 'cmaf', 'fairplay', "spc\x01request", decode: true);
+        $this->assertSame(409, $fairplay['headers']['status-code']);
+        $this->assertSame('video_protection_unavailable', $fairplay['body']['type']);
+    }
+
+    /**
+     * The whole way a protected video goes, each step taken by whoever takes
+     * it in production. The project's key connects Axinom and marks a video
+     * protected, the worker encrypts it, and a viewer's player is given the
+     * manifest and nothing else: it asks the licence URL the manifest names,
+     * as the manifest writes it, and plays every segment with the key the
+     * licence carries. Whoever may not read the video is shown neither, and
+     * the segments play nothing by themselves.
+     */
+    public function testAVideoMarkedProtectedPlaysForTheViewerWhoIsLicensed(): void
+    {
+        $this->clearProviders();
+        $this->connectAxinom(['widevine']);
+
+        $projectId = $this->getProject()['$id'];
+        $viewer = $this->getUser();
+
+        // The project's part: a video one user may watch, marked protected before it is encoded.
+        $video = $this->client->call(Client::METHOD_POST, '/videos', $this->headers(), [
+            'videoId' => Id::unique(),
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+            'permissions' => [Permission::read(Role::user($viewer['$id']))],
+        ]);
+        $this->assertSame(201, $video['headers']['status-code'], \json_encode($video['body']) ?: '');
+        $this->assertSame('none', $video['body']['protection']);
+
+        $videoId = $video['body']['$id'];
+        // A video's duration is in milliseconds.
+        $duration = $this->waitForVideoProbed($videoId)['duration'] / 1000;
+        $this->assertGreaterThan(0.0, $duration);
+
+        $marked = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->headers(), ['protection' => 'drm']);
+        $this->assertSame(200, $marked['headers']['status-code'], \json_encode($marked['body']) ?: '');
+        $this->assertSame('drm', $marked['body']['protection']);
+
+        $renditionId = $this->readyRendition($videoId, 'cmaf');
+        $rendition = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/renditions/' . $renditionId, $this->headers());
+        $this->assertSame('cbcs', $rendition['body']['encryption']);
+
+        // The viewer's part. A player in a browser sends the page's origin and
+        // the session cookie; the project is named in each URL it is given.
+        $browser = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $viewer['session'],
+        ];
+        $manifest = '/videos/' . $videoId . '/outputs/cmaf/master.mpd?project=' . $projectId;
+
+        $response = $this->client->call(Client::METHOD_GET, $manifest, $browser, decode: false);
+        $this->assertSame(200, $response['headers']['status-code'], (string) $response['body']);
+
+        $mpd = new \DOMDocument();
+        $this->assertTrue($mpd->loadXML((string) $response['body']));
+
+        $widevine = $this->protection($mpd)[self::WIDEVINE] ?? null;
+        $this->assertInstanceOf(\DOMElement::class, $widevine, 'Axinom licenses Widevine, so the manifest signals it');
+        $this->assertArrayNotHasKey(self::PLAYREADY, $this->protection($mpd), 'nobody licenses PlayReady here');
+
+        // The licence URL is used as the manifest writes it, on the endpoint the viewer reached.
+        $laurl = \trim((string) $widevine->getElementsByTagNameNS('https://dashif.org/CPS', 'Laurl')->item(0)?->textContent);
+        $endpoint = $this->client->getEndpoint();
+        $this->assertStringStartsWith($endpoint . '/videos/' . $videoId . '/outputs/cmaf/licenses/widevine?', $laurl);
+        $licenses = \substr($laurl, \strlen($endpoint));
+
+        // What the device's DRM module wrote is opaque to everyone but the licence service.
+        $challenge = "\x08\x01" . \random_bytes(64);
+        $licence = $this->client->call(Client::METHOD_POST, $licenses, \array_merge($browser, ['content-type' => 'application/octet-stream']), $challenge, decode: false);
+        $this->assertSame(200, $licence['headers']['status-code'], (string) $licence['body']);
+        $this->assertSame('no-store', $licence['headers']['cache-control']);
+
+        // The mock tenant answers with what it was handed: the device's request,
+        // and the key it read from the message signed for it.
+        $answer = \explode(' ', (string) $licence['body']);
+        $this->assertCount(5, $answer, (string) $licence['body']);
+        [$system, $kid, $key, $asked, $seconds] = $answer;
+        $this->assertSame(['widevine', $this->kid($mpd), \bin2hex($challenge), '3600'], [$system, $kid, $asked, $seconds]);
+
+        // Playing it: every segment of every track, fetched as the viewer.
+        $tracks = $this->tracks($mpd, $browser);
+        $this->assertArrayHasKey('video', $tracks);
+
+        foreach ($tracks as $type => $track) {
+            $played = $this->play($track, $key);
+            $this->assertSame('', $played['errors'], 'the licensed key decodes the whole ' . $type . ' track');
+            $this->assertEqualsWithDelta($duration, $played['seconds'], 1.0, 'the ' . $type . ' track plays to its end');
+
+            $this->assertNotSame('', $this->play($track, null)['errors'], 'without the licence the ' . $type . ' track decodes to nothing');
+            $this->assertNotSame('', $this->play($track, \str_repeat('0', 32))['errors'], 'another key does not open the ' . $type . ' track');
+        }
+
+        // Anyone else on the same site: no manifest, and no licence from the URL the viewer used.
+        $guest = ['origin' => 'http://localhost'];
+
+        $hidden = $this->client->call(Client::METHOD_GET, $manifest, $guest);
+        $this->assertSame(404, $hidden['headers']['status-code']);
+
+        $refused = $this->client->call(Client::METHOD_POST, $licenses, \array_merge($guest, ['content-type' => 'application/octet-stream']), $challenge);
+        $this->assertSame(404, $refused['headers']['status-code']);
+        $this->assertSame('video_not_found', $refused['body']['type']);
+    }
+
+    public function testATenantThatRefusesIsAFailure(): void
+    {
+        $this->clearProviders();
+        $this->connectClearKey();
+        $axinom = $this->connectAxinom(['widevine']);
+
+        $videoId = $this->protectedVideo();
+        $this->readyRendition($videoId, 'cmaf');
+
+        // Licensed while the message is signed with the key the tenant knows.
+        $licence = $this->license($videoId, 'cmaf', 'widevine', "\x08\x01challenge");
+        $this->assertSame(200, $licence['headers']['status-code'], (string) $licence['body']);
+
+        // Test for FAILURE
+
+        // A request with nothing in it never reaches the tenant.
+        $empty = $this->license($videoId, 'cmaf', 'widevine', '', decode: true);
+        $this->assertSame(400, $empty['headers']['status-code']);
+        $this->assertSame('video_license_not_valid', $empty['body']['type']);
+
+        // A request for a key the video does not have.
+        $wrongKey = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/cmaf/licenses/clearkey', $this->headers(), [
+            'kids' => ['AAAAAAAAAAAAAAAAAAAAAA'],
+        ]);
+        $this->assertSame(400, $wrongKey['headers']['status-code']);
+        $this->assertSame('video_license_not_valid', $wrongKey['body']['type']);
+
+        // The project stores another communication key: the tenant cannot verify
+        // the message, refuses, and so does Appwrite.
+        $other = $this->client->call(Client::METHOD_PATCH, '/project/videos/providers/axinom/' . $axinom, $this->headers(), [
+            'communicationKey' => \base64_encode(\str_repeat('x', 32)),
+        ]);
+        $this->assertSame(200, $other['headers']['status-code'], \json_encode($other['body']) ?: '');
+
+        $refused = $this->license($videoId, 'cmaf', 'widevine', "\x08\x01challenge", decode: true);
+        $this->assertSame(424, $refused['headers']['status-code']);
+        $this->assertSame('video_license_failed', $refused['body']['type']);
+        // What the tenant said is for the project's logs, not for a viewer.
+        $this->assertStringNotContainsString('communication key', (string) $refused['body']['message']);
+    }
+
+    /**
+     * Apple runs no licence service, so the tenant builds the licence from the
+     * device's request, the video's key and the IV the media was packaged with.
+     */
+    public function testFairPlayIsLicensedWithTheKeyAndTheIvOfTheMedia(): void
+    {
+        $this->clearProviders();
+        $this->connectClearKey();
+        $this->connectAxinom(['fairplay']);
+
+        $videoId = $this->protectedVideo();
+        $this->readyRendition($videoId, 'cmaf');
+
+        $mpd = $this->mpd($videoId, 'cmaf');
+        $kid = $this->kid($mpd);
+        $key = $this->clearKey($videoId, 'cmaf', $kid);
+        [$init] = $this->firstSegments($mpd);
+
+        // An Apple device fetches the certificate first, and encrypts its request to it.
+        $certificate = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/cmaf/licenses/fairplay/certificate', $this->headers(), decode: false);
+        $this->assertSame(200, $certificate['headers']['status-code'], (string) $certificate['body']);
+        $this->assertSame(\base64_decode(self::fairPlayCertificate(), true), $certificate['body']);
+
+        $licence = $this->license($videoId, 'cmaf', 'fairplay', "spc\x01request");
+        $this->assertSame(200, $licence['headers']['status-code'], (string) $licence['body']);
+        $this->assertSame('application/octet-stream', $licence['headers']['content-type']);
+        $this->assertSame('no-store', $licence['headers']['cache-control']);
+        $this->assertSame('fairplay ' . $kid . ' ' . $key . ' ' . $this->constantIv($init) . ' ' . \bin2hex("spc\x01request") . ' 3600', $licence['body']);
+
+        // The HLS playlists name the FairPlay key by an skd:// URI holding its key ID as a UUID.
+        $master = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/cmaf/master.m3u8', $this->headers(), decode: false);
+        $this->assertSame(200, $master['headers']['status-code']);
+        $this->assertStringContainsString('#EXT-X-VERSION:7', (string) $master['body']);
+        $this->assertStringContainsString('#EXT-X-SESSION-KEY:METHOD=SAMPLE-AES,URI="skd://' . $this->uuid($kid) . '",', (string) $master['body']);
+        $this->assertStringContainsString('KEYFORMAT="com.apple.streamingkeydelivery"', (string) $master['body']);
+
+        // And each stream names it where its segments begin.
+        $streams = \array_values(\array_filter(\explode("\n", (string) $master['body']), fn (string $line) => $line !== '' && !\str_starts_with($line, '#')));
+        $this->assertNotEmpty($streams, 'The master playlist names no stream');
+        $stream = $this->client->call(Client::METHOD_GET, $this->manifestRequestPath(\trim($streams[0])), $this->headers(), decode: false);
+        $this->assertSame(200, $stream['headers']['status-code'], (string) $stream['body']);
+        $this->assertStringContainsString('#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://' . $this->uuid($kid) . '",', (string) $stream['body']);
+
+        // Test for FAILURE
+
+        // FairPlay plays cbcs only, so it never licenses the DASH output.
+        $dash = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/dash/licenses/fairplay/certificate', $this->headers());
+        $this->assertSame(409, $dash['headers']['status-code']);
+        $this->assertSame('video_protection_unavailable', $dash['body']['type']);
+
+        // And a DASH rendition would be encrypted for systems nobody licenses here but Clear Key:
+        // without it the encode is refused before any media is made.
+        $this->clearProviders();
+        $this->connectAxinom(['fairplay']);
+
+        $unlicensable = $this->rendition($videoId, 'dash');
+        $this->assertSame(409, $unlicensable['headers']['status-code']);
+        $this->assertSame('video_protection_unavailable', $unlicensable['body']['type']);
+
+        $renditions = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/renditions', $this->headers());
+        $this->assertSame(['cmaf'], \array_column($renditions['body']['renditions'], 'output'));
+    }
+
+    public function testRenditionsOfAProtectedVideoNeedALicensableOutput(): void
+    {
+        $this->clearProviders();
+        $this->connectClearKey();
+        $videoId = $this->protectedVideo();
+
+        $hls = $this->rendition($videoId, 'hls');
+        $this->assertSame(400, $hls['headers']['status-code']);
+        $this->assertSame('video_protection_output_unsupported', $hls['body']['type']);
+
+        $this->clearProviders();
+
+        $unlicensable = $this->rendition($videoId, 'cmaf');
+        $this->assertSame(409, $unlicensable['headers']['status-code']);
+        $this->assertSame('video_protection_unavailable', $unlicensable['body']['type']);
+
+        // Neither refusal left a rendition waiting for the worker.
+        $renditions = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/renditions', $this->headers());
+        $this->assertSame(200, $renditions['headers']['status-code']);
+        $this->assertSame(0, $renditions['body']['total']);
+    }
+
+    public function testAManifestNoProviderCanLicenseIsRefused(): void
+    {
+        $this->clearProviders();
+        $clearKey = $this->connectClearKey();
+        $videoId = $this->protectedVideo();
+        $this->readyRendition($videoId, 'cmaf');
+
+        $served = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/cmaf/master.mpd', $this->headers(), decode: false);
+        $this->assertSame(200, $served['headers']['status-code']);
+
+        $disabled = $this->client->call(Client::METHOD_PATCH, '/project/videos/providers/clearkey/' . $clearKey, $this->headers(), ['enabled' => false]);
+        $this->assertSame(200, $disabled['headers']['status-code']);
+
+        foreach (['master.mpd', 'master.m3u8'] as $manifest) {
+            $refused = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/cmaf/' . $manifest, $this->headers());
+            $this->assertSame(409, $refused['headers']['status-code'], $manifest);
+            $this->assertSame('video_protection_unavailable', $refused['body']['type'], $manifest);
+        }
+    }
+
+    public function testProtectionChangesOnlyWithoutRenditions(): void
+    {
+        $this->clearProviders();
+        $this->connectClearKey();
+
+        $videoId = $this->protectedVideo();
+        $renditionId = $this->readyRendition($videoId, 'cmaf');
+        $this->assertSame(1, $this->countKeys($videoId));
+
+        $locked = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->headers(), ['protection' => 'none']);
+        $this->assertSame(409, $locked['headers']['status-code']);
+        $this->assertSame('video_protection_in_use', $locked['body']['type']);
+
+        $video = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->headers());
+        $this->assertSame('drm', $video['body']['protection']);
+
+        $deleted = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId . '/renditions/' . $renditionId, $this->headers());
+        $this->assertSame(204, $deleted['headers']['status-code']);
+
+        $this->assertEventually(function () use ($videoId) {
+            $clear = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->headers(), ['protection' => 'none']);
+            $this->assertSame(200, $clear['headers']['status-code'], \json_encode($clear['body']) ?: '');
+            $this->assertSame('none', $clear['body']['protection']);
+        }, 60000, 1000);
+
+        // A video in the clear holds no key.
+        $this->assertSame(0, $this->countKeys($videoId));
+
+        // And its renditions are clear again.
+        $renditionId = $this->readyRendition($videoId, 'cmaf');
+        $rendition = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/renditions/' . $renditionId, $this->headers());
+        $this->assertSame('', $rendition['body']['encryption']);
+        $this->assertCount(0, $this->protection($this->mpd($videoId, 'cmaf')));
+    }
+
+    /**
+     * A clear rendition is packaged in the clear, so a video that has one, even
+     * one still waiting for the worker, cannot become protected.
+     */
+    public function testAVideoWithAClearRenditionCannotBeProtected(): void
+    {
+        $this->clearProviders();
+        $this->connectClearKey();
+
+        $created = $this->client->call(Client::METHOD_POST, '/videos', $this->headers(), [
+            'videoId' => Id::unique(),
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+        ]);
+        $this->assertSame(201, $created['headers']['status-code'], \json_encode($created['body']) ?: '');
+        $this->assertSame('none', $created['body']['protection']);
+
+        $videoId = $created['body']['$id'];
+        $this->assertGreaterThan(0, (int) $this->waitForVideoProbed($videoId)['duration']);
+
+        $protect = fn () => $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->headers(), ['protection' => 'drm']);
+
+        // Test for FAILURE
+
+        // Refused while the rendition is still pending, before any segment exists.
+        $rendition = $this->rendition($videoId, 'cmaf');
+        $this->assertSame(202, $rendition['headers']['status-code'], \json_encode($rendition['body']) ?: '');
+        $this->assertSame('', $rendition['body']['encryption']);
+
+        $refused = $protect();
+        $this->assertSame(409, $refused['headers']['status-code']);
+        $this->assertSame('video_protection_in_use', $refused['body']['type']);
+
+        // And once it is ready.
+        $ready = $this->waitForRenditionTerminalState($videoId, $rendition['body']['$id']);
+        $this->assertSame('ready', $ready['status'], 'The clear rendition did not become ready: ' . ($ready['error'] ?? ''));
+
+        $refused = $protect();
+        $this->assertSame(409, $refused['headers']['status-code']);
+        $this->assertSame('video_protection_in_use', $refused['body']['type']);
+
+        $video = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->headers());
+        $this->assertSame('none', $video['body']['protection']);
+
+        // Test for SUCCESS
+
+        // With its clear rendition gone, the video can be protected.
+        $deleted = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId . '/renditions/' . $rendition['body']['$id'], $this->headers());
+        $this->assertSame(204, $deleted['headers']['status-code']);
+
+        $this->assertEventually(function () use ($protect) {
+            $protected = $protect();
+            $this->assertSame(200, $protected['headers']['status-code'], \json_encode($protected['body']) ?: '');
+            $this->assertSame('drm', $protected['body']['protection']);
+        }, 60000, 1000);
+
+        // From here on it is encoded encrypted.
+        $encrypted = $this->readyRendition($videoId, 'cmaf');
+        $stored = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/renditions/' . $encrypted, $this->headers());
+        $this->assertSame('cbcs', $stored['body']['encryption']);
+    }
+
+    /**
+     * Every provider licenses the key Appwrite made, and the packager signals
+     * every system, so a system the project starts licensing after a video was
+     * encoded licenses it at once: same files, same key, nothing encoded again.
+     */
+    public function testASystemLicensedAfterTheEncodeLicensesTheVideo(): void
+    {
+        $this->clearProviders();
+        $axinom = $this->connectAxinom(['widevine']);
+
+        $videoId = $this->protectedVideo();
+        $this->readyRendition($videoId, 'cmaf');
+
+        $master = fn () => $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/cmaf/master.m3u8', $this->headers(), decode: false);
+
+        // Widevine, licensed before the encode, is handed the key the video was encrypted with.
+        $widevine = $this->license($videoId, 'cmaf', 'widevine', "\x08\x01challenge");
+        $this->assertSame(200, $widevine['headers']['status-code'], (string) $widevine['body']);
+        [, $kid, $key] = \explode(' ', (string) $widevine['body']);
+
+        // Test for FAILURE
+
+        // Before the tenant has a PlayReady service, no manifest names it and no licence is given for it.
+        $this->assertArrayNotHasKey(self::PLAYREADY, $this->protection($this->mpd($videoId, 'cmaf')));
+        $this->assertStringNotContainsString('com.microsoft.playready', (string) $master()['body']);
+
+        $refused = $this->license($videoId, 'cmaf', 'playready', '<challenge/>', decode: true);
+        $this->assertSame(409, $refused['headers']['status-code']);
+        $this->assertSame('video_protection_unavailable', $refused['body']['type']);
+
+        // Test for SUCCESS
+
+        // Naming a new licence service takes the secret again.
+        $updated = $this->client->call(Client::METHOD_PATCH, '/project/videos/providers/axinom/' . $axinom, $this->headers(), [
+            'playreadyEndpoint' => $this->axinomEndpoint('playready'),
+            'communicationKey' => AxinomLicenseMock::COMMUNICATION_KEY,
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code'], \json_encode($updated['body']) ?: '');
+
+        // Named from the next manifest on, with the signalling the packager already wrote.
+        $mpd = $this->mpd($videoId, 'cmaf');
+        $element = $this->protection($mpd)[self::PLAYREADY] ?? null;
+        $this->assertInstanceOf(\DOMElement::class, $element);
+        $this->assertNotSame('', \trim((string) $element->getElementsByTagNameNS('urn:microsoft:playready', 'pro')->item(0)?->textContent));
+        $this->assertSame($kid, $this->kid($mpd));
+        $this->assertStringContainsString('KEYFORMAT="com.microsoft.playready"', (string) $master()['body']);
+
+        // Its licence service is handed the same key Widevine's was, and the video still has only that one.
+        $licence = $this->license($videoId, 'cmaf', 'playready', '<challenge/>');
+        $this->assertSame(200, $licence['headers']['status-code'], (string) $licence['body']);
+        $this->assertSame('playready ' . $kid . ' ' . $key . ' ' . \bin2hex('<challenge/>') . ' 3600', $licence['body']);
+        $this->assertSame(1, $this->countKeys($videoId));
+    }
+
+    /**
+     * Deleting a video destroys its keys: a video made again under the same
+     * ID is encrypted under a key of its own.
+     */
+    public function testAVideoMadeAgainUnderTheSameIdGetsANewKey(): void
+    {
+        $this->clearProviders();
+        $this->connectClearKey();
+
+        $videoId = $this->protectedVideo();
+        $this->readyRendition($videoId, 'cmaf');
+        $first = $this->kid($this->mpd($videoId, 'cmaf'));
+        $this->assertSame(1, $this->countKeys($videoId));
+
+        $deleted = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId, $this->headers());
+        $this->assertSame(204, $deleted['headers']['status-code']);
+
+        // The old video's keys and files go asynchronously, its files from a folder named by its ID.
+        $this->waitUntilPathGone($this->videoStoragePath($videoId), 120);
+        $this->assertEventually(function () use ($videoId) {
+            $this->assertSame(0, $this->countKeys($videoId), 'the deleted video still has keys');
+        }, 60000, 500);
+
+        $this->assertEventually(function () use ($videoId) {
+            $again = $this->client->call(Client::METHOD_POST, '/videos', $this->headers(), [
+                'videoId' => $videoId,
+                'bucketId' => $this->getVideoBucket()['$id'],
+                'fileId' => $this->getVideoFile()['$id'],
+                'protection' => 'drm',
+            ]);
+            $this->assertSame(201, $again['headers']['status-code'], \json_encode($again['body']) ?: '');
+        }, 60000, 1000);
+
+        $this->waitForVideoProbed($videoId);
+        $this->readyRendition($videoId, 'cmaf');
+
+        $this->assertNotSame($first, $this->kid($this->mpd($videoId, 'cmaf')));
+    }
+
+    public function testALicenceForAClearVideoIsNotFound(): void
+    {
+        $this->clearProviders();
+        $this->connectClearKey();
+
+        $videoId = $this->createReadyVideo()['$id'];
+
+        $licence = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/cmaf/licenses/clearkey', $this->headers(), [
+            'kids' => ['AAAAAAAAAAAAAAAAAAAAAA'],
+        ]);
+        $this->assertSame(404, $licence['headers']['status-code']);
+        $this->assertSame('video_key_not_found', $licence['body']['type']);
+
+        $hls = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/hls/licenses/clearkey', $this->headers(), [
+            'kids' => ['AAAAAAAAAAAAAAAAAAAAAA'],
+        ]);
+        $this->assertSame(400, $hls['headers']['status-code']);
+        $this->assertSame('video_protection_output_unsupported', $hls['body']['type']);
+    }
+
+    /**
+     * Licences are rate limited per caller and video.
+     */
+    #[Group('abuseEnabled')]
+    public function testLicencesAreRateLimited(): void
+    {
+        $this->clearProviders();
+        $this->connectClearKey();
+        $videoId = $this->protectedVideo();
+        $this->readyRendition($videoId, 'cmaf');
+
+        $headers = [
+            'content-type' => 'application/json',
+            'origin' => 'http://localhost',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ];
+
+        $permission = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->headers(), [
+            'permissions' => ['read("any")'],
+        ]);
+        $this->assertSame(200, $permission['headers']['status-code']);
+
+        $ask = fn (array $headers) => $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/cmaf/licenses/clearkey', $headers, [
+            'kids' => ['AAAAAAAAAAAAAAAAAAAAAA'],
+        ])['headers']['status-code'];
+
+        // Sixty a minute are answered, each for what it asked, and the next is not. A minute
+        // that turns over while counting starts the count again, so this asks for two
+        // minutes' worth at most.
+        $statuses = [];
+
+        do {
+            $statuses[] = $ask($headers);
+        } while (\end($statuses) !== 429 && \count($statuses) < 122);
+
+        $this->assertSame(400, $statuses[0]);
+        $this->assertSame(429, \end($statuses));
+
+        // The project's own key is not counted with its viewers.
+        $this->assertSame(400, $ask($this->headers()));
     }
 }

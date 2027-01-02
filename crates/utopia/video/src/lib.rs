@@ -67,11 +67,19 @@
 //! packages what ffmpeg encoded when the package is to be encrypted for DRM, which
 //! ffmpeg's muxers cannot do. It prints nothing: what PHP hands to a `Reporter` is
 //! the [`Result`].
+//!
+//! # Licensing
+//!
+//! With the `drm` feature, [`drm`] hands a device the key of an encrypted package:
+//! a [`drm::Drm`] takes the request the device made and answers with the licence, by
+//! asking the vendor it stands for. Encoding needs none of it, so it is off by default.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
 mod arguments;
+#[cfg(feature = "drm")]
+pub mod drm;
 mod error;
 mod ffmpeg;
 mod format;

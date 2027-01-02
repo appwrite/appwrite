@@ -413,6 +413,7 @@ dependencies = [
  "utopia-telemetry",
  "utopia-user-agent",
  "utopia-validators",
+ "utopia-video",
  "zeroize",
 ]
 
@@ -968,6 +969,8 @@ version = "0.1.0"
 dependencies = [
  "appwrite-core",
  "appwrite-storage",
+ "async-trait",
+ "base64 0.22.1",
  "bytes",
  "hex",
  "http",
@@ -975,8 +978,11 @@ dependencies = [
  "serde_json",
  "sha1 0.10.7",
  "tower",
+ "tracing",
+ "tracing-subscriber",
  "utopia-async",
  "utopia-cache",
+ "utopia-client",
  "utopia-database",
  "utopia-http",
  "utopia-image",
@@ -986,6 +992,7 @@ dependencies = [
  "utopia-storage",
  "utopia-system",
  "utopia-validators",
+ "utopia-video",
 ]
 
 [[package]]
@@ -7178,12 +7185,19 @@ dependencies = [
 name = "utopia-video"
 version = "0.2.0"
 dependencies = [
+ "aes 0.8.4",
+ "async-trait",
+ "base64 0.22.1",
+ "hmac 0.12.1",
  "quick-xml",
  "rustix",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.24",
  "utopia-async",
+ "utopia-client",
+ "x509-parser",
  "zeroize",
 ]
 
