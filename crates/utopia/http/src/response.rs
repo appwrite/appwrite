@@ -66,6 +66,9 @@ pub struct Response {
     sent: bool,
     headers_sent: bool,
     headers: Headers,
+    /// Headers sent but not counted in `size`.
+    /// Boxed: every response moves through the request's futures, and few have one.
+    uncounted: Option<Box<Headers>>,
     cookies: Vec<(usize, Cookie)>,
     next_cookie: usize,
     start: Instant,
@@ -102,6 +105,7 @@ impl Clone for Response {
             sent: self.sent,
             headers_sent: self.headers_sent,
             headers: self.headers.clone(),
+            uncounted: self.uncounted.clone(),
             cookies: self.cookies.clone(),
             next_cookie: self.next_cookie,
             start: self.start,
@@ -149,6 +153,7 @@ impl Response {
             sent: false,
             headers_sent: false,
             headers: Headers::new(),
+            uncounted: None,
             cookies: Vec::new(),
             next_cookie: 0,
             start,
@@ -418,6 +423,16 @@ impl Response {
         self
     }
 
+    /// Sets a header the client gets and [`size`](Self::size) does not count. Like any
+    /// header, it is not sent once the head has been written.
+    ///
+    /// PHP: `getSwooleResponse()->header($key, $value)`.
+    pub fn set_uncounted_header(&mut self, name: &str, value: impl Into<String>) -> &mut Self {
+        self.headers.remove(name);
+        self.uncounted.get_or_insert_default().set(name, value);
+        self
+    }
+
     /// Appends a value to a header.
     ///
     /// PHP: `addHeader($key, $value)`.
@@ -622,6 +637,11 @@ impl Response {
         // send): the wire gets one copy.
         for (name, values) in self.headers.iter() {
             self.wire.header(name, values);
+        }
+        if let Some(uncounted) = &self.uncounted {
+            for (name, values) in uncounted.iter().filter(|(name, _)| !self.headers.has(name)) {
+                self.wire.header(name, values);
+            }
         }
         if self.default_content_type && !self.headers.has("content-type") {
             self.wire.header("content-type", &[content_type::HTML.to_owned()]);
@@ -1063,11 +1083,15 @@ mod tests {
         let mut r = Response::with_body(StatusCode::OK, "text/plain", "ignored");
         r.stage_stream(chunks, 4);
         r.add_header("x-late", "1");
+        r.set_uncounted_header("x-uncounted", "old");
+        r.set_uncounted_header("X-Uncounted", "a".repeat(200));
         r.flush();
         assert!(r.is_sent());
-        assert!(r.size() >= 4);
+        assert!((4..200).contains(&r.size()));
         let http = r.into_http();
         assert_eq!(http.headers()["x-late"], "1");
+        assert_eq!(http.headers().get_all("x-uncounted").iter().count(), 1);
+        assert_eq!(http.headers()["x-uncounted"].len(), 200);
         assert!(!http.headers().contains_key("content-length"));
         let body = utopia_async::run(http.into_body().collect()).unwrap().to_bytes();
         assert_eq!(&body[..], b"abcd");

@@ -1690,7 +1690,7 @@ impl Platform {
             .layer(CompressionLayer::new(compression))
             // The compression layer writes the headers out, so an ID set only above it never
             // reaches the client of a response it writes.
-            .layer(layers::RequestIdLayer::new(false))
+            .layer(layers::RequestIdLayer::written())
             .layer(layers::NoCacheLayer)
             .service(self)
     }
