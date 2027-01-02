@@ -140,7 +140,7 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
     // Single creates, updates, upserts and deletes stage here when the body names the transaction.
     // The action decides which relationship shapes can be staged.
     let staged_here = stages_here(context.route.name()) && body.get("transactionId").is_some_and(named);
-    let reason = if supplied("transactionId") && !staged_here {
+    let reason = if transaction_supplied(context) && !staged_here {
         Unported::Transaction
     } else if supplied("documents") || supplied("rows") {
         Unported::Bulk
@@ -165,7 +165,7 @@ pub(crate) fn bulk_before_auth(context: &mut Context) -> Result<()> {
     let request = &context.request;
     let body = request.payload_params();
     let documents = |value: &Json| value.as_array().is_some_and(|items| items.iter().all(Json::is_object));
-    let reason = if body.contains_key("transactionId") || request.query("transactionId").is_some() {
+    let reason = if transaction_supplied(context) {
         Unported::Transaction
     } else if (body.is_empty() && !request.body().is_empty())
         || body.get("data").is_some_and(|value| !value.is_object())
@@ -382,6 +382,13 @@ pub(crate) async fn checked_parents(
     api::collection(context, api, db, database, collection_id).await
 }
 
+/// A `transactionId` in the body or the query. PHP reads a null one in the body as none.
+fn transaction_supplied(context: &Context) -> bool {
+    let request = &context.request;
+    request.payload_params().get("transactionId").is_some_and(|value| !value.is_null())
+        || request.query("transactionId").is_some()
+}
+
 /// A transaction named by a non-empty string. An empty one stays with PHP.
 fn named(value: &Json) -> bool {
     value.as_str().is_some_and(|id| !id.is_empty())
@@ -439,7 +446,7 @@ fn single_write(context: &Context) -> bool {
             return value.is_string();
         }
         if key == "transactionId" {
-            return named(value) && stages_here(context.route.name());
+            return value.is_null() || named(value) && stages_here(context.route.name());
         }
         allowed.contains(&key.as_str())
             && match key.as_str() {
