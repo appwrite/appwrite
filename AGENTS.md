@@ -347,7 +347,7 @@ Structure tests as Arrange, Act, Assert. Assert observable behavior (status, bod
 
 Two independent ways to keep an endpoint out of a generated SDK (both lifted when `_APP_SDK_PREVIEW=enabled`):
 
-1. `exclude` in `app/config/sdks.php` — per-SDK `services` / `methods` lists.
+1. `exclude` in `app/config/sdks.json` — per-SDK `services` / `methods` lists.
 2. `hide:` on `Appwrite\SDK\Method` — `true` drops from every spec; an array drops listed platforms only.
 
 Preview builds set the flag on **both** the `specs` and `sdks` steps in `.github/workflows/sdk-preview.yml`. Read the flag inline at each `hide:` call site with a comment, never behind a helper: `hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled'`. `->label('docs', false)` is separate (mocks, OAuth callbacks) and stays unconditional.

@@ -9,10 +9,9 @@
  * so Cloud-only parameters, properties and enum values survive. An operation this
  * branch moved to another path or method replaces the pinned one; removals are not carried.
  *
- * Runs the Appwrite CLI in the `appwrite` Compose service's image (`appwrite-dev`):
- * Appwrite boots only with the utopia extension, which a host PHP does not load.
- * Build the image first (`docker compose build appwrite` at the repository root); no
- * service needs to run.
+ * Renders the specs in the `appwrite` Compose service's image (`appwrite-dev`). Build it
+ * first (`docker compose build appwrite` at the repository root); no service needs to
+ * run. Generates the SDK with `crates/tools/sdks`, which needs Rust.
  *
  * Usage:
  *   bun run sdk:preview               build and install it into node_modules
@@ -165,12 +164,12 @@ const run = (command: string[], cwd: string) => {
   }
 }
 
-// The CLI in a throwaway container of the `appwrite` service's image, as this user, so
-// the specs and SDK it writes stay writable here. Only the directories it reads or
-// writes are mounted, with no network and no Docker socket: this runs a branch's code.
+// Renders the specs in a throwaway container of the `appwrite` service's image, as this user,
+// so the files stay writable here. Only the directories it reads or writes are mounted, with
+// no network and no Docker socket: this runs a branch's code.
 const MOUNTS = ['app', 'src', 'packages', 'docs', 'public']
 
-const runInImage = (entrypoint: string, args: string[]) =>
+const specs = (args: string[]) =>
   run(
     [
       'docker',
@@ -183,14 +182,13 @@ const runInImage = (entrypoint: string, args: string[]) =>
       ...MOUNTS.map(
         (path) => `--volume=${join(REPOSITORY, path)}:/usr/src/code/${path}`,
       ),
-      `--entrypoint=${entrypoint}`,
+      '--entrypoint=/usr/local/bin/appwrite-rust',
       'appwrite-dev',
+      'specs',
       ...args,
     ],
     REPOSITORY,
   )
-
-const cli = (args: string[]) => runInImage('php', ['app/cli.php', ...args])
 
 const readSpec = (path: string): Spec => JSON.parse(readFileSync(path, 'utf8'))
 
@@ -202,8 +200,7 @@ function main() {
     )
   }
 
-  runInImage('/usr/local/bin/appwrite-rust', [
-    'specs',
+  specs([
     '--version=latest',
     '--mode=normal',
     '--output=/usr/src/code/app/config/specs',
@@ -221,13 +218,21 @@ function main() {
   console.log(`This branch: ${count(branch)}`)
   console.log(`Preview: ${count(preview)}`)
 
-  cli([
-    'sdks',
-    '--platform=console',
-    '--sdk=web',
-    `--version=${VERSION}`,
-    '--git=no',
-  ])
+  run(
+    [
+      'cargo',
+      'run',
+      '--release',
+      '--locked',
+      '--manifest-path=crates/tools/sdks/Cargo.toml',
+      '--',
+      '--platform=console',
+      '--sdk=web',
+      `--version=${VERSION}`,
+      '--git=no',
+    ],
+    REPOSITORY,
+  )
   run(['npm', 'install', '--no-audit', '--no-fund'], SDK)
   run(['npm', 'run', 'build'], SDK)
 

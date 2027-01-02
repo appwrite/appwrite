@@ -15,18 +15,18 @@ Before releasing SDKs, you need to:
 1. **Release a new SDK generator version** - Create a PR in the [sdk-generator](https://github.com/appwrite/sdk-generator) repository with your respective sdk's changes. Wait for the PR to get merged and be released.
 
 2. **Update the SDK generator dependency**
-   - Update composer dependencies to use the new SDK generator version:
+   - Set `rev` of `sdk-generator` in `crates/tools/sdks/Cargo.toml` to the commit of the new version, then update the lock file:
       ```bash
-      docker run --rm --interactive --tty --volume "$(pwd)":/app composer update appwrite/sdk-generator --ignore-platform-reqs --optimize-autoloader --no-scripts
+      cargo update --manifest-path crates/tools/sdks/Cargo.toml -p sdk-generator
       ```
 
-   - Verify that `composer.lock` reflects the new SDK generator version
+3. **Install Rust** with [rustup](https://rustup.rs). The release script runs on your machine, from the root of this repository. `rust-toolchain.toml` selects the version.
 
 ### Authenticate the release environment
 
 Install Git and the GitHub CLI in the environment that runs the release command. Authenticate with `gh auth login` or supply `GH_TOKEN` through the runtime environment or your CI secret store. Configure Git's commit identity and verify SSH access to the target repositories before pushing.
 
-Do not put a token in a Dockerfile, image build argument, committed environment file, or command copied into shell history. If you run releases in Docker, pass credentials only at runtime and use an SSH agent or a dedicated read-only key mount instead of copying keys into the image.
+Do not put a token in a Dockerfile, image build argument, committed environment file, or command copied into shell history. The script uses the Git and GitHub CLI setup of your machine.
 
 ### Updating Specs
 
@@ -57,12 +57,12 @@ Keep human quick starts and their `prompt.md` AI instructions synchronized. Chec
 Before running the SDK release script, ensure you update the following for each SDK you plan to release:
 
 1. **Update the changelog** - Add release notes to the SDK's `CHANGELOG.md` file (located in `docs/sdks/<sdk-name>/CHANGELOG.md`)
-2. **Bump the version** - Update the version number (patch, minor, or major) in `app/config/sdks.php`
+2. **Bump the version** - Update the version number (patch, minor, or major) in `app/config/sdks.json`
 
 Once you have completed these updates, run the SDK release script:
 
 ```bash
-docker compose exec appwrite sdks
+cargo run --release --locked --manifest-path crates/tools/sdks/Cargo.toml --
 ```
 
 The script will prompt you for:
@@ -76,7 +76,7 @@ The script will prompt you for:
 If you are releasing multiple SDKs across different platforms, you can specify them directly:
 
 ```bash
-docker compose exec appwrite sdks --sdks=dart,flutter,cli,python
+cargo run --release --locked --manifest-path crates/tools/sdks/Cargo.toml -- --sdks=dart,flutter,cli,python
 ```
 
 #### Pull Request Summary
@@ -101,7 +101,7 @@ After the PRs have been reviewed and merged by an Appwrite Lead, you can create 
 First, perform a dry run to preview the releases:
 
 ```bash
-docker compose exec appwrite sdks --release=yes
+cargo run --release --locked --manifest-path crates/tools/sdks/Cargo.toml -- --release=yes
 ```
 
 This will display what releases would be created:
@@ -125,7 +125,7 @@ This will display what releases would be created:
 After verifying the dry run output, create the actual releases:
 
 ```bash
-docker compose exec appwrite sdks --release=yes --commit=yes
+cargo run --release --locked --manifest-path crates/tools/sdks/Cargo.toml -- --release=yes --commit=yes
 ```
 
 ## Reference
@@ -134,8 +134,8 @@ docker compose exec appwrite sdks --release=yes --commit=yes
 
 SDK configurations are defined in the following files:
 
-- **`app/config/sdks.php`** - Platform and SDK definitions, including metadata, Git repository URLs, versions, and enabled/disabled status
-- **`src/Appwrite/Platform/Tasks/SDKs.php`** - SDK generation and release logic
+- **`app/config/sdks.json`** - Platform and SDK definitions, including metadata, Git repository URLs, versions, and enabled/disabled status
+- **`crates/tools/sdks`** - SDK generation and release logic
 - **`docs/sdks/<sdk-name>/CHANGELOG.md`** - Changelog files for each SDK
 
 ## Troubleshooting
@@ -157,10 +157,10 @@ If you encounter authentication problems:
 
 Congrats! You've successfully learned how to release Appwrite SDKs. Remember to:
 
-1. Update SDK generator and run `composer update`
+1. Update the SDK generator in `crates/tools/sdks`
 2. Authenticate GitHub CLI and SSH in the release environment
 3. Update specs for both latest and stable versions
-4. Update changelogs and bump versions in `app/config/sdks.php`
+4. Update changelogs and bump versions in `app/config/sdks.json`
 5. Run the SDK script and create PRs
 6. (Maintainers only) Create GitHub releases after PR approval
 
