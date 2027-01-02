@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Workers;
 
 use Appwrite\Alert\Escalations;
+use Appwrite\Database\Changelog;
 use Appwrite\Database\Factory;
 use Appwrite\Deployment\Retention;
 use Appwrite\Encryption\Project\Cipher;
@@ -956,6 +957,44 @@ final class DeletesTest extends TestCase
                 $this->assertSame("Project key 7-{$version} not found.", $error->getMessage());
             }
         }
+    }
+
+    public function testDeletingAProjectDeletesItsRotationsAndPlatformLogAndNoOtherProjects(): void
+    {
+        $schema = (static fn (): array => include __DIR__ . '/../../../../app/config/collections.php')()['console'];
+        foreach (['rotations', 'changelog'] as $id) {
+            $this->database->createCollection(Collection::create(
+                id: $id,
+                attributes: $schema[$id]['attributes'],
+                indexes: $schema[$id]['indexes'],
+            ));
+        }
+        foreach (['7', '8'] as $sequence) {
+            foreach ([2, 3] as $version) {
+                $this->database->createDocument('rotations', new Document([
+                    '$id' => $sequence . '-' . $version,
+                    'projectInternalId' => $sequence,
+                    'fromVersion' => $version - 1,
+                    'toVersion' => $version,
+                    'phase' => 'done',
+                ]));
+            }
+            foreach ([Changelog::TYPE_ROTATION, Changelog::TYPE_MIGRATION] as $type) {
+                $this->database->createDocument('changelog', Changelog::entry('webhooks', 'webhook', Changelog::OPERATION_UPDATE, null, $type)
+                    ->setAttribute('projectInternalId', $sequence));
+            }
+        }
+
+        $this->deleteProject(new Document(['$id' => 'deleted', '$sequence' => '7']));
+
+        $this->assertSame(['8-2', '8-3'], \array_map(
+            fn (Document $row): string => $row->getId(),
+            $this->database->find('rotations', [Query::orderAsc('toVersion')]),
+        ));
+        $this->assertSame(['8', '8'], \array_map(
+            fn (Document $row): string => $row->getAttribute('projectInternalId'),
+            $this->database->find('changelog'),
+        ));
     }
 
     public function testDeletingAProjectWithoutKeysLeavesOtherKeysAlone(): void

@@ -825,6 +825,7 @@ final class V25Test extends TestCase
                 $this->collections = ['console' => [
                     'projects' => ['$collection' => Database::METADATA, '$id' => 'projects', 'attributes' => [
                         Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
+                        Attribute::integer(key: 'encryptionCapture', signed: false),
                     ], 'indexes' => []],
                 ]];
             }
@@ -837,10 +838,54 @@ final class V25Test extends TestCase
             \ob_end_clean();
         }
 
-        $this->assertSame(['name', 'encryptionKeyVersion'], \array_map(
+        $this->assertSame(['name', 'encryptionKeyVersion', 'encryptionCapture'], \array_map(
             fn (Attribute $attribute): string => $attribute->key,
             $database->getCollection('projects')->attributes()
         ));
+    }
+
+    public function testAnUpgradedConsoleHasTheKeyRotationSchemaOfAFreshInstall(): void
+    {
+        // CE's own schema, not the merged Config an extending image adds to
+        $schema = (static fn (): array => include __DIR__ . '/../../../../app/config/collections.php')()['console'];
+        $collections = \array_intersect_key($schema, \array_flip(['projects', 'projectKeys', 'rotations', 'changelog']));
+
+        // The previous release's projects, without the attributes for keys
+        $added = ['encryptionKeyVersion', 'encryptionCapture'];
+        $database = $this->platformWithProjects([], withVersion: false);
+        $database->deleteCollection('projects');
+        $database->createCollection(Collection::create(
+            id: 'projects',
+            attributes: \array_values(\array_filter(
+                $collections['projects']['attributes'],
+                static fn (Attribute $attribute): bool => !\in_array($attribute->key, $added, true),
+            )),
+            indexes: $collections['projects']['indexes'],
+        ));
+        $migration = new class ($database, $collections) extends V25 {
+            public function __construct(Database $database, array $collections)
+            {
+                $this->dbForProject = $database;
+                $this->dbForPlatform = $database;
+                $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
+                $this->collections = ['console' => $collections];
+            }
+        };
+
+        // A second run finds everything in place
+        \ob_start();
+        try {
+            $migration->execute();
+            $migration->execute();
+        } finally {
+            \ob_end_clean();
+        }
+
+        foreach ($collections as $id => $collection) {
+            $database->createCollection(Collection::create(id: 'fresh_' . $id, attributes: $collection['attributes'], indexes: $collection['indexes']));
+            $this->assertEquals($database->getCollection('fresh_' . $id)->attributes(), $database->getCollection($id)->attributes(), $id);
+            $this->assertEquals($database->getCollection('fresh_' . $id)->indexes(), $database->getCollection($id)->indexes(), $id);
+        }
     }
 
     public function testCreatesProjectKeysForAConsoleFromPreviousRelease(): void
@@ -1203,6 +1248,7 @@ final class V25Test extends TestCase
             $this->assertSame(32, \strlen($projectKeys->get($console, 1)));
             $this->assertSame(32, \strlen($projectKeys->get($old, 1)));
             $this->assertSame(1, $old->getAttribute('encryptionKeyVersion'));
+            $this->assertNull($old->getAttribute('encryptionCapture'), 'no project captures writes until a rotation starts');
             // The console's key is made before any project's
             $this->assertLessThan(
                 (int) $database->getDocument('projectKeys', $old->getSequence() . '-1')->getSequence(),
@@ -1375,6 +1421,7 @@ final class V25Test extends TestCase
         if ($withVersion) {
             $collections['projects'] = ['$collection' => Database::METADATA, '$id' => 'projects', 'attributes' => [
                 Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
+                Attribute::integer(key: 'encryptionCapture', signed: false),
             ], 'indexes' => []];
         }
 

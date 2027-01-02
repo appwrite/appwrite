@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\General;
 
+use Appwrite\Database\Changelog;
 use Appwrite\Utopia\Database\Validator\Queries\Executions;
 use Appwrite\Utopia\Database\Validator\Queries\Logs;
 use PHPUnit\Framework\TestCase;
@@ -35,6 +36,18 @@ final class CollectionsTest extends TestCase
                 }
             }
         }
+    }
+
+    public function testPlatformChangelogHasTheProjectLogsAttributesAndItsProject(): void
+    {
+        $attributes = [];
+        foreach ($this->collections['console'][Changelog::COLLECTION]['attributes'] as $attribute) {
+            $attributes[$attribute->key] = $attribute;
+        }
+
+        $this->assertTrue($attributes['projectInternalId']->required);
+        unset($attributes['projectInternalId']);
+        $this->assertEquals(Changelog::attributes(), \array_values($attributes));
     }
 
     public function testExecutionQueryValidatorsDoNotNeedCollectionSchema(): void

@@ -98,6 +98,7 @@ pub const PROJECTS_SELECTABLE: &[&str] = &[
     "onboarding",
     "status",
     "encryptionKeyVersion",
+    "encryptionCapture",
 ];
 
 /// `Queries\Presences`.
@@ -883,6 +884,22 @@ mod tests {
             .map(|attr| attr["key"].as_str().unwrap())
             .collect();
         assert_eq!(keys, DEPLOYMENTS_SELECTABLE);
+    }
+
+    /// `PROJECTS_SELECTABLE` is every attribute of the platform's `projects` collection, in order.
+    #[test]
+    fn projects_selectable_is_the_collection_s_attributes() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/collections/platform.json");
+        let source = std::fs::read_to_string(path).unwrap();
+        let collections: serde_json::Value = serde_json::from_str(&source).unwrap();
+        let keys: Vec<&str> = collections["projects"]["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|attr| attr["key"].as_str().unwrap())
+            .collect();
+        assert_eq!(keys, PROJECTS_SELECTABLE);
     }
 
     use super::*;
