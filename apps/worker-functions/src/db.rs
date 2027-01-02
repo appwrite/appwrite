@@ -1046,9 +1046,9 @@ impl Databases {
     }
 
     /// The plaintext of `stored`, the `attribute` of a `collection` row of project `project` (an
-    /// internal id). A project-key value decrypts with its key or fails; any other shape is a
-    /// legacy envelope or, when that does not open, plaintext. `keys` keeps the key
-    /// rows read for one project.
+    /// internal id). A project-key value decrypts with its key or fails, as does JSON that does not
+    /// parse; any other shape is a legacy envelope or, when that does not open, plaintext. `keys`
+    /// keeps the key rows read for one project.
     async fn open(
         &self,
         stored: &str,
