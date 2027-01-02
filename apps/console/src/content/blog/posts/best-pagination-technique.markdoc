@@ -38,6 +38,10 @@ faqs:
 
 In our benchmark on 1 million rows, offset pagination went from 3.73 ms on the first page to 482.71 ms after skipping 900,000 rows. Cursor pagination stayed between 4 and 8 ms on every page. The rest of this guide shows how each one works, with SQL, and when to pick which.
 
+Prefer to watch? Here is how pagination works in under two minutes, on the same benchmark:
+
+{% youtube src="https://www.youtube-nocookie.com/embed/iK6MtHTHY1k" thumbnail="/images/blog/best-pagination-technique/video.avif" /%}
+
 # Why you need pagination
 
 The database is one of the cornerstones of every application. It's where you store everything your app needs to remember, compute later, or display to other users online. It's all smooth sailing until your database grows and your application starts lagging because it's trying to fetch and render 1,000 posts simultaneously. As a smart engineer, you quickly patch this with a `Show more` button. However, a few weeks later, you encounter a `Timeout` error. You start debugging and discover that the database returns over 50,000 posts each time a user opens your app. What do you do now?
