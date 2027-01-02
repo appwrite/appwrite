@@ -25,8 +25,9 @@ use crate::telemetry::{self, HttpInstruments, Matched, Served};
 
 /// Gives each request its ID ([`crate::request_id`]): the one it arrived with when valid, a new
 /// one otherwise, set on the request for the layers, the routes and PHP ([`crate::fallback`]) and
-/// echoed on the response. Applied outermost, for the answers the layers give, and again inside
-/// compression, for the responses that layer writes, so every answer carries it. With `span`, the
+/// echoed on the response, which does not count it as sent bytes, as PHP does not. Applied
+/// outermost, for the answers the layers give, and again inside compression, for the responses
+/// that layer writes, so every answer carries it. With `span`, the
 /// request runs in a `request` span with its `request.id` and `project.id`, which the lines it logs
 /// carry.
 #[derive(Clone)]
@@ -81,7 +82,7 @@ where
         Box::pin(
             async move {
                 let mut response = response.await?;
-                response.set_header(request_id::HEADER, id);
+                response.set_uncounted_header(request_id::HEADER, id);
                 Ok(response)
             }
             .instrument(span),
