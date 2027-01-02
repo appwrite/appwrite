@@ -18,7 +18,7 @@ futures-util = "0.3"
 php-std = { package = "utopia-php-std", path = "../../utopia/php-std", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip", "raw_value"] }
-sha2 = "0.10"
+sha2 = "0.11"
 tokio = { version = "1", features = ["fs", "rt-multi-thread", "time"] }
 tracing = "0.1"
 utopia-cache = { path = "../../utopia/cache" }

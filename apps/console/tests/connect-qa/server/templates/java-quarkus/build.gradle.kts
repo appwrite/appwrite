@@ -2,7 +2,7 @@
 // copies the snippet's src/main/java on top and runs `gradle quarkusDev`.
 plugins {
   java
-  id("io.quarkus") version "3.38.1"
+  id("io.quarkus") version "3.40.2.1"
 }
 
 repositories {
@@ -10,8 +10,8 @@ repositories {
 }
 
 dependencies {
-  implementation(enforcedPlatform("io.quarkus.platform:quarkus-bom:3.38.1"))
+  implementation(enforcedPlatform("io.quarkus.platform:quarkus-bom:3.40.2.1"))
   implementation("io.quarkus:quarkus-rest")
   implementation("io.quarkus:quarkus-rest-jackson")
-  implementation("io.appwrite:sdk-for-kotlin:25.0.0")
+  implementation("io.appwrite:sdk-for-kotlin:25.1.0")
 }
