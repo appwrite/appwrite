@@ -18,6 +18,7 @@ exclude = [
     "apps/task-schedule-messages",
     "apps/task-stats-resources",
     "apps/worker-functions",
+    "crates/tools/sdks",
 ]
 
 [workspace.package]

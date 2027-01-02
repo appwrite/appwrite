@@ -1,0 +1,34 @@
+[package]
+name = "sdks"
+description = "Renders the API specifications, and generates, pushes and releases the SDKs."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "BSD-3-Clause"
+repository = "https://github.com/appwrite/appwrite"
+# A tool, not a library: nothing publishes it to crates.io.
+publish = false
+
+# A workspace of its own, with its own Cargo.lock: a build of the server must not fetch the generator.
+[workspace]
+
+[dependencies]
+indexmap = { version = "2", features = ["serde"] }
+sdk-generator = { git = "https://github.com/appwrite/sdk-generator", rev = "d99b0296f66b3953aeb4d83e50cf74f40ee8ed88" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tempfile = "3"
+thiserror = "2"
+time = "0.3"
+utopia-openapi = { path = "../../utopia/openapi" }
+
+[patch."https://github.com/appwrite/appwrite"]
+utopia-openapi = { path = "../../utopia/openapi" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+allow_attributes = "warn"
+dbg_macro = "warn"
+todo = "warn"
