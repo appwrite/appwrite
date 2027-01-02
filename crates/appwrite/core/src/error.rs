@@ -396,6 +396,10 @@ pub static UNREACHABLE: CustomType = CustomType {
     publish: true,
 };
 
+/// [`UNREACHABLE`] for a transaction whose connection was lost before its commit: nothing of it is
+/// stored, whatever the request committed before it.
+pub static LOST_BEFORE_COMMIT: CustomType = CustomType { ..UNREACHABLE };
+
 /// The type of a request the proxy in front of the database had no connection for in time
 /// ([`CONNECT_TIMEOUT`]): CE's `general_unknown`, 500, kept apart as [`POOL_EXHAUSTED`] is.
 pub static CONNECTION_TIMEOUT: CustomType = CustomType {
@@ -518,9 +522,15 @@ impl Error {
 
     /// The database failure an edition may answer with a type of its own
     /// ([`POOL_EXHAUSTED`], [`COMMIT_UNCONFIRMED`], [`UNREACHABLE`], [`CONNECTION_TIMEOUT`],
-    /// A database that closed the connection of a transaction it had not committed.
-    pub fn database_unreachable(message: String) -> Self {
-        Error::with_code(ErrorType::Custom(&UNREACHABLE), message, 500)
+    /// A transaction whose connection was lost before its commit ([`LOST_BEFORE_COMMIT`]).
+    #[track_caller]
+    pub fn lost_before_commit(message: String) -> Self {
+        Error::with_code(ErrorType::Custom(&LOST_BEFORE_COMMIT), message, 500)
+    }
+
+    /// Whether nothing of what failed is stored ([`Error::lost_before_commit`]).
+    pub fn nothing_stored(&self) -> bool {
+        matches!(self.kind, ErrorType::Custom(kind) if std::ptr::eq(kind, &LOST_BEFORE_COMMIT))
     }
 
     /// [`CONTENTION`]).
@@ -530,7 +540,7 @@ impl Error {
             Some(DatabaseFailure::PoolExhausted)
         } else if std::ptr::eq(kind, &COMMIT_UNCONFIRMED) {
             Some(DatabaseFailure::CommitUnconfirmed)
-        } else if std::ptr::eq(kind, &UNREACHABLE) {
+        } else if std::ptr::eq(kind, &UNREACHABLE) || std::ptr::eq(kind, &LOST_BEFORE_COMMIT) {
             Some(DatabaseFailure::Unreachable)
         } else if std::ptr::eq(kind, &CONNECTION_TIMEOUT) {
             Some(DatabaseFailure::ConnectionTimeout)

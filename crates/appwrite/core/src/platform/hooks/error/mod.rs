@@ -68,6 +68,7 @@ fn edition(hooks: &dyn Hooks, error: Error, may_have_applied: bool) -> Error {
     let Some(failure) = error.database_failure() else {
         return error;
     };
+    let may_have_applied = may_have_applied && !error.nothing_stored();
     match hooks.database_failure(failure, error.pool.as_deref(), may_have_applied) {
         Some(kind) => Error { kind, message: kind.description().into(), code: kind.code(), ..error },
         None => error,

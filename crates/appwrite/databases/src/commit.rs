@@ -657,7 +657,7 @@ pub(crate) fn refusal(api: Api, failure: Failure<'_>) -> Error {
     let error = *error;
     let message = error.message().to_owned();
     if lost_before_commit(&error) {
-        return Error::database_unreachable(message);
+        return Error::lost_before_commit(message);
     }
     if error.is_a(Kind::NotFound) {
         if missing_field && let Some((attribute, _)) = change {
@@ -851,14 +851,15 @@ mod tests {
         let refused = |error: Error| {
             let failure = Failure { error: Box::new(error), operation: None, missing_field: false };
             let answer = refusal(Api::Tables, failure);
-            (answer.kind.name(), answer.database_failure())
+            (answer.kind.name(), answer.database_failure(), answer.nothing_stored())
         };
         let lost = || {
             Error::transaction("the transaction was lost").with_previous(Error::database("MySQL server has gone away"))
         };
-        assert_eq!(refused(lost()), ("general_unknown", Some(DatabaseFailure::Unreachable)));
+        assert_eq!(refused(lost()), ("general_unknown", Some(DatabaseFailure::Unreachable), true));
         let unknown = Error::unconfirmed("the commit could not be confirmed").with_previous(lost());
-        assert_eq!(refused(unknown).1, Some(DatabaseFailure::CommitUnconfirmed));
-        assert_eq!(refused(Error::transaction("rolled back")), ("transaction_failed", None));
+        let (_, failure, nothing_stored) = refused(unknown);
+        assert_eq!((failure, nothing_stored), (Some(DatabaseFailure::CommitUnconfirmed), false));
+        assert_eq!(refused(Error::transaction("rolled back")), ("transaction_failed", None, false));
     }
 }
