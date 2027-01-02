@@ -140,6 +140,15 @@ const USAGE_PLAN_OVERAGE_DEFINITIONS: UsagePlanOverageDefinition[] = [
     getUsage: (usage) => toTotal(usage.authPhoneTotal),
   },
   {
+    id: 'authEmail',
+    name: 'Auth emails',
+    planKey: 'authEmail',
+    format: 'number',
+    // Cloud added this total after the SDK models were generated.
+    getUsage: (usage) =>
+      toTotal((usage as { authEmailTotal?: number }).authEmailTotal),
+  },
+  {
     id: 'reviewCredits',
     name: 'Code review credits',
     planKey: 'reviewCredits',

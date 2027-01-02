@@ -137,4 +137,24 @@ describe('getUsageLimits', () => {
     expect(byId.get('storage')?.percentage).toBe(10)
     expect(byId.has('imageTransformations')).toBe(false)
   })
+
+  test('counts auth emails without a limit to approach', () => {
+    const plan = { users: 75_000 } as unknown as Models.BillingPlan
+    const authEmail = (resources: { resourceId: string; value: number }[]) =>
+      buildOrganizationUsageCategoriesFromAggregation(resources, plan)
+        .flatMap((category) => category.resources)
+        .filter((resource) => resource.resourceId === 'authEmail')
+
+    const [row] = authEmail([{ resourceId: 'authEmail', value: 1_200 }])
+    expect(row).toMatchObject({
+      category: 'auth',
+      usage: 1_200,
+      limit: null,
+      cost: 0,
+      showLimit: false,
+      requiresUpgrade: false,
+    })
+    expect(getUsageLimits([row])).toEqual([])
+    expect(authEmail([])[0].usage).toBe(0)
+  })
 })

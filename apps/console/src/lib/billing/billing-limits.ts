@@ -19,6 +19,7 @@ export const BILLING_LIMIT_RESOURCE_LABELS = {
   GBHours: 'GB-hours',
   imageTransformations: 'Image transformations',
   authPhone: 'Phone auth',
+  authEmail: 'Auth emails',
   databasesWrites: 'Database writes',
   databasesReads: 'Database reads',
   screenshotsGenerated: 'Screenshots',

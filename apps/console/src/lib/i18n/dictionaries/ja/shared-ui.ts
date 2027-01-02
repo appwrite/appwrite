@@ -481,6 +481,7 @@ export const jaSharedUiDictionary: Record<string, string> = {
     'この組織はプランの使用上限に達しました。このプロジェクトの API アクセスは停止されています。プランをアップグレードするか、請求サイクルの終了まで待って API アクセスを再開してください。',
   'Plan limit reached': 'プラン上限に達しました',
   'Phone auth': '電話認証',
+  'Auth emails': '認証メール',
   'View current cycle usage': '現在のサイクル使用量を表示',
   'Organization usage': '組織の使用量',
   Screenshots: 'スクリーンショット',

@@ -90,4 +90,21 @@ describe('getUsagePlanOverages', () => {
       ),
     ).toEqual([])
   })
+
+  test('lists auth emails only when the plan sets a limit for them', () => {
+    const emails = { authEmailTotal: 50 } as Partial<Models.UsageOrganization>
+    const limited = { authEmail: 10 } as Partial<Models.BillingPlan>
+
+    expect(getUsagePlanOverages(usage(emails), plan({}))).toEqual([])
+    expect(getUsagePlanOverages(usage({}), plan(limited))).toEqual([])
+    expect(getUsagePlanOverages(usage(emails), plan(limited))).toEqual([
+      {
+        id: 'authEmail',
+        name: 'Auth emails',
+        usage: 50,
+        limit: 10,
+        format: 'number',
+      },
+    ])
+  })
 })

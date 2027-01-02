@@ -8,6 +8,7 @@ import {
   AUTH_DAU_DESCRIPTION,
   AUTH_DAU_GAUGE_METRIC,
   AUTH_DOCS_HREF,
+  AUTH_EMAIL_DESCRIPTION,
   AUTH_MAU_DESCRIPTION,
   AUTH_MAU_GAUGE_METRIC,
   AUTH_OTP_DESCRIPTION,
@@ -15,6 +16,8 @@ import {
   AUTH_WAU_DESCRIPTION,
   AUTH_WAU_GAUGE_METRIC,
   type AuthActiveUsersGaugeMetric,
+  formatAuthEmailTotal,
+  formatAuthEmailValue,
   formatAuthMauTotal,
   formatAuthMauValue,
   formatAuthOtpTotal,
@@ -27,6 +30,7 @@ import {
 } from '@/lib/usage/auth-usage'
 import {
   refetchProjectAuthUsageQueries,
+  useProjectAuthEmailChart,
   useProjectAuthMauChart,
   useProjectAuthOtpChart,
   useProjectAuthSignupsChart,
@@ -107,6 +111,12 @@ export function AuthSection({
     true,
     chartInterval,
   )
+  const emailQuery = useProjectAuthEmailChart(
+    projectId,
+    dateRange,
+    true,
+    chartInterval,
+  )
   const signupsQuery = useProjectAuthSignupsChart(
     projectId,
     dateRange,
@@ -135,12 +145,16 @@ export function AuthSection({
     ? []
     : (activeQuery.data?.chartPoints ?? [])
   const otpPoints = otpQuery.isError ? [] : (otpQuery.data?.chartPoints ?? [])
+  const emailPoints = emailQuery.isError
+    ? []
+    : (emailQuery.data?.chartPoints ?? [])
   const signupsPoints = signupsQuery.isError
     ? []
     : (signupsQuery.data?.chartPoints ?? [])
 
   const activeLoading = getUsageChartLoadingProps(activeQuery, activePoints)
   const otpLoading = getUsageChartLoadingProps(otpQuery, otpPoints)
+  const emailLoading = getUsageChartLoadingProps(emailQuery, emailPoints)
   const signupsLoading = getUsageChartLoadingProps(signupsQuery, signupsPoints)
 
   return (
@@ -213,6 +227,26 @@ export function AuthSection({
         errorMessage={AUTH_USAGE_ERROR.message}
         formatTotal={formatAuthOtpTotal}
         formatValue={formatAuthOtpValue}
+        onRetry={handleRetryAll}
+        docsHref={AUTH_DOCS_HREF}
+      />
+
+      <UsageTimeSeriesChartCard
+        title="Emails sent"
+        description={AUTH_EMAIL_DESCRIPTION}
+        unitLabel="emails"
+        chartGradientId="usage-auth-email-gradient"
+        total={sumUsageChartPoints(emailPoints)}
+        changePercent={emailQuery.data?.changePercent ?? 0}
+        chartPoints={emailPoints}
+        isLoading={emailLoading.isLoading}
+        isRefreshing={emailLoading.isRefreshing}
+        isError={emailQuery.isError}
+        queryError={emailQuery.error}
+        errorTitle={AUTH_USAGE_ERROR.title}
+        errorMessage={AUTH_USAGE_ERROR.message}
+        formatTotal={formatAuthEmailTotal}
+        formatValue={formatAuthEmailValue}
         onRetry={handleRetryAll}
         docsHref={AUTH_DOCS_HREF}
       />

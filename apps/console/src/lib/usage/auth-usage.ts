@@ -35,6 +35,9 @@ export type AuthActiveUsersGaugeMetric =
 /** Phone OTP verification attempts (event counter). */
 export const AUTH_OTP_EVENT_METRIC = 'auth.method.phone' as const
 
+/** Auth emails sent through Appwrite's own SMTP server (event counter). */
+export const AUTH_EMAIL_EVENT_METRIC = 'auth.method.email' as const
+
 /** Total registered users (gauge); sign-up chart uses per-interval growth. */
 export const AUTH_USERS_GAUGE_METRIC = 'users' as const
 
@@ -57,6 +60,9 @@ export const AUTH_DAU_DESCRIPTION =
 export const AUTH_OTP_DESCRIPTION =
   'Phone OTP verification attempts during the selected period. Each SMS or voice OTP sent counts toward your plan limit.'
 
+export const AUTH_EMAIL_DESCRIPTION =
+  "Authentication emails sent by Appwrite during the selected period, such as sign-in codes and links, verification and recovery emails, and team invitations. Emails sent through a custom SMTP server aren't counted."
+
 export const AUTH_SIGNUPS_DESCRIPTION =
   'New user registrations during the selected period. Net growth in total registered users (account deletions reduce this count).'
 
@@ -75,6 +81,14 @@ export function formatAuthOtpTotal(count: number): string {
 }
 
 export function formatAuthOtpValue(count: number): string {
+  return formatCompactCount(count, { compact: true })
+}
+
+export function formatAuthEmailTotal(count: number): string {
+  return formatCompactCount(count, { compact: true })
+}
+
+export function formatAuthEmailValue(count: number): string {
   return formatCompactCount(count, { compact: true })
 }
 
@@ -154,6 +168,29 @@ export async function fetchProjectAuthOtpOverview(
   const overview = await fetchProjectUsageMetricSeriesOverview(
     projectId,
     AUTH_OTP_EVENT_METRIC,
+    dateRange,
+    interval,
+    [],
+    0,
+    options,
+  )
+
+  return {
+    changePercent: overview.changePercent,
+    chartPoints: overview.chartPoints,
+  }
+}
+
+/** Auth emails sent from usage.listEvents. */
+export async function fetchProjectAuthEmailOverview(
+  projectId: string,
+  dateRange: DateRange | undefined,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+  options?: FetchUsageOverviewOptions,
+): Promise<AuthUsageChartOverview> {
+  const overview = await fetchProjectUsageMetricSeriesOverview(
+    projectId,
+    AUTH_EMAIL_EVENT_METRIC,
     dateRange,
     interval,
     [],
