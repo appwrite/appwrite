@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Tests\Unit\Abuse;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Platform\Retired;
 use PHPUnit\Framework\TestCase;
+use Utopia\Console\Command;
+use Utopia\Console\Console;
 use Utopia\Http\Http;
 
 /**
@@ -75,6 +78,30 @@ final class RoutesTest extends TestCase
                     }
 
                     $this->assertTrue($limit->everyone, "{$path} verifies a secret and is limited per '" . \implode("', '", $chosen) . "', but trusted callers are exempt from that limit.");
+                }
+            }
+        }
+
+        // A retired route is declared by the Rust API alone: the same rule holds for its limits there.
+        $exported = '';
+        $stderr = '';
+        $this->assertSame(0, Console::execute((new Command('/usr/local/bin/appwrite-rust'))->argument('spec-routes'), '', $exported, $stderr), $stderr);
+
+        foreach (\json_decode($exported, true, flags: JSON_THROW_ON_ERROR) as $definitions) {
+            foreach ($definitions as $definition) {
+                $path = $definition['method'] . ' ' . $definition['path'];
+                if (! \in_array($path, Retired::routes(), true) || \array_intersect(['secret', 'otp'], \array_column($definition['params'], 'name')) === []) {
+                    continue;
+                }
+
+                $verifying[] = $path;
+                $this->assertNotEmpty($definition['limits'], "{$path} verifies a secret but declares no abuse limit.");
+
+                foreach ($definition['limits'] as $limit) {
+                    $chosen = \array_values(\array_filter($limit['by'], fn (string $part): bool => $part === 'userId' || \str_starts_with($part, 'param.')));
+                    if ($chosen !== []) {
+                        $this->assertTrue($limit['everyone'], "{$path} verifies a secret and is limited per '" . \implode("', '", $chosen) . "', but trusted callers are exempt from that limit.");
+                    }
                 }
             }
         }
