@@ -594,7 +594,7 @@
             },
             {
                 "group": "GO",
-                "commands": "",
+                "commands": "go run cli/setup.go",
                 "entrypoint": "main.go",
                 "providerRootDirectory": "go/discord-command-bot"
             }
