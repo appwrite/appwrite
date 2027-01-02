@@ -17,6 +17,7 @@
 
 mod breaker;
 mod config;
+mod sealed;
 mod template;
 
 use std::collections::{BTreeMap, HashMap};
@@ -164,12 +165,14 @@ async fn connect(config: Config) -> Result<(MailRunner, Worker), Failure> {
     };
     let default_mailer = default_transport.map(|transport| UtopiaMailer::new(transport, NoUnsubscribe));
 
-    let runner = MailRunner { config, default_mailer, breakers, public_hostname, templates };
+    let runner =
+        MailRunner { config, keys: sealed::Keys::from_env(), default_mailer, breakers, public_hostname, templates };
     Ok((runner, worker))
 }
 
 struct MailRunner {
     config: Config,
+    keys: sealed::Keys,
     default_mailer: Option<UtopiaMailer<Arc<dyn Transport>, NoUnsubscribe>>,
     breakers: Option<BreakerStore>,
     public_hostname: PublicHostname,
@@ -200,6 +203,11 @@ impl MailRunner {
         let Some(obj) = payload.as_object().filter(|m| !m.is_empty()) else {
             return finish_permanent(message_span, "Missing payload");
         };
+        let opened = match sealed::open(obj, &self.keys) {
+            Ok(opened) => opened,
+            Err(err) => return finish_retry(message_span, err),
+        };
+        let obj = opened.as_ref().unwrap_or(obj);
 
         let project_obj = obj.get("project").and_then(Value::as_object);
         let project_id = project_obj.and_then(|p| p.get("$id")).map(json_to_php_string).unwrap_or_default();
@@ -694,6 +702,7 @@ mod tests {
         };
         MailRunner {
             config,
+            keys: sealed::Keys::default(),
             default_mailer,
             breakers: Some(BreakerStore::ready(Arc::new(Table::new(SharedTable::default(), "smtp-breaker:")))),
             public_hostname: PublicHostname::new(destinations, RecursiveLookup::new(&["127.0.0.1:1"]).unwrap()),

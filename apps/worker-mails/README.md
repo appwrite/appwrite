@@ -27,6 +27,7 @@ Reads environment variables (over an optional YAML config file passed as the fir
 | `_APP_OPTIONS_FORCE_HTTPS` | `options.force_https` | `enabled` | `disabled` uses `http://` for `{{host}}` |
 | `_APP_DNS_EXTERNAL` / `_APP_DNS` | `dns.*` | `8.8.8.8` | Recursive DNS servers for project SMTP SSRF checks |
 | `_APP_ALLOWED_INTERNAL_ADDRESSES` | `dns.allowed_internal` | `""` | Extra CIDR/IP ranges permitted for project SMTP |
+| `_APP_OPENSSL_KEY_V<n>` | env-only | unset | The server's encryption keys, which open the encrypted fields of a queued mail (`sealed`) |
 | `_APP_WORKER_MAX_COROUTINES` | `worker.concurrency` | `1` | Maximum concurrent mail deliveries (`1..=512`) |
 | `_APP_TELEMETRY_ENDPOINT_METRICS` | `telemetry.metrics` | unset | OTLP HTTP endpoint for `utopia-queue` and `messaging.send` metrics |
 | `_APP_EDITION` | `edition` | `self-hosted` | Metrics `service.namespace` (`cloud` on Appwrite Cloud) |
