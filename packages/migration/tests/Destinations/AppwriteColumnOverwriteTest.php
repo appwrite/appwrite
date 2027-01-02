@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Utopia\Migration\Tests\Destinations;
 
 use PHPUnit\Framework\TestCase;
+use Utopia\Database\Database;
+use Utopia\Database\Document;
 use Utopia\Database\Validator\Structure;
 use Utopia\Migration\Destinations\OnDuplicate;
 use Utopia\Migration\Resource;
@@ -30,6 +32,7 @@ final class AppwriteColumnOverwriteTest extends TestCase
     {
         parent::setUp();
         self::registerSubqueryFilters();
+        Database::addFilter('encrypt', static fn (mixed $value): mixed => $value, static fn (mixed $value): mixed => $value);
         Structure::addFormat(self::EMAIL_FORMAT, static fn (): TextValidator => new TextValidator(0), ColumnType::String);
     }
 
@@ -104,5 +107,38 @@ final class AppwriteColumnOverwriteTest extends TestCase
         $metadata = $this->attributeDocument($database);
         $this->assertTrue($metadata->getAttribute('required'));
         $this->assertSame(self::EMAIL_FORMAT, $metadata->getAttribute('format'));
+    }
+
+    public function testAnOverwriteThatAddsEncryptionKeepsTheRowsOfAPlaintextColumn(): void
+    {
+        $database = $this->projectDatabase();
+        [, $first] = $this->transferColumn(
+            static fn (Table $table): Column => new Text('secret', $table, size: 100),
+            $database,
+            OnDuplicate::Fail,
+            self::OLDER_UPDATED_AT,
+        );
+        $this->assertSame([], $this->errorMessages($first));
+        $collectionId = $this->tableCollection($database);
+        $database->getAuthorization()->skip(
+            static fn () => $database->createDocument($collectionId, new Document(['$id' => 'row', 'secret' => 'kept'])),
+        );
+
+        [, $destination, $column] = $this->transferColumn(
+            static fn (Table $table): Column => new Text('secret', $table, size: 100, filters: ['encrypt']),
+            $database,
+            OnDuplicate::Overwrite,
+            self::NEWER_UPDATED_AT,
+        );
+
+        $row = $database->getAuthorization()->skip(
+            static fn (): Document => $database->getDocument($collectionId, 'row'),
+        );
+        $this->assertSame('kept', $row->getAttribute('secret'), 'A re-run must not empty a column whose filters changed.');
+
+        $this->assertSame([], $this->errorMessages($destination));
+        $this->assertSame(Resource::STATUS_WARNING, $column->getStatus());
+        $this->assertCount(1, $destination->getWarnings(), 'Each kept column is reported once.');
+        $this->assertSame([], $this->attributeDocument($database)->getAttribute('filters'));
     }
 }

@@ -233,6 +233,86 @@ class AppwriteColumnTest extends TestCase
         $this->assertSame(65535, $attribute->getSize());
     }
 
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function encryptedColumns(): array
+    {
+        $cases = [];
+        foreach ([Column::TYPE_STRING, Column::TYPE_VARCHAR, Column::TYPE_TEXT, Column::TYPE_MEDIUMTEXT, Column::TYPE_LONGTEXT] as $type) {
+            // The API reports `encrypt`, the database reader the raw `filters`.
+            $cases[$type . ' from the API'] = [['type' => $type, 'size' => 200, 'encrypt' => true]];
+            $cases[$type . ' from the database'] = [['type' => $type, 'size' => 200, 'filters' => ['encrypt']]];
+        }
+
+        return $cases;
+    }
+
+    /**
+     * @param array<string, mixed> $column
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('encryptedColumns')]
+    public function testEncryptedColumnKeepsItsFilter(array $column): void
+    {
+        $parsed = Appwrite::getColumn($this->table, $this->payload($column));
+
+        $this->assertSame(['encrypt'], $parsed->getFilters());
+        $this->assertSame(['encrypt'], $parsed->getAttribute()->getFilters());
+    }
+
+    /**
+     * @return array<string, array{class-string<Text|Varchar|RegularText|MediumText|LongText>}>
+     */
+    public static function stringColumnClasses(): array
+    {
+        return [
+            'string' => [Text::class],
+            'varchar' => [Varchar::class],
+            'text' => [RegularText::class],
+            'mediumtext' => [MediumText::class],
+            'longtext' => [LongText::class],
+        ];
+    }
+
+    /**
+     * @param class-string<Text|Varchar|RegularText|MediumText|LongText> $class
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('stringColumnClasses')]
+    public function testFiltersSurviveSerialization(string $class): void
+    {
+        $restored = $class::fromArray([
+            'key' => 'secret',
+            'table' => [
+                'database' => ['id' => 'main', 'name' => 'Main'],
+                'name' => 'Modules',
+                'id' => 'modules',
+                'rowSecurity' => false,
+                'permissions' => [],
+            ],
+            'required' => false,
+            'default' => null,
+            'array' => false,
+            'size' => 200,
+            'format' => '',
+            'createdAt' => '',
+            'updatedAt' => '',
+            'filters' => ['encrypt'],
+        ]);
+
+        $this->assertSame(['encrypt'], $restored->getFilters());
+    }
+
+    public function testPlainColumnHasNoFilter(): void
+    {
+        $parsed = Appwrite::getColumn($this->table, $this->payload([
+            'type' => Column::TYPE_STRING,
+            'size' => 200,
+            'encrypt' => false,
+        ]));
+
+        $this->assertSame([], $parsed->getFilters());
+    }
+
     public function testUnsupportedTypeThrows(): void
     {
         $this->expectException(\InvalidArgumentException::class);
