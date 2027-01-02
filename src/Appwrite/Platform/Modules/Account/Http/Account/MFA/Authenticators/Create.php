@@ -100,7 +100,7 @@ class Create extends Action
             default => throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Unknown type.')
         });
 
-        $otp->setLabel($user->getAttribute('email'));
+        $otp->setLabel($user->getAttribute('email') ?: $user->getAttribute('phone') ?: $user->getId());
         $otp->setIssuer($project->getAttribute('name'));
 
         $authenticator = TOTP::getAuthenticatorFromUser($user);
