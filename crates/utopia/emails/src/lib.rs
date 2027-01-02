@@ -73,8 +73,8 @@ pub use crate::mailer::{
 };
 #[cfg(feature = "mail")]
 pub use crate::template::{
-    DEFAULT_PREVIEW_MAX_LEN, EmailRenderInput, RenderedMail, TemplateError, TemplateRegistry, escape_html, nl2p,
-    strip_tags, strtr,
+    DEFAULT_PREVIEW_MAX_LEN, EmailRenderInput, RenderedMail, TemplateError, TemplateRegistry, Variable, escape_html,
+    nl2p, strip_tags, strtr,
 };
 #[cfg(feature = "mail")]
 pub use crate::transports::{
