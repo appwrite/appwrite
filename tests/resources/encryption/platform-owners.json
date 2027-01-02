@@ -496,6 +496,24 @@
             "owner": "console"
         },
         {
+            "name": "monitors (Cloud)",
+            "collection": "monitors",
+            "document": {
+                "teamInternalId": "3",
+                "projectInternalId": "42"
+            },
+            "owner": "42"
+        },
+        {
+            "name": "monitors of an organization (Cloud)",
+            "collection": "monitors",
+            "document": {
+                "teamInternalId": "3",
+                "projectInternalId": null
+            },
+            "owner": "console"
+        },
+        {
             "name": "a collection no owner rule names",
             "collection": "archives",
             "document": {
