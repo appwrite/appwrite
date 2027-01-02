@@ -38,6 +38,9 @@ class AppwriteSdkCoverageTest extends TestCase
      * @var array<string, array<string, string>>
      */
     private const array SKIPPED_PARAMETERS = [
+        'Functions::create' => [
+            'emailEnabled' => 'Not migrated yet: the email setting of a function, which only some editions have.',
+        ],
         'Teams::create' => [
             'roles' => 'The destination creates teams with an API key, so there is no creator to give roles to.',
         ],
