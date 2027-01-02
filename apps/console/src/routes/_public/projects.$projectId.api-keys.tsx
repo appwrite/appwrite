@@ -9,6 +9,15 @@ import {
 import { pageTitle } from '@/lib/utils/page-title'
 
 const searchSchema = z.object({
+  /** `?name=…&scopes=a,b` opens the create drawer filled in (see lib/api-keys/create-link). */
+  name: z
+    .union([z.string(), z.number(), z.boolean()])
+    .optional()
+    .catch(undefined),
+  scopes: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .catch(undefined),
   /** Opens the update drawer of this API key once, then is stripped. */
   keyId: z.string().optional().catch(undefined),
 })
