@@ -21,8 +21,7 @@ pub enum Need {
     Work,
     /// Work when a repository row of one of these resource types has its project in this region.
     Linked(&'static [&'static str]),
-    /// Work when any row has its project here. An external pull request is also work when a row
-    /// lists it, wherever its project is: every region cleans those rows.
+    /// External pull requests are removed from matching rows in every region.
     Closed {
         external: Option<String>,
     },

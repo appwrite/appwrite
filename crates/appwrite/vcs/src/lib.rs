@@ -1,6 +1,6 @@
 //! Version control installations and GitHub webhook deliveries (`src/Appwrite/Platform/Modules/VCS/Http/GitHub/Events`).
 //!
-//! Rust answers a delivery that needs nothing done in this region. PHP serves every other one
+//! Rust handles external pull request cleanup and deliveries with no local work. PHP serves the rest
 //! whole, through the fallback: it holds the builds, the reviews and the provider's client.
 #![forbid(unsafe_code)]
 
