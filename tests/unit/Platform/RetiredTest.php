@@ -15,6 +15,8 @@ use Swoole\Http\Response as SwooleResponse;
 use Tests\Unit\Execution\CapturingClient;
 use Tests\Unit\Execution\FailingClient;
 use Utopia\Client\Psr18\ResponseStreamingClientInterface;
+use Utopia\Http\Route;
+use Utopia\Http\Router;
 use Utopia\Psr7\Response as HttpResponse;
 use Utopia\Psr7\Stream;
 
@@ -127,6 +129,22 @@ final class RetiredTest extends TestCase
                     $this->assertSame(\in_array($method, $methods, true), Retired::serves(new Request($teams)), "$method $uri");
                 }
             }
+        }
+
+        // A path PHP registers literally stays with PHP, though a retired `:param` route has its shape.
+        $table = new \ReflectionProperty(Router::class, 'routes');
+        $registered = $table->getValue();
+        try {
+            Router::addRoute(new Route('GET', '/v1/account/sessions/literal'));
+            $session = new SwooleRequest();
+            foreach (['GET', 'HEAD'] as $method) {
+                foreach (['literal' => false, 'literal/' => false, 'other' => true, 'current' => true] as $id => $retired) {
+                    $session->server = ['request_method' => $method, 'request_uri' => "/v1/account/sessions/$id"];
+                    $this->assertSame($retired, Retired::serves(new Request($session)), "$method $id");
+                }
+            }
+        } finally {
+            $table->setValue(null, $registered);
         }
 
         $fallback = new SwooleRequest();

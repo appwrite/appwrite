@@ -9,6 +9,7 @@ use Swoole\Http\Response as SwooleResponse;
 use Utopia\Client\Adapter\Curl\Client as CurlAdapter;
 use Utopia\Client\Client;
 use Utopia\Client\Psr18\ResponseStreamingClientInterface;
+use Utopia\Http\Router;
 use Utopia\Psr7\Request\Factory;
 use Utopia\System\System;
 
@@ -70,7 +71,19 @@ final class Retired
 
         return $routes === []
             ? \in_array($module, self::MODULES, true)
-            : self::matches($routes, $request->getMethod(), $uri);
+            : self::matches($routes, $request->getMethod(), $uri) && !self::registered($request->getMethod(), $uri);
+    }
+
+    /**
+     * Whether PHP has a route of this very path. It is not a retired one, even where a retired
+     * `:param` route has its shape, as an edition's `/v1/account/sessions/sso` does `sessions/:sessionId`.
+     */
+    private static function registered(string $method, string $uri): bool
+    {
+        $path = Router::match($method === 'HEAD' ? 'GET' : $method, $uri)?->route->getPath() ?? '';
+
+        // A route with a parameter or a wildcard is not of this very path.
+        return \str_starts_with($path, '/v1/') && !\str_contains($path, ':') && !\str_contains($path, '*');
     }
 
     /** @return array<string> */
