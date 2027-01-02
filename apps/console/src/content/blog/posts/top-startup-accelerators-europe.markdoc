@@ -19,7 +19,7 @@ faqs:
   - question: "What do incubators and accelerators offer beyond money?"
     answer: "Most programs offer mentorship, workspaces, structured curriculum, investor access, and a peer community of other founders. The network and warm intros are often worth more than the cash, especially when raising your next round."
   - question: "How can Appwrite help my European startup?"
-    answer: "The [Appwrite Startups program](https://appwrite.io/startups) gives qualifying startups cloud credits, discounts, priority support, and access to a managed all-in-one developer platform with auth, databases, storage, functions, messaging, and hosting. It is designed to help small teams ship faster without rebuilding backend plumbing."
+    answer: "[Appwrite for startups](https://appwrite.io/startups) gives startups a managed all-in-one developer platform, starting on the Free plan, with auth, databases, storage, functions, messaging, and hosting. It is designed to help small teams ship faster without rebuilding backend plumbing."
   - question: "Can I join an accelerator while bootstrapping?"
     answer: "Yes, but check the equity terms first. Some accelerators require equity even if you do not take their cash investment. Bootstrappers often prefer incubators, equity-free programs, or selective corporate accelerators that focus on partnerships rather than dilution."
 ---
@@ -57,7 +57,7 @@ Both incubators and accelerators provide critical resources to founders. Here's 
 - **Community**: A cohort or alumni network of other founders, creating a support system and potential partnership opportunities.
 - **Investor Access**: Exposure to venture capitalists and angel investors, often through demo days or pitch events.
 
-{% call_to_action title="Build your startup with Appwrite" description="Join the Startups program and benefit from Appwrite’s all-in-one development platform to build, deploy, and scale your products." point1="Ship faster"  point2="Cloud credits and discounts" point3="Priority support" point4="Managed cloud solution" cta="Apply now" url="https://appwrite.io/startups" /%}
+{% call_to_action title="Build your startup with Appwrite" description="Build, deploy, and scale your product on Appwrite’s all-in-one development platform." point1="Ship faster"  point2="Free plan to start" point3="Pro when you have users" point4="Managed cloud solution" cta="Get started" url="https://appwrite.io/startups" /%}
 
 # 30 best incubators and accelerators for tech startups in Europe 
 
@@ -173,7 +173,7 @@ Rockstart is a prominent European accelerator founded in Amsterdam in 2011. It h
 - **Focus industries**: AgriFood Tech (covering agriculture, food supply chain, sustainability) and Energy Tech (renewables, energy efficiency, smart grid) are current core focuses.
 - **Top alumni:** **Wercker** (Dutch DevOps startup acquired by Oracle) and **3D Hubs** (on-demand manufacturing marketplace acquired by Protolabs).
 
-{% call_to_action title="Build your startup with Appwrite" description="Join the Startups program and benefit from Appwrite’s all-in-one development platform to build, deploy, and scale your products." point1="Ship faster"  point2="Cloud credits and discounts" point3="Priority support" point4="Managed cloud solution" cta="Apply now" url="https://appwrite.io/startups" /%}
+{% call_to_action title="Build your startup with Appwrite" description="Build, deploy, and scale your product on Appwrite’s all-in-one development platform." point1="Ship faster"  point2="Free plan to start" point3="Pro when you have users" point4="Managed cloud solution" cta="Get started" url="https://appwrite.io/startups" /%}
 
 ## 15. [Wayra](https://www.wayra.com/)
 
@@ -307,4 +307,4 @@ A London-based seed fund and accelerator founded in 2007, known for its strong t
 
 If you’re a founder in the EU (or planning to expand here), exploring the right incubator or accelerator could be the launchpad your startup needs. Take your time, evaluate your fit, and make sure the support matches the stage and ambition of your startup journey.
 
-And no matter which accelerator you choose, the Appwrite Startup Program can complement your journey. As an all-in-one development platform, Appwrite helps you build, deploy, and host your application faster. Startups accepted into the program also get cloud credits and discounts on paid plans. [Apply to the program.](/startups)
+And no matter which accelerator you choose, Appwrite can complement your journey. As an all-in-one development platform, Appwrite helps you build, deploy, and host your application faster. Start on the Free plan and move to Pro when people use the product. [Get started.](/startups)

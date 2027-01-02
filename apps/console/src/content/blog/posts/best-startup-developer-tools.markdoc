@@ -41,7 +41,7 @@ APIs accelerate development by letting teams integrate third-party services rath
 
 As a startup scales, reliability matters as much as speed. Monitoring, logging, and alerting tools help ensure smooth deployments and stable web apps in production.
 
-{% call_to_action title="Build your startup with Appwrite" description="An all-in-one development platform for you to develop, host, and scale your products." point1="Cloud credits" point2="Priority support" point3="Ship faster" point4="Built-in security and compliance" cta="Apply for the program" url="https://appwrite.io/startups" /%}
+{% call_to_action title="Build your startup with Appwrite" description="An all-in-one development platform for you to develop, host, and scale your products." point1="Free plan to start" point2="Pro when you have users" point3="Ship faster" point4="Built-in security and compliance" cta="Get started" url="https://appwrite.io/startups" /%}
 
 ## Why startup tools differ from enterprise tools
 
@@ -83,11 +83,11 @@ Appwrite is designed as a developer-first platform that removes friction from bo
 
 For startups, this means less time on DevOps and more time building products.
 
-{% call_to_action title="Build your startup with Appwrite" description="An all-in-one development platform for you to develop, host, and scale your products." point1="Cloud credits" point2="Priority support" point3="Ship faster" point4="Built-in security and compliance" cta="Apply for the program" url="https://appwrite.io/startups" /%}
+{% call_to_action title="Build your startup with Appwrite" description="An all-in-one development platform for you to develop, host, and scale your products." point1="Free plan to start" point2="Pro when you have users" point3="Ship faster" point4="Built-in security and compliance" cta="Get started" url="https://appwrite.io/startups" /%}
 
 ## Conclusion
 
 The best developer tools in 2026 help startups deploy quickly, scale reliably, and reduce complexity. For CTOs and technical co-founders, the choice of tools directly impacts speed to market and ability to iterate. Programs like Appwrite’s combine backend services, APIs, and streamlined web deployment, making them an essential part of any founder’s toolkit.
 
-Apply to Appwrite’s Startup Program today and start deploying with a developer-first platform built for startups.
+Start on Appwrite’s Free plan today and start deploying with a developer-first platform built for startups.
 

@@ -20,7 +20,7 @@ faqs:
   - question: "Do I need to be an AI expert to build an MCP product?"
     answer: "No, you mostly need product sense and competence with APIs and backend services. The AI client (Claude, Cursor, etc.) handles the model side, while your MCP server exposes the actions and data. Most of the engineering work looks like building a typical API server, not training models."
   - question: "What backend should I use for an MCP based startup?"
-    answer: "You need somewhere to store data, run logic, and handle auth. [Appwrite](/docs/products/databases) gives you databases, auth, storage, and functions in one platform, so you can ship faster instead of stitching services together. The [Appwrite Startups Program](https://appwrite.io/startups) offers cloud credits and support for early stage teams building on the platform."
+    answer: "You need somewhere to store data, run logic, and handle auth. [Appwrite](/docs/products/databases) gives you databases, auth, storage, and functions in one platform, so you can ship faster instead of stitching services together. [Appwrite for startups](https://appwrite.io/startups) starts on the Free plan and moves to Pro when the product has users."
   - question: "What kinds of MCP startups have the highest chance of success?"
     answer: "Vertical applications that bring AI into a specific workflow tend to do well, like incident tracing, dev onboarding, or AI changelogs that log every agent action. Generic agents face stiff competition from big platforms, so a sharp niche and access to proprietary data sources are good differentiators. Pick a workflow where the cost of the current manual process is high and visible."
 ---
@@ -63,7 +63,7 @@ The idea is to simplify the process of integrating different services with LLMs,
 # 2. Incident Tracer
 When your app breaks, whether it's a bug or an outage, an MCP agent traces every log, commit, and Slack message to give you a full incident report in seconds. So, instead of manually digging through logs or trying to piece together what went wrong, the MCP agent automatically collects all the relevant information, creating a detailed report that helps you quickly understand the issue.
 
-{% call_to_action title="Build your startup with Appwrite" description="An all-in-one development platform for you to develop, host, and scale your products." point1="Cloud credits" point2="Priority support" point3="Ship faster" point4="Built-in security and compliance" cta="Apply for the program" url="https://appwrite.io/startups" /%}
+{% call_to_action title="Build your startup with Appwrite" description="An all-in-one development platform for you to develop, host, and scale your products." point1="Free plan to start" point2="Pro when you have users" point3="Ship faster" point4="Built-in security and compliance" cta="Get started" url="https://appwrite.io/startups" /%}
 
 # 3. Task Assistant
 An MCP-powered agent that shadows founders, reading emails, meetings, tasks, and documents. It provides daily summaries and suggests the next best actions, acting like your personal Chief of Staff. This allows founders to stay focused on what matters while it keeps track of everything and ensures nothing slips through the cracks.
@@ -78,7 +78,7 @@ AIChangelog tracks everything every AI agent does and why, creating a detailed, 
 
 MCP changes everything. Before, AI agents were isolated. Now, they connect, collaborate, and scale. This is a huge opportunity to build AI agents and create connected, intelligent solutions that automate tasks, streamline processes, and solve real-world problems.
 
-The Appwrite's Startups Program can help you do that with the tools and support you need to create these AI-driven products. [Apply today](appwrite.io/startups) and start building.
+Appwrite gives you the backend to create these AI-driven products. [Start on the Free plan](/startups) and start building.
 
 # Further reading
 - [Appwrite MCP documentation](https://appwrite.io/docs/tooling/ai/mcp-servers?doFollow=true)
