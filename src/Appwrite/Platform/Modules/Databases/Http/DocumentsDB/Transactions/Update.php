@@ -70,7 +70,6 @@ class Update extends TransactionsUpdate
             ->inject('queueForWebhooks')
             ->inject('authorization')
             ->inject('eventProcessor')
-            ->inject('transactionDeadline')
             ->callback($this->action(...));
     }
 }

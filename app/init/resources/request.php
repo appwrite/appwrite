@@ -1146,8 +1146,8 @@ return function (Container $context): void {
 
     $context->set(
         'transactionState',
-        fn (Database $dbForProject, Authorization $authorization, callable $getDatabasesDB, User $user) => new TransactionState($dbForProject, $authorization, $getDatabasesDB, $user),
-        ['dbForProject', 'authorization', 'getDatabasesDB', 'user']
+        fn (Database $dbForProject, Authorization $authorization, callable $getDatabasesDB, User $user, ?float $transactionDeadline) => new TransactionState($dbForProject, $authorization, $getDatabasesDB, $user, $transactionDeadline),
+        ['dbForProject', 'authorization', 'getDatabasesDB', 'user', 'transactionDeadline']
     );
 
     $context->set(
