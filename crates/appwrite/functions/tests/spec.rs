@@ -121,6 +121,7 @@ fn every_route_is_its_php_action() {
         ("Deployments/Download/Get.php", vec!["functionId", "deploymentId", "type", "token"]),
         ("Deployments/Duplicate/Create.php", vec!["functionId", "deploymentId", "buildId"]),
         ("Deployments/Status/Update.php", vec!["functionId", "deploymentId"]),
+        ("Jobs/Event/Create.php", vec![]),
         ("Executions/Create.php", vec!["functionId", "body", "async", "path", "method", "headers", "scheduledAt"]),
         ("Executions/Get.php", vec!["functionId", "executionId"]),
         ("Executions/XList.php", vec!["functionId", "queries", "total"]),
@@ -146,9 +147,14 @@ fn every_route_is_its_php_action() {
         let name = source.split_once("function getName()").map(|(_, rest)| quoted(rest, "return '")[0].clone());
         assert_eq!(name.as_deref(), Some(route.name()), "{file}");
         let sdk = source.split_once("new Method(").map(|(_, rest)| quoted(rest, "name: '")[0].clone());
-        assert_eq!(sdk.as_deref(), Some(route.sdk_method()), "{file}");
+        assert_eq!(sdk.as_deref().unwrap_or_default(), route.sdk_method(), "{file}");
         assert_eq!(label(&source, "scope"), route.scopes(), "{file}");
-        assert_eq!(label(&source, "resourceType"), ["RESOURCE_TYPE_FUNCTIONS"], "{file}");
+        if route.name() == "createJobEvent" {
+            assert!(label(&source, "resourceType").is_empty(), "{file}");
+            assert!(route.labels().resource_type.is_none(), "{file}");
+        } else {
+            assert_eq!(label(&source, "resourceType"), ["RESOURCE_TYPE_FUNCTIONS"], "{file}");
+        }
         let usage = label(&source, "usage.resource").into_iter().next().unwrap_or_default();
         assert_eq!(usage, route.labels().usage_resource, "{file}");
         let groups = if route.groups().len() == 1 { "['api']" } else { "['api', 'functions']" };
@@ -157,7 +163,10 @@ fn every_route_is_its_php_action() {
         if !route.is_rust() {
             assert_eq!(quoted(&source, "->httpAlias('"), route.aliases(), "{file}");
             assert_eq!(route.event(), label(&source, "event").first().map(String::as_str), "{file}");
-            if route.method().as_str() == "GET" {
+            if route.name() == "createJobEvent" {
+                assert!(route.is_ready() && route.audit().is_none(), "{file}");
+                assert!(label(&source, "audits.event").is_empty(), "{file}");
+            } else if route.method().as_str() == "GET" {
                 assert!(route.audit().is_none());
             } else {
                 let audit = route.audit().expect("writes are audited");

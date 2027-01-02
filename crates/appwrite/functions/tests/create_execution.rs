@@ -504,7 +504,11 @@ async fn signed_jobs_callbacks_enqueue_in_order_and_report_a_refused_publish() {
             },
         )
         .await;
-        let headers = [("content-type", "application/json"), ("x-signature-256", signature)];
+        let headers = [
+            ("content-type", "application/cloudevents+json"),
+            ("x-appwrite-project", "console"),
+            ("x-signature-256", signature),
+        ];
         let changed = format!(" {callback}");
         let refused = send_body(&api, "POST", route, &headers, changed.into()).await;
         assert_eq!(refused.refusal(), (401, "user_unauthorized"));

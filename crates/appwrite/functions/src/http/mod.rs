@@ -36,7 +36,7 @@ pub const ROUTES: &[Route] = &[
     deployments::download::get::ROUTE,
     deployments::duplicate::create::ROUTE,
     deployments::status::update::ROUTE,
-    jobs::ROUTE,
+    jobs::event::create::ROUTE,
     // Executions
     executions::create::ROUTE,
     executions::get::ROUTE,
