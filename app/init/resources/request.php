@@ -1142,6 +1142,8 @@ return function (Container $context): void {
 
     }, ['databaseFactory', 'project', 'request', 'dbForProject', 'operations', 'user', 'authorization', 'utopia']);
 
+    $context->set('transactionDeadline', fn (): ?float => null, []);
+
     $context->set(
         'transactionState',
         fn (Database $dbForProject, Authorization $authorization, callable $getDatabasesDB, User $user) => new TransactionState($dbForProject, $authorization, $getDatabasesDB, $user),

@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::time::Instant;
 
 use bytes::Bytes;
 use php_std::datetime::{DateTime, TzInfo};
@@ -475,6 +476,7 @@ pub(crate) async fn replay<'a>(
     db: &Database,
     plan: &'a Plan,
     readback: Option<usize>,
+    deadline: Option<Instant>,
 ) -> std::result::Result<Replayed, Failure<'a>> {
     let current = AtomicUsize::new(usize::MAX);
     let missing_field = AtomicBool::new(false);
@@ -615,6 +617,12 @@ pub(crate) async fn replay<'a>(
                 state.insert(key, if keep_documents { written } else { Document::empty() });
                 writes += 1;
                 events.push((index, None));
+            }
+            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                return Err(utopia_database::Error::new(
+                    Kind::Conflict,
+                    "The transaction stayed open too long to commit",
+                ));
             }
             Ok(Replayed { writes, events, snapshot })
         }

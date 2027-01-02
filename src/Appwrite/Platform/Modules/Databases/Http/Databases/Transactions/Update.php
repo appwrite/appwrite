@@ -113,6 +113,7 @@ class Update extends Action
             ->inject('queueForWebhooks')
             ->inject('authorization')
             ->inject('eventProcessor')
+            ->inject('transactionDeadline')
             ->callback($this->action(...));
     }
 
@@ -132,6 +133,7 @@ class Update extends Action
      * @param FunctionPublisher $publisherForFunctions
      * @param Event $queueForWebhooks
      * @param EventProcessor $eventProcessor
+     * @param float|null $transactionDeadline
      * @return void
      * @throws ConflictException
      * @throws Exception
@@ -140,7 +142,7 @@ class Update extends Action
      * @throws StructureException
      * @throws \Utopia\Http\Exception
      */
-    public function action(string $transactionId, bool $commit, bool $rollback, Document $project, UtopiaResponse $response, Database $dbForProject, callable $getDatabasesDB, User $user, TransactionState $transactionState, DeletePublisher $publisherForDeletes, Event $queueForEvents, Context $usage, Event $queueForRealtime, FunctionPublisher $publisherForFunctions, Event $queueForWebhooks, Authorization $authorization, EventProcessor $eventProcessor): void
+    public function action(string $transactionId, bool $commit, bool $rollback, Document $project, UtopiaResponse $response, Database $dbForProject, callable $getDatabasesDB, User $user, TransactionState $transactionState, DeletePublisher $publisherForDeletes, Event $queueForEvents, Context $usage, Event $queueForRealtime, FunctionPublisher $publisherForFunctions, Event $queueForWebhooks, Authorization $authorization, EventProcessor $eventProcessor, ?float $transactionDeadline = null): void
     {
         if (!$commit && !$rollback) {
             throw new Exception(Exception::GENERAL_BAD_REQUEST, 'Either commit or rollback must be true');
@@ -263,7 +265,7 @@ class Update extends Action
                     }
                 }
 
-                $commit = function () use ($authorization, $dbForDatabases, $transactionState, &$operations, &$totalOperations, &$databaseOperations, &$bulkDocuments, &$currentDocumentId, &$currentAttribute, &$currentChange, $collections) {
+                $commit = function () use ($transactionDeadline, $authorization, $dbForDatabases, $transactionState, &$operations, &$totalOperations, &$databaseOperations, &$bulkDocuments, &$currentDocumentId, &$currentAttribute, &$currentChange, $collections) {
                     $state = [];
                     // Another attempt counts from zero
                     $totalOperations = 0;
@@ -374,6 +376,9 @@ class Update extends Action
                         }
                     }
 
+                    if ($transactionDeadline !== null && \microtime(true) >= $transactionDeadline) {
+                        throw new ConflictException('The transaction stayed open too long to commit');
+                    }
                 };
 
                 // Every write purges its cached rows, nested and cascaded rows included, inside a savepoint of
