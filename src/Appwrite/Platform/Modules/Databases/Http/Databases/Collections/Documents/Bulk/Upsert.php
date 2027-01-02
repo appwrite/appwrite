@@ -29,7 +29,6 @@ use Utopia\Database\Id;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Http\Adapter\Swoole\Response as SwooleResponse;
-use Utopia\Query\Schema\ColumnType;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\JSON\ObjectValidator as JSONObject;
 use Utopia\Validator\Nullable;
@@ -117,15 +116,6 @@ class Upsert extends Action
             throw new Exception($this->getParentNotFoundException(), params: [$collectionId]);
         }
 
-        $hasRelationships = \array_filter(
-            $collection->getAttribute('attributes', []),
-            fn ($attribute) => $attribute->getAttribute('type') === ColumnType::Relationship->value
-        );
-
-        if ($hasRelationships) {
-            throw new Exception(Exception::GENERAL_BAD_REQUEST, 'Bulk upsert is not supported for ' . $this->getSDKNamespace() . ' with relationship attributes');
-        }
-
         foreach ($documents as $key => $document) {
             $document = $this->normalizeData($document);
             if ($transactionId === null) {
@@ -133,6 +123,10 @@ class Upsert extends Action
             }
             $document = $this->removeReadonlyAttributes($document, privileged: true);
             $documents[$key] = new Document($document);
+        }
+
+        if ($this->touchesRelationships($collection, $documents)) {
+            throw new Exception(Exception::GENERAL_BAD_REQUEST, 'Bulk upsert cannot set relationship attributes');
         }
 
         // Handle transaction staging

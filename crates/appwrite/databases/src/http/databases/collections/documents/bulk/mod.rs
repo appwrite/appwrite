@@ -54,8 +54,8 @@ async fn update_documents(
     if target.transaction_id.is_none() {
         write::parse_operators(&mut data, &write::sensitive(&parents.collection))?;
     }
-    refuse_relationships(api, &parents, "update")?;
     let filters = Query::parse_queries(&queries, false)?;
+    refuse_relationships(&parents, &[&data], &filters, "Bulk update cannot set or query relationship attributes")?;
     let permissions = data.get_str("$permissions").filter(|value| !matches!(value, Value::Null));
     if let Some(permissions) = permissions {
         PermissionsParam::unlimited().check_value(permissions)?;
@@ -109,7 +109,6 @@ async fn upsert_documents(
     check_caller(context)?;
     let db = context.db()?;
     let parents = parents(context, api, &db, &target).await?;
-    refuse_relationships(api, &parents, "upsert")?;
     let mut rows = Vec::with_capacity(documents.len());
     for document in &documents {
         let mut row = write::data(document);
@@ -119,6 +118,8 @@ async fn upsert_documents(
         write::remove_readonly(api, &mut row, true);
         rows.push(Document::new(row)?);
     }
+    let written: Vec<&Array> = rows.iter().map(Document::as_array).collect();
+    refuse_relationships(&parents, &written, &[], "Bulk upsert cannot set relationship attributes")?;
 
     if let Some(transaction_id) = &target.transaction_id {
         let total = rows.len() as i64;
@@ -186,9 +187,9 @@ async fn delete_documents(
 ) -> Result<Response> {
     check_caller(context)?;
     let db = context.db()?;
-    let parents = parents(context, api, &db, &target).await?;
-    refuse_relationships(api, &parents, "delete")?;
+    let parents = write::checked_parents(context, api, &db, &target.database_id, &target.collection_id).await?;
     let filters = Query::parse_queries(&queries, false)?;
+    refuse_relationships(&parents, &[], &filters, "Bulk delete cannot query relationship attributes")?;
 
     if let Some(transaction_id) = &target.transaction_id {
         reject_staged_joins(api, "deletes", || filters.iter().any(|query| query_has_join(query)))?;
@@ -257,18 +258,18 @@ async fn parents(context: &ActionContext<'_>, api: Api, db: &Database, target: &
     api::collection(context, api, db, database, &target.collection_id).await
 }
 
-fn refuse_relationships(api: Api, parents: &Parents, operation: &str) -> Result<()> {
-    if !parents.has_relationships() {
-        return Ok(());
+/// A bulk write leaves the relationships of its collection alone: `refusal` answers one that
+/// sets or queries them.
+fn refuse_relationships(
+    parents: &Parents,
+    documents: &[&Array],
+    queries: &[Query],
+    refusal: &'static str,
+) -> Result<()> {
+    if write::touches_relationships(&parents.collection, documents, queries) {
+        return Err(Error::with_message(ErrorType::GeneralBadRequest, refusal));
     }
-    let namespace = match api {
-        Api::Collections => "databases",
-        Api::Tables => "tablesDB",
-        Api::Documents => "documentsDB",
-        Api::Vectors => "vectorsDB",
-    };
-    let message = format!("Bulk {operation} is not supported for {namespace} with relationship attributes");
-    Err(Error::with_message(ErrorType::GeneralBadRequest, message))
+    Ok(())
 }
 
 /// Adds the operation to the transaction, and answers without documents.

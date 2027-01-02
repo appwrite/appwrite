@@ -11,22 +11,24 @@ use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Deprecated;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Utopia\Database\Attribute;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\Operation;
 use Appwrite\Utopia\Response as UtopiaResponse;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Query as QueryException;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\PermissionType;
+use Utopia\Database\Query;
 use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Authorization\Input;
 use Utopia\Database\Validator\Permissions;
 use Utopia\Database\Validator\UID;
 use Utopia\Http\Adapter\Swoole\Response as SwooleResponse;
-use Utopia\Query\Schema\ColumnType;
 use Utopia\Validator\ArrayList;
 
 class Create extends Action
@@ -161,14 +163,8 @@ class Create extends Action
                 throw new Exception($this->getParentNotFoundException(), params: [$operation[$this->getGroupId()]]);
             }
 
-            if (\in_array($operation['action'], ['bulkCreate', 'bulkUpdate', 'bulkUpsert', 'bulkDelete'])) {
-                $hasRelationships = \array_filter(
-                    $collection->getAttribute('attributes', []),
-                    fn ($attribute) => $attribute->getAttribute('type') === ColumnType::Relationship->value
-                );
-                if ($hasRelationships) {
-                    throw new Exception(Exception::GENERAL_BAD_REQUEST, 'Bulk operations are not supported for ' . $this->getGroupId() . ' with relationship attributes');
-                }
+            if (\in_array($operation['action'], ['bulkCreate', 'bulkUpdate', 'bulkUpsert', 'bulkDelete']) && Attribute::relationships($collection) !== []) {
+                $this->validateBulkRelationships($operation, $collection);
             }
 
             $document = null;
@@ -292,6 +288,37 @@ class Create extends Action
         $response
             ->setStatusCode(SwooleResponse::STATUS_CODE_CREATED)
             ->dynamic($transaction, UtopiaResponse::MODEL_TRANSACTION);
+    }
+
+    /**
+     * Refuse the bulk operations the direct bulk endpoints refuse on a collection with relationship attributes.
+     *
+     * @param array<string, mixed> $operation
+     * @throws Exception
+     */
+    private function validateBulkRelationships(array $operation, Document $collection): void
+    {
+        $data = $operation['data'];
+
+        if ($operation['action'] === 'bulkCreate') {
+            throw new Exception(Exception::GENERAL_BAD_REQUEST, 'Bulk create is not supported for ' . $this->getGroupId() . ' with relationship attributes');
+        }
+
+        if ($operation['action'] === 'bulkUpsert') {
+            $documents = $data;
+            $queries = [];
+        } else {
+            $documents = [$data['data'] ?? []];
+            try {
+                $queries = Query::parseQueries($data['queries']);
+            } catch (QueryException $e) {
+                throw new Exception(Exception::GENERAL_QUERY_INVALID, $e->getMessage());
+            }
+        }
+
+        if ($this->touchesRelationships($collection, $documents, $queries)) {
+            throw new Exception(Exception::GENERAL_BAD_REQUEST, 'Bulk operations cannot set or query relationship attributes');
+        }
     }
 
     /**

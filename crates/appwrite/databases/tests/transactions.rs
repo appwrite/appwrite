@@ -1701,7 +1701,26 @@ async fn bulk_operations_validate_access_and_stage_one_log_per_action() {
     let mut related = create.clone();
     related["collectionId"] = json!("posts");
     let bad = write(&stack, "POST", &target, &keyed, json!({"operations":[create,related]})).await;
-    assert_eq!(bad.body["message"], "Bulk operations are not supported for collectionId with relationship attributes");
+    assert_eq!(bad.body["message"], "Bulk create is not supported for collectionId with relationship attributes");
+    let by_author = Query::equal("author.name", ["Ada"]).to_json().unwrap();
+    for (action, data) in [
+        ("bulkUpsert", json!([{"$id":"p1","title":"Hi"}, {"$id":"p2","author":null}])),
+        ("bulkUpdate", json!({"queries":[],"data":{"author":"a2"}})),
+        ("bulkUpdate", json!({"queries":[by_author],"data":{"title":"Hi"}})),
+        ("bulkDelete", json!({"queries":[by_author]})),
+    ] {
+        let mut related = op(action, data);
+        related["collectionId"] = json!("posts");
+        let bad = write(&stack, "POST", &target, &keyed, json!({"operations":[create,related]})).await;
+        assert_eq!((bad.status, bad.kind()), (400, "general_bad_request"), "{related}: {}", bad.raw);
+        assert_eq!(bad.body["message"], "Bulk operations cannot set or query relationship attributes", "{related}");
+    }
+    // A single write of the collection still goes to PHP, with the bulk write before it.
+    let mut related = update.clone();
+    related["collectionId"] = json!("posts");
+    let single = json!({"action":"delete","databaseId":"legacy","collectionId":"posts","documentId":"p1"});
+    let refused = write(&stack, "POST", &target, &keyed, json!({"operations":[related,single]})).await;
+    assert_eq!(refused.headers["x-appwrite-unported-reason"], "transaction");
     assert_eq!(staged(&stack, id).await, (0, 0));
     let answer = write(&stack, "POST", &target, &keyed, json!({"operations":[create,upsert]})).await;
     assert_eq!(answer.status, 201);
@@ -3135,6 +3154,36 @@ async fn a_missing_counter_does_not_reveal_an_unreadable_document() {
     assert_eq!((failed.status, failed.kind()), (404, "document_not_found"));
     assert_eq!(stack.get(target, &[ADA]).await.body["text"], "Ada's");
     remove_databases("tx-private-counter");
+}
+
+/// Bulk writes that leave a collection's relationships alone are staged here; PHP commits them.
+#[utopia_async::test]
+async fn bulk_operations_of_a_collection_with_relationships_are_staged() {
+    let stack = support::ready_stack("tx-stage-bulk-related", "self-hosted").await;
+    transaction_collections(&stack.seeded.db).await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let created = write(&stack, "POST", TRANSACTIONS[0], &[ADA], json!({})).await;
+    let id = created.body["$id"].as_str().unwrap();
+    let operations: Vec<_> = [
+        ("bulkUpdate", json!({"queries":[title_prefix()],"data":{"title":"Hi"}})),
+        ("bulkUpsert", json!([{"$id":"p1","title":"Hi"}])),
+        ("bulkDelete", json!({"queries":[title_prefix()]})),
+    ]
+    .into_iter()
+    .map(|(action, data)| json!({"action":action,"databaseId":"legacy","collectionId":"posts","data":data}))
+    .collect();
+    let target = format!("{}/{id}/operations", TRANSACTIONS[0]);
+    let answer = write(&stack, "POST", &target, &keyed, json!({"operations":operations})).await;
+    assert_eq!(answer.status, 201, "{}", answer.raw);
+    assert_eq!(staged(&stack, id).await, (3, 3));
+
+    let posts = "/v1/databases/legacy/collections/posts/documents";
+    let body = json!({"data":{"title":"Hi"},"transactionId":id});
+    let answer = write(&stack, "PATCH", posts, &keyed, body).await;
+    assert_eq!((answer.status, answer.body["total"].clone()), (200, json!(0)), "{}", answer.raw);
+    assert_eq!(staged(&stack, id).await, (4, 4));
+    remove_databases("tx-stage-bulk-related");
 }
 
 /// PHP keeps each bulk create's original payload, even when a later operation
