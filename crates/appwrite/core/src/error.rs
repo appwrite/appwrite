@@ -520,8 +520,6 @@ impl Error {
         self.status() >= 500
     }
 
-    /// The database failure an edition may answer with a type of its own
-    /// ([`POOL_EXHAUSTED`], [`COMMIT_UNCONFIRMED`], [`UNREACHABLE`], [`CONNECTION_TIMEOUT`],
     /// A transaction whose connection was lost before its commit ([`LOST_BEFORE_COMMIT`]).
     #[track_caller]
     pub fn lost_before_commit(message: String) -> Self {
@@ -533,6 +531,8 @@ impl Error {
         matches!(self.kind, ErrorType::Custom(kind) if std::ptr::eq(kind, &LOST_BEFORE_COMMIT))
     }
 
+    /// The database failure an edition may answer with a type of its own
+    /// ([`POOL_EXHAUSTED`], [`COMMIT_UNCONFIRMED`], [`UNREACHABLE`], [`CONNECTION_TIMEOUT`],
     /// [`CONTENTION`]).
     pub fn database_failure(&self) -> Option<DatabaseFailure> {
         let ErrorType::Custom(kind) = self.kind else { return None };

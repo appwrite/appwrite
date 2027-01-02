@@ -44,12 +44,20 @@ class TransactionState
      */
     private array $logs = [];
 
-    public function __construct(Database $dbForProject, Authorization $authorization, callable $getDatabasesDB, User $user)
+    public function __construct(Database $dbForProject, Authorization $authorization, callable $getDatabasesDB, User $user, private readonly ?float $deadline = null)
     {
         $this->dbForProject = $dbForProject;
         $this->authorization = $authorization;
         $this->getDatabasesDB = $getDatabasesDB;
         $this->user = $user;
+    }
+
+    /**
+     * Whether a commit of this request is past the time it must have reached its COMMIT.
+     */
+    public function isPastDeadline(): bool
+    {
+        return $this->deadline !== null && \microtime(true) >= $this->deadline;
     }
 
 

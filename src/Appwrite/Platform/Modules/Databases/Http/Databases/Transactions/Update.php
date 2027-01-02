@@ -374,6 +374,9 @@ class Update extends Action
                         }
                     }
 
+                    if ($transactionState->isPastDeadline()) {
+                        throw new ConflictException('The transaction stayed open too long to commit');
+                    }
                 };
 
                 // Every write purges its cached rows, nested and cascaded rows included, inside a savepoint of

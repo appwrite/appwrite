@@ -145,6 +145,11 @@ impl<'a> ActionContext<'a> {
         self.0.databases_db(database).await
     }
 
+    /// [`CommitDeadline`], when the edition set one.
+    pub fn commit_deadline(&self) -> Option<std::time::Instant> {
+        self.0.extensions.get::<super::CommitDeadline>().map(|deadline| deadline.0)
+    }
+
     /// Expose the operation count alongside the database usage metric.
     pub fn debug_operations(&mut self, count: i64) {
         self.0.response_headers.push(("x-debug-operations", count.to_string()));

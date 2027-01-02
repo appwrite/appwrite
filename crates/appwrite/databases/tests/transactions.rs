@@ -2341,6 +2341,8 @@ async fn a_commit_with_an_unknown_result_stays_committing() {
 struct FullServer {
     server: Arc<dyn utopia_database::Adapter>,
     full: Arc<AtomicBool>,
+    /// Gives each request a commit deadline that has passed.
+    late: Arc<AtomicBool>,
 }
 
 impl appwrite_core::platform::Hooks for FullServer {
@@ -2350,6 +2352,9 @@ impl appwrite_core::platform::Hooks for FullServer {
         _database: &'a utopia_database::Document,
     ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<Option<utopia_database::Database>>> {
         Box::pin(async move {
+            if self.late.load(SeqCst) {
+                context.extensions.insert(appwrite_core::platform::CommitDeadline(std::time::Instant::now()));
+            }
             if !self.full.load(SeqCst) {
                 return Ok(None);
             }
@@ -2380,8 +2385,9 @@ async fn a_commit_without_a_connection_ends_failed() {
     server.warm().await.unwrap();
     let _taken = connections.pop().await.unwrap();
     let full = Arc::new(AtomicBool::new(false));
+    let late = Arc::new(AtomicBool::new(false));
     let seeded = support::seed(&pools).await;
-    let hooks = Arc::new(FullServer { server: Arc::new(server), full: full.clone() });
+    let hooks = Arc::new(FullServer { server: Arc::new(server), full: full.clone(), late: late.clone() });
     let redis = support::fake_redis(Default::default());
     let (platform, telemetry) = metered(&pools, redis, hooks).await;
     let stack = Stack { platform, seeded, sent: Default::default() };
@@ -2434,6 +2440,13 @@ async fn a_commit_without_a_connection_ends_failed() {
     assert_eq!(commit_states(&telemetry), ["claimed", "failed", "claimed"]);
 
     full.store(false, SeqCst);
+    // Test for FAILURE: a commit past its deadline is rolled back.
+    project.fail_commits(Vec::new());
+    late.store(true, SeqCst);
+    stage(&stack, "t3", "pending", &[], &change).await;
+    let overdue = write(&stack, "PATCH", &target("t3"), &keyed, json!({"commit": true})).await;
+    assert_eq!((overdue.status, overdue.kind()), (409, "transaction_conflict"), "{}", overdue.raw);
+    assert_eq!(stack.get(&target("t3"), &keyed).await.body["status"], "failed");
     let book = stack.get(&format!("{BOOKS}/b1"), &keyed).await;
     assert_eq!(book.body["pages"], 412, "{}", book.raw);
     remove_databases("tx-no-connection");

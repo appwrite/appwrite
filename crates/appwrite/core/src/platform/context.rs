@@ -133,6 +133,11 @@ pub struct Emission {
     pub bucket: Option<Box<crate::event::BucketContext>>,
 }
 
+/// When a transaction commit of this request must have reached its COMMIT. An edition puts it in
+/// [`Context::extensions`]; a commit past it is rolled back as a conflict.
+#[derive(Clone, Copy)]
+pub struct CommitDeadline(pub std::time::Instant);
+
 /// Request context.
 pub struct Context {
     pub state: Arc<State>,
