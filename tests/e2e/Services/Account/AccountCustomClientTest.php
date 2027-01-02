@@ -9207,7 +9207,7 @@ final class AccountCustomClientTest extends Scope
 
         $authenticator = $this->client->call(Client::METHOD_POST, '/account/mfa/authenticators/totp', $headers);
         $this->assertEquals(200, $authenticator['headers']['status-code']);
-        $this->assertStringContainsString(\rawurlencode($phone), $authenticator['body']['uri']);
+        $this->assertStringContainsString(\rawurlencode($phone), (string) $authenticator['body']['uri']);
     }
 
     public function testCreateMFARecoveryCodesRequiresRecentChallengeOnceMFAIsOn(): void
