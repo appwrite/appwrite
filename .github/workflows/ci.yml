@@ -1320,11 +1320,6 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-      # In the image: booting Appwrite needs the utopia extension (Utopia\Locale\Locale).
-      - name: Generate specs
-        timeout-minutes: 10
-        run: docker compose exec -T -e _APP_STORAGE_LIMIT=5368709120 appwrite specs --version=latest --git=no
-
   # The compat runner and its Rust driver, built once while Build builds the image, rather than
   # in each database job. On an e2e runner, so the binaries match the jobs' libc.
   database-compat-build:

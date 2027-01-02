@@ -2,6 +2,7 @@
 //! Map insertion order, empty PHP arrays and JSON escaping are part of the published format.
 
 mod account;
+pub mod command;
 mod component;
 mod compute;
 mod database;

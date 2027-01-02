@@ -11,7 +11,7 @@
 //!   appwrite-rust routes     print the routes served by this binary
 //!   appwrite-rust spec-routes print route metadata for SDK generation
 //!   appwrite-rust specs --mode=normal|preview [--platform=client|server|console]
-//!   appwrite-rust specs --mode=mocks [--platform=client|server|console] print one OpenAPI document
+//!   appwrite-rust specs --output=DIR [--version=latest] [--mode=normal|preview|mocks]
 //!   appwrite-rust traefik    print the Traefik matcher of the routes the router sends here
 //!   appwrite-rust vars       print the server's environment variables
 //!   appwrite-rust version    print the server's version
@@ -45,7 +45,11 @@ fn main() {
         }
         "spec-routes" => println!("{}", spec::routes()),
         "specs" => {
-            if let Err(error) = spec::render(std::env::args().skip(2)) {
+            if let Err(error) = appwrite_core::specification::command::run(
+                std::env::args().skip(2),
+                &["client", "server", "console"],
+                spec::render,
+            ) {
                 eprintln!("Spec generation failed: {error}");
                 std::process::exit(1);
             }
@@ -117,7 +121,7 @@ fn unknown(name: &str) {
         ("assets", "Exit 0 when the image has every file the server reads"),
         ("routes", "Print the routes served by this binary"),
         ("spec-routes", "Print route metadata for SDK generation"),
-        ("specs", "Print one OpenAPI document"),
+        ("specs", "Print one OpenAPI document or write a specification family"),
         ("traefik", "Print the Traefik matcher of the routes the router sends here"),
     ];
     let tasks = appwrite_server::task::TASKS.iter().map(|task| (task.name(), task.description()));

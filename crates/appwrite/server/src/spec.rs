@@ -5,24 +5,9 @@ use std::collections::HashSet;
 use appwrite_server::{MODULES, Routing};
 use serde_json::{Value, json};
 
-/// Write exactly one document to stdout. Only mock documents have no route or model inputs.
-pub(crate) fn render(args: impl Iterator<Item = String>) -> Result<(), Box<dyn std::error::Error>> {
-    use std::io::Write;
-
+pub(crate) fn render(mode: &str, platform: Option<&str>) -> Result<String, Box<dyn std::error::Error>> {
     use appwrite_core::specification::{Operations, Specification};
 
-    let mut mode = None;
-    let mut platform = None;
-    for arg in args {
-        match arg.as_str() {
-            "--mode=mocks" | "--mode=normal" | "--mode=preview" if mode.is_none() => mode = Some(arg),
-            "--platform=client" | "--platform=server" | "--platform=console" if platform.is_none() => {
-                platform = arg.strip_prefix("--platform=").map(str::to_owned);
-            }
-            _ => return Err(format!("Unsupported specs argument {arg}").into()),
-        }
-    }
-    let mode = mode.ok_or("Missing specs mode")?;
     let root = appwrite_core::config::assets_root();
 
     let (home, team_email) = appwrite_core::config::spec_contacts();
@@ -35,17 +20,14 @@ pub(crate) fn render(args: impl Iterator<Item = String>) -> Result<(), Box<dyn s
         &std::fs::read(config.join("services.json"))?,
         &std::fs::read(config.join("sdk-security.json"))?,
     )?;
-    let target = platform.as_deref();
-    let operations = if mode == "--mode=mocks" {
+    let operations = if mode == "mocks" {
         Operations::default()
     } else {
         let routes = routes();
         let modules = MODULES.iter().filter_map(|(module, _)| routes[module.name()].as_array().map(Vec::as_slice));
-        spec.select(&root, target, mode == "--mode=preview").ce_operations(modules)?
+        spec.select(&root, platform, mode == "preview").ce_operations(modules)?
     };
-    let document = spec.render(target, operations)?;
-    std::io::stdout().lock().write_all(document.as_bytes())?;
-    Ok(())
+    Ok(spec.render(platform, operations)?)
 }
 
 pub(crate) fn routes() -> Value {
