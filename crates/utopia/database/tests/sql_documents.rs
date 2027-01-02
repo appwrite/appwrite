@@ -3220,7 +3220,7 @@ async fn mysql_patch_grants_readback() {
     let edit =
         "UPDATE bdocs_patch_grants.ns_books_perms SET _permission = 'user:z' WHERE _tenant = 1 AND _document = 'one'";
     assert_eq!(sql.raw_mutation(edit, Default::default()).await.unwrap(), 1);
-    assert!(snapshot.unwrap().verify().await.is_err());
+    assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Mismatch);
 
     db.set_tenant(Value::Int(2));
     let patch = doc(vec![("title", s("independent"))]);
