@@ -1256,7 +1256,14 @@ mod tests {
                 _ => false,
             };
             let schema_write = database_write || container_write || field_write || index_write;
-            assert_eq!(route.labels().dry_run, write && route.is_rust() && !schema_write, "{}", route.path());
+            let bulk_write = matches!(route.method().as_str(), "PUT" | "PATCH" | "DELETE")
+                && matches!(
+                    route.path(),
+                    "/v1/databases/:databaseId/collections/:collectionId/documents"
+                        | "/v1/tablesdb/:databaseId/tables/:tableId/rows"
+                );
+            let dry_run = write && route.is_rust() && !schema_write && !bulk_write;
+            assert_eq!(route.labels().dry_run, dry_run, "{}", route.path());
             // PHP audits no write of a transaction.
             assert_eq!(route.audit().is_some(), write && !transaction, "{}", route.path());
             assert_eq!(

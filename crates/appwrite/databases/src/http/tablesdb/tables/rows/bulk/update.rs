@@ -42,7 +42,7 @@ pub const ROUTE: Route = appwrite_core::route!(
             },
         },
     }),
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {

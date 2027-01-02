@@ -34,7 +34,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     responses: &[(201, "documentList")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.upsertRows" },
     sdk_aliases: &[],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
