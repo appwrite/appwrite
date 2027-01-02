@@ -86,7 +86,7 @@ const READ_TIMEOUT_MS = 60_000
  * no AbortSignal - it only stops the query from waiting on it. A late response
  * is ignored, since React Query has already settled the query.
  */
-async function withReadTimeout<T>(
+export async function withReadTimeout<T>(
   operation: string,
   request: Promise<T>,
 ): Promise<T> {
