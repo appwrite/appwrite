@@ -173,7 +173,7 @@ async fn update_transaction(
                 // A commit without a row to check takes no permit.
                 let slot = if operation.is_some() { crate::readback::sample(context) } else { Err("bulk") };
                 let checked = operation.filter(|_| slot.is_ok());
-                let outcome = replay::replay(&target, api, &plan, checked).await;
+                let outcome = replay::replay(&target, &plan, checked).await;
                 match outcome {
                     Ok(mut done) => {
                         // Started before anything else is awaited: the writes stand from here on.
