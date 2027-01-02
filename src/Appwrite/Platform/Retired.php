@@ -80,10 +80,11 @@ final class Retired
      */
     private static function registered(string $method, string $uri): bool
     {
-        $path = Router::match($method === 'HEAD' ? 'GET' : $method, $uri)?->route->getPath() ?? '';
+        $match = Router::match($method === 'HEAD' ? 'GET' : $method, $uri);
+        $path = $match?->route->getPath() ?? '';
 
-        // A route with a parameter or a wildcard is not of this very path.
-        return \str_starts_with($path, '/v1/') && !\str_contains($path, ':') && !\str_contains($path, '*');
+        // A literal path or alias reads no params; a wildcard reads none either, but is no such path.
+        return $match?->params === [] && \str_starts_with($path, '/v1/') && !\str_contains($path, '*');
     }
 
     /** @return array<string> */

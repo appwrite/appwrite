@@ -134,17 +134,23 @@ final class RetiredTest extends TestCase
         // A path PHP registers literally stays with PHP, though a retired `:param` route has its shape.
         $table = new \ReflectionProperty(Router::class, 'routes');
         $registered = $table->getValue();
+        $placeholders = new \ReflectionProperty(Router::class, 'params');
+        $indexes = $placeholders->getValue();
         try {
             Router::addRoute(new Route('GET', '/v1/account/sessions/literal'));
+            $param = new Route('GET', '/v1/account/sessions/:id');
+            Router::addRoute($param);
+            Router::addRouteAlias('/v1/account/sessions/aliased', $param);
             $session = new SwooleRequest();
             foreach (['GET', 'HEAD'] as $method) {
-                foreach (['literal' => false, 'literal/' => false, 'other' => true, 'current' => true] as $id => $retired) {
+                foreach (['literal' => false, 'literal/' => false, 'aliased' => false, 'other' => true, 'current' => true] as $id => $retired) {
                     $session->server = ['request_method' => $method, 'request_uri' => "/v1/account/sessions/$id"];
                     $this->assertSame($retired, Retired::serves(new Request($session)), "$method $id");
                 }
             }
         } finally {
             $table->setValue(null, $registered);
+            $placeholders->setValue(null, $indexes);
         }
 
         $fallback = new SwooleRequest();
