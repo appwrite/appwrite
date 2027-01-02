@@ -29,6 +29,7 @@ import {
 import { isWebRedirect } from '@/lib/oauth2/redirect'
 import { OAuth2ErrorMessage, OAuth2ErrorType } from '@/lib/oauth2/errors'
 import { performConsoleSignOut } from '@/lib/react-query/hooks/auth'
+import { provisionOrganizationForAuthorization } from '@/lib/post-auth-navigation'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { translate, useT } from '@/lib/i18n/translate'
 import { pageTitle } from '@/lib/utils/page-title'
@@ -393,6 +394,13 @@ function OAuth2ConsentPage() {
       cancelled = true
     }
   }, [search, navigate])
+
+  // Started while the person reads the consent card, so it is done by the
+  // time they approve and the browser leaves for the app.
+  useEffect(() => {
+    if (account)
+      void provisionOrganizationForAuthorization(queryClient, account)
+  }, [account, queryClient])
 
   const accountLabel = account?.email || account?.name || undefined
 

@@ -1,6 +1,10 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
-import { getActiveProfileFeatures } from '@/lib/console-profiles'
+import {
+  getActiveProfileFeatures,
+  isCloudProfile,
+} from '@/lib/console-profiles'
+import { isConsoleImpersonationActive } from '@/lib/console-impersonation'
 import { isPreLaunchModeEnabled } from '@/lib/pre-launch'
 import { isMarketingPagePath } from '@/lib/marketing/is-marketing-page'
 import { isSSORequiredError } from '@/lib/sso-required'
@@ -57,16 +61,45 @@ function isAuthPagePath(pathname: string): boolean {
 }
 
 // OAuth2 server flows (consent / device). When a user authenticates only to
-// authorize an application, we must NOT provision a personal org + project -
-// just return them to the flow. On single-tenant profiles org creation also
-// throws ("supports only one organization"), which would otherwise abort the
-// whole authorization after the account is already created.
+// authorize an application, post-auth navigation does not provision anything:
+// it returns them to the flow at once. On single-tenant profiles org creation
+// also throws ("supports only one organization"), which would otherwise abort
+// the whole authorization after the account is already created. On Cloud the
+// flow's own screen creates the first organization instead, see
+// `provisionOrganizationForAuthorization`.
 const OAUTH2_FLOW_PATHS = ['/oauth2/consent', '/oauth2/device'] as const
 
 export function isOAuth2FlowRedirect(redirect?: string): boolean {
   if (!redirect) return false
   const normalized = normalizeRedirectPathname(redirect)
   return (OAUTH2_FLOW_PATHS as readonly string[]).includes(normalized)
+}
+
+/**
+ * Create the first organization of an account while it authorizes an app.
+ *
+ * An account made to connect an AI assistant can finish without ever opening
+ * the Console, which is where its first organization is otherwise created.
+ * The assistant is then left with nowhere to create a project. Every Cloud
+ * account gets one, so the consent and device screens create it while they
+ * are open. Never throws: the authorization must not depend on it.
+ */
+export async function provisionOrganizationForAuthorization(
+  queryClient: QueryClient,
+  account: Models.User<Models.Preferences>,
+): Promise<void> {
+  if (!isCloudProfile()) return
+  if (isZeroAccount(account) || requiresConsoleEmailVerification(account)) {
+    return
+  }
+  // An operator viewing the Console as someone must not create anything for them.
+  if (isConsoleImpersonationActive(account)) return
+  try {
+    const { ensurePersonalOrg } = await import('@/lib/ensure-personal-org')
+    await ensurePersonalOrg(queryClient)
+  } catch (error) {
+    console.warn('Could not create the first organization:', error)
+  }
 }
 
 /**

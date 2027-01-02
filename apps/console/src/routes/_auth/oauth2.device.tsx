@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader2, MonitorSmartphone } from 'lucide-react'
 import { AppwriteException } from '@appwrite.io/console'
 import type { Models } from '@appwrite.io/console'
@@ -25,6 +25,7 @@ import {
   normalizeUserCode,
 } from '@/components/global/auth/OAuth2DeviceCodeInput'
 import { getOAuth2App } from '@/lib/oauth2/cimd'
+import { provisionOrganizationForAuthorization } from '@/lib/post-auth-navigation'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
 import { pageTitle } from '@/lib/utils/page-title'
@@ -49,6 +50,7 @@ const DEVICE_FLOW: OAuth2Flow = 'device'
 function OAuth2DevicePage() {
   const t = useT()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const search = Route.useSearch()
   const [phase, setPhase] = useState<Phase>('loading')
   const [account, setAccount] =
@@ -167,6 +169,12 @@ function OAuth2DevicePage() {
     activeCodeRef.current = normalized
     submitMutation.mutate(normalized)
   }
+
+  // Started while the person confirms the code, so it is done before they approve.
+  useEffect(() => {
+    if (account)
+      void provisionOrganizationForAuthorization(queryClient, account)
+  }, [account, queryClient])
 
   const accountLabel = account?.email || account?.name || undefined
   const accountSwitcher = accountLabel ? (

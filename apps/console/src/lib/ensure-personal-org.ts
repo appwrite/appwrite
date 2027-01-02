@@ -181,10 +181,54 @@ export function ensurePersonalOrg(
   refused: string[] = [],
 ): Promise<string> {
   if (inflight) return inflight
-  inflight = provisionPersonalOrg(queryClient, refused).finally(() => {
+  inflight = acrossTabs(() =>
+    provisionPersonalOrg(queryClient, refused),
+  ).finally(() => {
     inflight = null
   })
   return inflight
+}
+
+const PROVISIONING_LOCK_WAIT_MS = 10_000
+
+/**
+ * Single-flight cannot reach other tabs: the Console in one and a consent
+ * screen in another could both find no organization and both create one. A
+ * Web Lock makes the later tab wait, then read the list for itself. A tab that
+ * waits too long goes on without it, since Cloud still refuses an owner a
+ * second free organization.
+ */
+async function acrossTabs<T>(run: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+  if (!locks) return run()
+  let acquired = false
+  try {
+    return await locks.request(
+      `console:personal-organization:${getApiEndpoint()}`,
+      { signal: AbortSignal.timeout(PROVISIONING_LOCK_WAIT_MS) },
+      () => {
+        acquired = true
+        return run()
+      },
+    )
+  } catch (error) {
+    if (acquired) throw error
+    return run()
+  }
+}
+
+function fetchOrganizationsFresh(queryClient: QueryClient | undefined) {
+  return queryClient
+    ? queryClient.fetchQuery({ ...organizationsQueryOptions(), staleTime: 0 })
+    : fetchOrganizations()
+}
+
+/** Cloud allows an owner one free organization and refuses a second. */
+function isFreeOrganizationAlreadyOwned(error: unknown): boolean {
+  return (
+    error instanceof AppwriteException &&
+    error.type === 'billing_additional_resource_not_allowed'
+  )
 }
 
 async function provisionPersonalOrg(
@@ -198,51 +242,33 @@ async function provisionPersonalOrg(
   const prohibited = !isCloudProfile()
     ? prohibitedAccounts.get(accountKey)
     : undefined
+  const cached =
+    queryClient?.getQueryData(organizationsQueryOptions().queryKey) !==
+    undefined
   // Membership may have become available through an invitation. Recheck it,
   // rather than letting a cached empty list make a policy denial permanent.
-  const response = queryClient
-    ? prohibited
-      ? await queryClient.fetchQuery({
-          ...organizationsQueryOptions(),
-          staleTime: 0,
-        })
-      : await queryClient.ensureQueryData(organizationsQueryOptions())
-    : await fetchOrganizations()
-  const orgs = response.teams || []
+  let response =
+    queryClient && !prohibited
+      ? await queryClient.ensureQueryData(organizationsQueryOptions())
+      : await fetchOrganizationsFresh(queryClient)
+  // A cached empty list can be older than an organization made since, in
+  // another tab or through an invitation. Only the server's answer counts.
+  if (cached && !prohibited && (response.teams || []).length === 0) {
+    response = await fetchOrganizationsFresh(queryClient)
+  }
+  let orgs = response.teams || []
 
   if (orgs.length === 0) {
     if (prohibited) throw prohibited
-    const created = await createOrganization({ name: PERSONAL_ORG_NAME }).catch(
-      (error: unknown) => {
-        if (!isCloudProfile() && isOrganizationCreationProhibited(error)) {
-          prohibitedAccounts.set(accountKey, error)
-        }
-        throw error
-      },
-    )
-    if (!('$id' in created)) {
-      throw new Error(
-        'Creating the personal organization requires payment authentication',
-      )
+    try {
+      return await createPersonalOrg(queryClient, response, prefs, accountKey)
+    } catch (error) {
+      if (!isFreeOrganizationAlreadyOwned(error)) throw error
+      // The person owns a free organization the list did not show yet, made
+      // from another device in the meantime. Open that one instead.
+      orgs = (await fetchOrganizationsFresh(queryClient)).teams || []
+      if (orgs.length === 0) throw error
     }
-    const org: Models.Team = created
-    const orgId = org.$id
-
-    // The cached list was fetched before the org existed; a concurrent
-    // loader must not read it as "no organizations" and create another.
-    queryClient?.setQueryData(organizationsQueryOptions().queryKey, {
-      ...response,
-      teams: [org],
-      total: 1,
-    })
-
-    rememberAccount(
-      await updateAccountPrefs({
-        ...prefs,
-        [USER_PREFS_KEY_ORGANIZATION]: orgId,
-      }),
-    )
-    return orgId
   }
 
   prohibitedAccounts.delete(accountKey)
@@ -272,5 +298,44 @@ async function provisionPersonalOrg(
     )
   }
 
+  return orgId
+}
+
+async function createPersonalOrg(
+  queryClient: QueryClient | undefined,
+  response: Awaited<ReturnType<typeof fetchOrganizations>>,
+  prefs: Record<string, unknown>,
+  accountKey: string,
+): Promise<string> {
+  const created = await createOrganization({ name: PERSONAL_ORG_NAME }).catch(
+    (error: unknown) => {
+      if (!isCloudProfile() && isOrganizationCreationProhibited(error)) {
+        prohibitedAccounts.set(accountKey, error)
+      }
+      throw error
+    },
+  )
+  if (!('$id' in created)) {
+    throw new Error(
+      'Creating the personal organization requires payment authentication',
+    )
+  }
+  const org: Models.Team = created
+  const orgId = org.$id
+
+  // The cached list was fetched before the org existed; a concurrent
+  // loader must not read it as "no organizations" and create another.
+  queryClient?.setQueryData(organizationsQueryOptions().queryKey, {
+    ...response,
+    teams: [org],
+    total: 1,
+  })
+
+  rememberAccount(
+    await updateAccountPrefs({
+      ...prefs,
+      [USER_PREFS_KEY_ORGANIZATION]: orgId,
+    }),
+  )
   return orgId
 }
