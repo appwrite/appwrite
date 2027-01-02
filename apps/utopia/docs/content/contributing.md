@@ -54,7 +54,7 @@ To change what a page says, change its source, not the app:
 | Modules and items | the module and item doc comments, as published to docs.rs |
 | vs PHP | each library's `Library` in `crates/extension/src`, its PHP package, its benchmarks, and the PHP twin after each Rust example; moving a library is explained on that page |
 | Category | `[package.metadata.utopia]` in the crate's `Cargo.toml`, titles in `apps/utopia/docs/content/categories.json` |
-| Changelog | one Markdown file per entry in `apps/utopia/docs/content/changelog/`, with `title`, `date`, an optional `tag` and comma-separated `packages` in its frontmatter |
+| Changelog | one Markdown file per entry in `apps/utopia/docs/content/changelog/`, named by its date (`2026-12-30.md`, then `2026-12-30-1.md` for the next entry that day), with `title`, `date`, an optional `tag` and comma-separated `packages` in its frontmatter |
 | This page | `apps/utopia/docs/content/contributing.md`, one section per `## ` heading |
 
 Before you open a pull request that touches the app, type-check and build it:

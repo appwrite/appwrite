@@ -14,7 +14,7 @@ faqs:
   - question: "Can I use Utopia crates without Appwrite?"
     answer: "Yes. Every crate is generic and knows nothing about Appwrite. Add one with cargo add, for example cargo add utopia-user-agent, and use it in any Rust project."
   - question: "What license are the Utopia crates under?"
-    answer: "BSD-3-Clause, the same license as Appwrite. The source lives in the Appwrite repository on GitHub, under crates/utopia."
+    answer: "MIT. A few crates also carry the licenses of code and data they bundle: utopia-geo is MIT AND CC-BY-4.0, for example, because it includes DB-IP's country database. utopia-php-std stays under BSD-3-Clause for now, as do versions published before the move to MIT. The source lives in the Appwrite repository on GitHub, under crates/utopia."
   - question: "How fast is Appwrite on Rust in production?"
     answer: "On the same Appwrite Cloud routes, the share of requests served in under 10 milliseconds went from between 1% and 21% on PHP to between 74% and 96% on Rust. Rust now serves about half of Appwrite Cloud's API requests with under a fifth of the API's CPU."
   - question: "Does anything change for developers who use Appwrite?"
@@ -181,7 +181,7 @@ While both runtimes run side by side, we keep extra capacity on purpose, so the 
 
 # Build with Utopia for Rust
 
-Utopia for Rust is yours to use. Pick one crate for one problem, or combine many into a complete API server, the way we did.
+Utopia for Rust is yours to use, under the MIT license. Pick one crate for one problem, or combine many into a complete API server, the way we did.
 
 - **Docs and examples:** [utopia-rs.dev](https://utopia-rs.dev)
 - **Source:** [crates/utopia in appwrite/appwrite](https://github.com/appwrite/appwrite/tree/main/crates/utopia), where development happens

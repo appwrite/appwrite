@@ -40,9 +40,14 @@ function buildEntry(path: string, raw: string): Entry {
   }
 }
 
+/** Files are named by date (`2026-12-30.md`, then `2026-12-30-1.md`), so a later entry on the same day sorts first. */
 export const ENTRIES: Entry[] = Object.entries(loaders)
   .map(([path, raw]) => buildEntry(path, raw))
-  .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+  .sort(
+    (a, b) =>
+      new Date(b.date).getTime() - new Date(a.date).getTime() ||
+      b.slug.localeCompare(a.slug, 'en', { numeric: true }),
+  )
 
 /** Labels for filter chips: library titles from the index, plus fixed site scopes. */
 export function packageLabel(slug: string, libraryTitle?: string): string {

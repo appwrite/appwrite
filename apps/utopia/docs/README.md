@@ -6,7 +6,7 @@ The site is about the crates, for Rust developers: the home page (the latest rel
 
 Everything about PHP is on one page, **Rust vs PHP** (`/vs-php`): how far each Utopia library has moved from PHP to Rust, the benchmarks against PHP, one API in both languages, and how a library moves (`content/vs-php.md`). Each library's status is **Rust** (the extension serves it and no PHP is left), **Partly Rust**, **Rust, switchable** (served when switched on, PHP kept to fall back to) or **PHP**. `/vs-php/<lib>` holds a library's classes on each side, its benchmarks and its examples beside their PHP twins. `/benchmarks` and `/<lib>/benchmarks` redirect there.
 
-The **Map** (`/map`) draws every crate and Appwrite as a chord, grouped by category, with a ribbon for each Cargo dependency and for each crate Appwrite imports. The **Changelog** (`/changelog`) is one Markdown file per entry in `content/changelog/` (frontmatter: `title`, `date`, optional `tag`, comma-separated `packages`). **Contributing** (`/contributing`) is `content/contributing.md`, one section per `## ` heading.
+The **Map** (`/map`) draws every crate and Appwrite as a chord, grouped by category, with a ribbon for each Cargo dependency and for each crate Appwrite imports. The **Changelog** (`/changelog`) is one Markdown file per entry in `content/changelog/`, named by its date: `2026-12-30.md`, then `2026-12-30-1.md` for the next entry that day, which sorts first (frontmatter: `title`, `date`, optional `tag`, comma-separated `packages`). **Contributing** (`/contributing`) is `content/contributing.md`, one section per `## ` heading.
 
 ## Share cards
 
