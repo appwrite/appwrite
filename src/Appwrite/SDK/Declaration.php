@@ -128,7 +128,7 @@ final class Declaration
             'Integer' => new Integer(),
             'JSONObject' => new JSONObject(),
             'Messages' => new Messages(),
-            'PasswordFormat' => new Text($param['max']),
+            'PasswordFormat' => new Text($param['max'] ?? 256),
             'Providers' => new Providers(),
             'Subscribers' => new Subscribers(),
             'SubscriptionRoles' => new Roles($param['max']),
