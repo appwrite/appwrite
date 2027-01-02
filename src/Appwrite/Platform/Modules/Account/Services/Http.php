@@ -21,6 +21,7 @@ use Appwrite\Platform\Modules\Account\Http\Account\MFA\Update as UpdateMfa;
 use Appwrite\Platform\Modules\Account\Http\Account\Name\Update as UpdateName;
 use Appwrite\Platform\Modules\Account\Http\Account\Passkeys\Create as CreatePasskey;
 use Appwrite\Platform\Modules\Account\Http\Account\Passkeys\Delete as DeletePasskey;
+use Appwrite\Platform\Modules\Account\Http\Account\Passkeys\Get as GetPasskey;
 use Appwrite\Platform\Modules\Account\Http\Account\Passkeys\Update as UpdatePasskey;
 use Appwrite\Platform\Modules\Account\Http\Account\Passkeys\Verification\Update as UpdatePasskeyVerification;
 use Appwrite\Platform\Modules\Account\Http\Account\Password\Update as UpdatePassword;
@@ -54,6 +55,9 @@ use Appwrite\Platform\Modules\Account\Http\Account\Tokens\Passkey\Create as Crea
 use Appwrite\Platform\Modules\Account\Http\Account\Tokens\Passkey\Update as UpdatePasskeyToken;
 use Appwrite\Platform\Modules\Account\Http\Account\Tokens\Phone\Create as CreatePhoneToken;
 use Appwrite\Platform\Modules\Account\Http\Account\Tokens\QR\Create as CreateQRToken;
+use Appwrite\Platform\Modules\Account\Http\Account\Tokens\QR\Get as GetQRToken;
+use Appwrite\Platform\Modules\Account\Http\Account\Tokens\QR\Status\Get as GetQRTokenStatus;
+use Appwrite\Platform\Modules\Account\Http\Account\Tokens\QR\Status\Update as UpdateQRTokenStatus;
 use Appwrite\Platform\Modules\Account\Http\Account\Verifications\Email\Create as CreateEmailVerification;
 use Appwrite\Platform\Modules\Account\Http\Account\Verifications\Email\OTP\Create as CreateEmailVerificationOTP;
 use Appwrite\Platform\Modules\Account\Http\Account\Verifications\Email\OTP\Update as UpdateEmailVerificationOTP;
@@ -121,10 +125,14 @@ class Http extends Service
             ->addAction('createIdTokenSession', CreateIdTokenSession::class)
             ->addAction('createPasskey', CreatePasskey::class)
             ->addAction('updatePasskeyVerification', UpdatePasskeyVerification::class)
+            ->addAction('getPasskey', GetPasskey::class)
             ->addAction('deletePasskey', DeletePasskey::class)
             ->addAction('updatePasskey', UpdatePasskey::class)
             ->addAction('createPasskeyToken', CreatePasskeyToken::class)
             ->addAction('updatePasskeyToken', UpdatePasskeyToken::class)
-            ->addAction('createQRToken', CreateQRToken::class);
+            ->addAction('createQRToken', CreateQRToken::class)
+            ->addAction('getQRToken', GetQRToken::class)
+            ->addAction('updateQRTokenStatus', UpdateQRTokenStatus::class)
+            ->addAction('getQRTokenStatus', GetQRTokenStatus::class);
     }
 }

@@ -18,12 +18,8 @@
     "GET /v1/account/mfa/factors",
     "GET /v1/account/mfa/recovery-codes",
     "GET /v1/account/memberships",
-    "GET /v1/account/passkeys/:passkeyId",
     "GET /v1/account/passkeys",
     "GET /v1/account/prefs",
     "GET /v1/account/sessions/:sessionId",
-    "GET /v1/account/sessions",
-    "GET /v1/account/tokens/qr/:tokenId",
-    "GET /v1/account/tokens/qr/:tokenId/status",
-    "PATCH /v1/account/tokens/qr/:tokenId/status"
+    "GET /v1/account/sessions"
 ]
