@@ -182,7 +182,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Migrations",
     "description": "Learn how to use Appwrite Migrations service to move projects from other vendors to Appwrite Cloud or from self-hosting to Cloud and the other way around.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "advanced/migrations/cloud",
@@ -204,6 +204,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Transition to Appwrite from NHost with confidence. Explore migration steps, considerations, and tools to ensure a successful migration process.",
     "layout": "article",
     "readingTimeMinutes": 3
+  },
+  {
+    "slug": "advanced/migrations/railway",
+    "title": "Migrate from Railway",
+    "description": "Move a Railway project to Appwrite. Copy PostgreSQL, MySQL, and bucket data, redeploy services on Sites and Functions, and re-create variables, cron jobs, and domains.",
+    "layout": "article",
+    "readingTimeMinutes": 20
   },
   {
     "slug": "advanced/migrations/self-hosted",
@@ -1985,7 +1992,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Security and access control",
     "description": "How MySQL privileges work, what the admin account on your database can do, and patterns for restricting access to data.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "products/databases/mysql/concepts/data-modeling",
@@ -3847,7 +3854,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "S3 API",
     "description": "Connect any S3-compatible client, SDK, or tool to Appwrite Storage. Configure credentials once, then manage buckets, objects, and multipart uploads over the S3 API.",
     "layout": "article",
-    "readingTimeMinutes": 15
+    "readingTimeMinutes": 16
   },
   {
     "slug": "products/storage/upload-download",

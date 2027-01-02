@@ -38,7 +38,7 @@ The easiest way to execute your first function is to use the Appwrite Console.
 {% /only_light %}
 
 1. In the Appwrite Console's sidebar, click **Functions**.
-1. Under the **Executions** tab, click **Execute now**.
+1. Open the function, and under the **Executions** tab, click **Create execution**.
 1. Click **Execute** to execute the starter template function.
 1. Wait for the execution to be marked **completed** and click to view the execution logs.
 
