@@ -35,7 +35,6 @@ use Utopia\Cache\Adapter\Filesystem;
 use Utopia\Cache\Adapter\Storage;
 use Utopia\Cache\Cache;
 use Utopia\Cdn\Certificates\Provider;
-use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
@@ -195,7 +194,7 @@ class Deletes extends Action
         try {
             $this->purgeUsage($usageConnection, $tenants);
         } catch (Throwable $th) {
-            Console::error('Failed to sweep usage tenants after delete: ' . $th->getMessage());
+            self::warn('Failed to sweep usage tenants after delete: ' . $th->getMessage());
             Span::add('usage.sweep.status', 'failure');
             Span::add('usage.sweep.error', $th->getMessage());
             Span::add('usage.sweep.exception', $th::class);
@@ -303,6 +302,15 @@ class Deletes extends Action
         Span::add('project.id', $project->getId());
         Span::add('type', $type);
 
+        if ($type === DELETE_TYPE_DOCUMENT) {
+            Span::add('resource.type', $document->getCollection());
+            Span::add('resource.id', $document->getId());
+            // Project, user and team deletes are always written.
+            if (\in_array($document->getCollection(), [DELETE_TYPE_PROJECTS, DELETE_TYPE_USERS, DELETE_TYPE_TEAMS], true)) {
+                Span::add('security', 'delete');
+            }
+        }
+
         // The project was deleted after the job was queued: getProjectDB() refuses it, and its own deletion removes its data.
         if ($project->isEmpty() && !$this->runsWithoutProject(\strval($type), $document)) {
             Span::add('project.id', $deleteMessage->project?->getId() ?? '');
@@ -357,7 +365,7 @@ class Deletes extends Action
                         $this->deleteTransactionLogs($getProjectDB, $document, $project);
                         break;
                     default:
-                        Console::error('No lazy delete operation available for document of type: ' . $document->getCollection());
+                        self::warn('No lazy delete operation available for document of type: ' . $document->getCollection());
                         break;
                 }
                 break;
@@ -578,14 +586,14 @@ class Deletes extends Action
                 // An alert's escalation timer is stopped once it has nothing left to fire.
                 if ($resourceType === SCHEDULE_RESOURCE_TYPE_ESCALATION) {
                     $dbForPlatform->deleteDocument('schedules', $document->getId());
-                    Console::success('Deleting escalation schedule for alert ' . $resourceId);
+                    self::step('Deleting escalation schedule for alert ' . $resourceId);
                     return;
                 }
 
                 if ($resourceType === SCHEDULE_RESOURCE_TYPE_MONITOR) {
                     if ($dbForPlatform->getDocument('monitors', $resourceId)->isEmpty()) {
                         $dbForPlatform->deleteDocument('schedules', $document->getId());
-                        Console::success('Deleting schedule for monitor ' . $resourceId);
+                        self::step('Deleting schedule for monitor ' . $resourceId);
                     }
                     return;
                 }
@@ -594,7 +602,7 @@ class Deletes extends Action
 
                 if ($project->isEmpty()) {
                     $dbForPlatform->deleteDocument('schedules', $document->getId());
-                    Console::success('Deleted schedule for deleted project ' . $document->getAttribute('projectId'));
+                    self::step('Deleted schedule for deleted project ' . $document->getAttribute('projectId'));
                     return;
                 }
 
@@ -611,7 +619,7 @@ class Deletes extends Action
                         default => throw new \Exception('Unknown resource type: ' . $resourceType),
                     };
                 } catch (Throwable $e) {
-                    Console::error('Failed to get resource for schedule ' . $document->getId() . ' ' . $e->getMessage());
+                    self::warn('Failed to get resource for schedule ' . $document->getId() . ' ' . $e->getMessage());
                     return;
                 }
 
@@ -619,7 +627,7 @@ class Deletes extends Action
 
                 if ($delete) {
                     $dbForPlatform->deleteDocument('schedules', $document->getId());
-                    Console::success('Deleting schedule for ' . $document->getAttribute('resourceType') . ' ' . $document->getAttribute('resourceId'));
+                    self::step('Deleting schedule for ' . $document->getAttribute('resourceType') . ' ' . $document->getAttribute('resourceId'));
                 }
             }
         ), ['encrypt']);
@@ -634,7 +642,7 @@ class Deletes extends Action
     private function deleteTopic(Document $project, callable $getProjectDB, Document $topic, Mqtt $mqtt)
     {
         if ($topic->isEmpty()) {
-            Console::error('Failed to delete subscribers. Topic not found');
+            self::warn('Failed to delete subscribers. Topic not found');
             return;
         }
 
@@ -653,7 +661,7 @@ class Deletes extends Action
                 try {
                     $mqtt->revokeTopic($project->getId(), $subscriber->getAttribute('userId'), $topic->getId());
                 } catch (\Throwable $error) {
-                    Console::error('Failed to unsubscribe MQTT connection: ' . $error->getMessage());
+                    self::warn('Failed to unsubscribe MQTT connection: ' . $error->getMessage());
                 }
             }
         );
@@ -680,13 +688,13 @@ class Deletes extends Action
      */
     private function deleteExpiredTargets(Document $project, callable $getProjectDB, Mqtt $mqtt): void
     {
-        Console::info('Delete expired targets');
+        self::step('Delete expired targets');
         Targets::delete($getProjectDB($project), Query::equal('expired', [true]), $mqtt, $project->getId());
     }
 
     private function deleteSessionTargets(Document $project, callable $getProjectDB, Document $session, Mqtt $mqtt): void
     {
-        Console::info('Delete session targets');
+        self::step('Delete session targets');
         Targets::delete($getProjectDB($project), Query::equal('sessionInternalId', [$session->getSequence()]), $mqtt, $project->getId());
     }
 
@@ -696,7 +704,7 @@ class Deletes extends Action
             return;
         }
 
-        Console::info('Update processing migrations');
+        self::step('Update processing migrations');
 
         /** @var Database $dbForProject */
         $dbForProject = $getProjectDB($project);
@@ -719,7 +727,7 @@ class Deletes extends Action
                         'status' => 'failed'
                     ]));
                 } catch (Throwable $th) {
-                    Console::error("Failed to update processing migration {$migration->getId()} for project {$project->getId()}: " . $th->getMessage());
+                    self::warn("Failed to update processing migration {$migration->getId()} for project {$project->getId()}: " . $th->getMessage());
                 }
             }
         );
@@ -737,7 +745,7 @@ class Deletes extends Action
             return;
         }
 
-        Console::info('Abort stale video renditions');
+        self::step('Abort stale video renditions');
 
         /** @var Database $dbForProject */
         $dbForProject = $getProjectDB($project);
@@ -801,7 +809,7 @@ class Deletes extends Action
                     $dbForProject->purgeCachedDocument('videos', $videoId);
                     $aborted++;
                     $age = \max(0, \time() - (int) \strtotime((string) $rendition->getUpdatedAt()));
-                    Console::info(
+                    self::step(
                         'Aborted stale rendition ' . $rendition->getId()
                         . ' for project ' . $project->getId()
                         . ' status=' . $rendition->getAttribute('status', '')
@@ -818,7 +826,7 @@ class Deletes extends Action
                 }
             } catch (Throwable $th) {
                 $failed++;
-                Console::error("Failed to abort stale rendition {$rendition->getId()} for project {$project->getId()}: " . $th->getMessage());
+                self::warn("Failed to abort stale rendition {$rendition->getId()} for project {$project->getId()}: " . $th->getMessage());
             }
         };
 
@@ -851,7 +859,7 @@ class Deletes extends Action
             return;
         }
 
-        Console::info('Abort stale video captions');
+        self::step('Abort stale video captions');
 
         /** @var Database $dbForProject */
         $dbForProject = $getProjectDB($project);
@@ -901,7 +909,7 @@ class Deletes extends Action
                 $dbForProject->purgeCachedDocument('videos', (string) $caption->getAttribute('videoId', ''));
                 $aborted++;
                 $age = \max(0, \time() - (int) \strtotime((string) $caption->getUpdatedAt()));
-                Console::info(
+                self::step(
                     'Aborted stale caption ' . $caption->getId()
                     . ' for project ' . $project->getId()
                     . ' status=' . $caption->getAttribute('status', '')
@@ -909,7 +917,7 @@ class Deletes extends Action
                 );
             } catch (Throwable $th) {
                 $failed++;
-                Console::error("Failed to abort stale caption {$caption->getId()} for project {$project->getId()}: " . $th->getMessage());
+                self::warn("Failed to abort stale caption {$caption->getId()} for project {$project->getId()}: " . $th->getMessage());
             }
         };
 
@@ -947,7 +955,7 @@ class Deletes extends Action
             return;
         }
 
-        Console::info('Delete old deployments');
+        self::step('Delete old deployments');
 
         /** @var Database $dbForProject */
         $dbForProject = $getProjectDB($project);
@@ -1071,7 +1079,7 @@ class Deletes extends Action
                 $this->retireDeployments($pass->reason, [...$queries, ...$pass->queries], $retention, $resource, $dbForProject, $publisherForDeletes, $project);
             }
         } catch (Throwable $th) {
-            Console::error("Failed to retire deployments of {$resource->getCollection()} {$resource->getId()} in project {$project->getId()}: {$th->getMessage()}");
+            self::warn("Failed to retire deployments of {$resource->getCollection()} {$resource->getId()} in project {$project->getId()}: {$th->getMessage()}");
         }
     }
 
@@ -1167,7 +1175,7 @@ class Deletes extends Action
      */
     protected function retireDeployments(Reason $reason, array $queries, Retention $retention, Document $resource, Database $dbForProject, DeletePublisher $publisherForDeletes, Document $project): void
     {
-        Console::info("Retiring deployments of {$resource->getCollection()} {$resource->getId()} by {$reason->value} retention");
+        self::step("Retiring deployments of {$resource->getCollection()} {$resource->getId()} by {$reason->value} retention");
 
         $this->deleteByGroup(
             'deployments',
@@ -1213,7 +1221,7 @@ class Deletes extends Action
                 $cache->purge($key);
             } catch (Throwable $th) {
                 unset($caches[$index]);
-                Console::error('Failed to purge cache file ' . $key . ': ' . $th->getMessage());
+                self::warn('Failed to purge cache file ' . $key . ': ' . $th->getMessage());
             }
         }
     }
@@ -1251,7 +1259,7 @@ class Deletes extends Action
             function (Document $document) use (&$caches, $projectId) {
                 $this->purgeResponseCaches($caches, $document->getId());
 
-                Console::success('Deleted cache file: ' . APP_STORAGE_CACHE . DIRECTORY_SEPARATOR . 'app-' . $projectId . DIRECTORY_SEPARATOR . $document->getId());
+                self::step('Deleted cache file: ' . APP_STORAGE_CACHE . DIRECTORY_SEPARATOR . 'app-' . $projectId . DIRECTORY_SEPARATOR . $document->getId());
             }
         );
     }
@@ -1285,7 +1293,7 @@ class Deletes extends Action
             function (Document $document) use (&$caches, $projectId) {
                 $this->purgeResponseCaches($caches, $document->getId());
 
-                Console::success('Deleted cache file: ' . APP_STORAGE_CACHE . DIRECTORY_SEPARATOR . 'app-' . $projectId . DIRECTORY_SEPARATOR . $document->getId());
+                self::step('Deleted cache file: ' . APP_STORAGE_CACHE . DIRECTORY_SEPARATOR . 'app-' . $projectId . DIRECTORY_SEPARATOR . $document->getId());
             }
         );
     }
@@ -1350,7 +1358,7 @@ class Deletes extends Action
                 Query::orderAsc(),
             ], $dbForPlatform);
         } catch (Throwable $th) {
-            Console::error('Failed to delete escalations: ' . $th->getMessage());
+            self::warn('Failed to delete escalations: ' . $th->getMessage());
         }
     }
 
@@ -1383,7 +1391,7 @@ class Deletes extends Action
             $logs?->delete($projectId);
         } catch (\Throwable $th) {
             // Rows expire with their TTL, so an unreachable log store must not block the deletion.
-            Console::error("Failed to delete logs of project {$projectId}: " . $th->getMessage());
+            self::warn("Failed to delete logs of project {$projectId}: " . $th->getMessage());
         }
 
         // Delete Platforms
@@ -1393,7 +1401,7 @@ class Deletes extends Action
                 Query::orderAsc()
             ], $dbForPlatform);
         } catch (Throwable $th) {
-            Console::error('Failed to delete platforms: ' . $th->getMessage());
+            self::warn('Failed to delete platforms: ' . $th->getMessage());
         }
 
         // Delete project and function rules
@@ -1405,7 +1413,7 @@ class Deletes extends Action
                 $this->deleteRule($dbForPlatform, $document, $certificates, $bus);
             });
         } catch (Throwable $th) {
-            Console::error('Failed to delete rules: ' . $th->getMessage());
+            self::warn('Failed to delete rules: ' . $th->getMessage());
         }
 
         // Delete rule records
@@ -1415,7 +1423,7 @@ class Deletes extends Action
                 Query::orderAsc()
             ], $dbForPlatform);
         } catch (Throwable $th) {
-            Console::error('Failed to delete rule records: ' . $th->getMessage());
+            self::warn('Failed to delete rule records: ' . $th->getMessage());
         }
 
         // Delete Keys
@@ -1426,7 +1434,7 @@ class Deletes extends Action
                 Query::orderAsc()
             ], $dbForPlatform);
         } catch (Throwable $th) {
-            Console::error('Failed to delete keys: ' . $th->getMessage());
+            self::warn('Failed to delete keys: ' . $th->getMessage());
         }
 
         // Delete Transfers
@@ -1437,7 +1445,7 @@ class Deletes extends Action
                 Query::orderAsc()
             ], $dbForPlatform);
         } catch (Throwable $th) {
-            Console::error('Failed to delete transfers: ' . $th->getMessage());
+            self::warn('Failed to delete transfers: ' . $th->getMessage());
         }
 
         // Delete Webhooks
@@ -1447,7 +1455,7 @@ class Deletes extends Action
                 Query::orderAsc()
             ], $dbForPlatform);
         } catch (Throwable $th) {
-            Console::error('Failed to delete webhooks: ' . $th->getMessage());
+            self::warn('Failed to delete webhooks: ' . $th->getMessage());
         }
 
         // Delete monitors and the alerts they raised
@@ -1458,7 +1466,7 @@ class Deletes extends Action
                     Query::orderAsc()
                 ], $dbForPlatform);
             } catch (Throwable $th) {
-                Console::error("Failed to delete {$collection}: " . $th->getMessage());
+                self::warn("Failed to delete {$collection}: " . $th->getMessage());
             }
         }
 
@@ -1469,7 +1477,7 @@ class Deletes extends Action
                 Query::orderAsc()
             ], $dbForPlatform);
         } catch (Throwable $th) {
-            Console::error('Failed to delete installations: ' . $th->getMessage());
+            self::warn('Failed to delete installations: ' . $th->getMessage());
         }
 
         // Delete VCS Repositories
@@ -1479,7 +1487,7 @@ class Deletes extends Action
                 Query::orderAsc()
             ], $dbForPlatform);
         } catch (Throwable $th) {
-            Console::error('Failed to delete repositories: ' . $th->getMessage());
+            self::warn('Failed to delete repositories: ' . $th->getMessage());
         }
 
         // Delete VCS comments
@@ -1489,14 +1497,14 @@ class Deletes extends Action
                 Query::orderAsc()
             ], $dbForPlatform);
         } catch (Throwable $th) {
-            Console::error('Failed to delete VCS comments: ' . $th->getMessage());
+            self::warn('Failed to delete VCS comments: ' . $th->getMessage());
         }
 
         // Stop Schedules
         try {
             $this->deactivateSchedules($dbForPlatform, $projectId);
         } catch (Throwable $th) {
-            Console::error('Failed to deactivate schedules: ' . $th->getMessage());
+            self::warn('Failed to deactivate schedules: ' . $th->getMessage());
         }
 
         // Delete Notifications
@@ -1507,7 +1515,7 @@ class Deletes extends Action
                 Query::orderAsc()
             ], $dbForPlatform);
         } catch (Throwable $th) {
-            Console::error('Failed to delete notifications: ' . $th->getMessage());
+            self::warn('Failed to delete notifications: ' . $th->getMessage());
         }
 
         // Delete Advisor insights
@@ -1517,7 +1525,7 @@ class Deletes extends Action
                 Query::orderAsc()
             ], $dbForPlatform);
         } catch (Throwable $th) {
-            Console::error('Failed to delete insights: ' . $th->getMessage());
+            self::warn('Failed to delete insights: ' . $th->getMessage());
         }
 
         // Delete Advisor reports
@@ -1527,7 +1535,7 @@ class Deletes extends Action
                 Query::orderAsc()
             ], $dbForPlatform);
         } catch (Throwable $th) {
-            Console::error('Failed to delete reports: ' . $th->getMessage());
+            self::warn('Failed to delete reports: ' . $th->getMessage());
         }
 
         /**
@@ -1566,28 +1574,28 @@ class Deletes extends Action
                 $deviceForFiles = new TelemetryDevice($telemetry, getDevice(APP_STORAGE_UPLOADS . '/app-' . $projectId));
                 $deviceForFiles->delete($deviceForFiles->getRoot(), true);
             } catch (Throwable $th) {
-                Console::error('Failed to delete files storage directory: ' . $th->getMessage());
+                self::warn('Failed to delete files storage directory: ' . $th->getMessage());
             }
 
             try {
                 $deviceForSites = new TelemetryDevice($telemetry, getDevice(APP_STORAGE_SITES . '/app-' . $projectId));
                 $deviceForSites->delete($deviceForSites->getRoot(), true);
             } catch (Throwable $th) {
-                Console::error('Failed to delete sites storage directory: ' . $th->getMessage());
+                self::warn('Failed to delete sites storage directory: ' . $th->getMessage());
             }
 
             try {
                 $deviceForFunctions = new TelemetryDevice($telemetry, getDevice(APP_STORAGE_FUNCTIONS . '/app-' . $projectId));
                 $deviceForFunctions->delete($deviceForFunctions->getRoot(), true);
             } catch (Throwable $th) {
-                Console::error('Failed to delete functions storage directory: ' . $th->getMessage());
+                self::warn('Failed to delete functions storage directory: ' . $th->getMessage());
             }
 
             try {
                 $deviceForBuilds = new TelemetryDevice($telemetry, getDevice(APP_STORAGE_BUILDS . '/app-' . $projectId));
                 $deviceForBuilds->delete($deviceForBuilds->getRoot(), true);
             } catch (Throwable $th) {
-                Console::error('Failed to delete builds storage directory: ' . $th->getMessage());
+                self::warn('Failed to delete builds storage directory: ' . $th->getMessage());
             }
 
             // Where the API writes: always the local directory, and the device once one is set.
@@ -1598,7 +1606,7 @@ class Deletes extends Action
                     $deviceForCache = new TelemetryDevice($telemetry, $device);
                     $deviceForCache->delete($deviceForCache->getRoot(), true);
                 } catch (Throwable $th) {
-                    Console::error('Failed to delete cache storage directory: ' . $th->getMessage());
+                    self::warn('Failed to delete cache storage directory: ' . $th->getMessage());
                 }
             }
 
@@ -1606,20 +1614,20 @@ class Deletes extends Action
                 $deviceForVideos = new TelemetryDevice($telemetry, getDevice(APP_STORAGE_VIDEOS . '/app-' . $projectId));
                 $deviceForVideos->delete($deviceForVideos->getRoot(), true);
             } catch (Throwable $th) {
-                Console::error('Failed to delete videos storage directory: ' . $th->getMessage());
+                self::warn('Failed to delete videos storage directory: ' . $th->getMessage());
             }
 
             try {
                 $this->deleteVideoTmpJobs($projectId);
             } catch (Throwable $th) {
-                Console::error('Failed to delete videos temp jobs: ' . $th->getMessage());
+                self::warn('Failed to delete videos temp jobs: ' . $th->getMessage());
             }
 
             try {
                 $deviceForImports = new TelemetryDevice($telemetry, getDevice(APP_STORAGE_IMPORTS . '/app-' . $projectId));
                 $deviceForImports->delete($deviceForImports->getRoot(), true);
             } catch (Throwable $th) {
-                Console::error('Failed to delete imports storage directory: ' . $th->getMessage());
+                self::warn('Failed to delete imports storage directory: ' . $th->getMessage());
             }
 
         } finally {
@@ -1763,7 +1771,7 @@ class Deletes extends Action
             return;
         }
 
-        Console::info('Delete execution logs');
+        self::step('Delete execution logs');
 
         $executionStore?->deleteBefore($project->getId(), $datetime);
 
@@ -1836,7 +1844,7 @@ class Deletes extends Action
      */
     private function deleteExpiredDevices(Document $project, callable $getProjectDB): void
     {
-        Console::info('Delete expired devices');
+        self::step('Delete expired devices');
 
         $dbForProject = $getProjectDB($project);
 
@@ -1850,7 +1858,7 @@ class Deletes extends Action
 
     private function deleteExpiredSessions(Document $project, callable $getProjectDB, ?string $invalidatedAt = null): void
     {
-        Console::info('Delete expired sessions');
+        self::step('Delete expired sessions');
 
         $dbForProject = $getProjectDB($project);
 
@@ -1884,7 +1892,7 @@ class Deletes extends Action
      */
     private function deleteExpiredTokens(Document $project, callable $getProjectDB): void
     {
-        Console::info('Delete expired tokens');
+        self::step('Delete expired tokens');
 
         /** @var Database $dbForProject */
         $dbForProject = $getProjectDB($project);
@@ -1942,7 +1950,7 @@ class Deletes extends Action
      */
     private function deleteExpiredChallenges(Document $project, callable $getProjectDB): void
     {
-        Console::info('Delete expired challenges');
+        self::step('Delete expired challenges');
 
         $this->deleteByGroup('challenges', [
             Query::select([...$this->selects, 'expire']),
@@ -1965,14 +1973,14 @@ class Deletes extends Action
         $bucket = $dbForPlatform->getDocument('buckets', 'default');
 
         if ($bucket->isEmpty()) {
-            Console::warning('Default bucket not found, skipping export cleanup');
+            self::warn('Default bucket not found, skipping export cleanup');
             return;
         }
 
         $expiry = DateTime::addSeconds(new \DateTime(), -1 * DATA_EXPORT_RETENTION);
         $stranded = new \DateTime(DateTime::addSeconds(new \DateTime(), -2 * DATA_EXPORT_RETENTION));
 
-        Console::info('Deleting export files older than ' . $expiry);
+        self::step('Deleting export files older than ' . $expiry);
 
         $collection = 'bucket_' . $bucket->getSequence();
 
@@ -1992,18 +2000,18 @@ class Deletes extends Action
             if (!$deviceForFiles->exists($path)) {
                 if (new \DateTime($file->getCreatedAt() ?? 'now') < $stranded) {
                     $dbForPlatform->deleteDocument($collection, $file->getId());
-                    Console::success('Deleted stranded export row: ' . $file->getId());
+                    self::step('Deleted stranded export row: ' . $file->getId());
                 }
                 return;
             }
 
             if (!$deviceForFiles->delete($path)) {
-                Console::warning('Failed to delete export file, keeping its row for the next run: ' . $path);
+                self::warn('Failed to delete export file, keeping its row for the next run: ' . $path);
                 return;
             }
 
             $dbForPlatform->deleteDocument($collection, $file->getId());
-            Console::success('Deleted export file: ' . $file->getAttribute('name'));
+            self::step('Deleted export file: ' . $file->getAttribute('name'));
         });
     }
 
@@ -2044,7 +2052,7 @@ class Deletes extends Action
         /**
          * Delete rules for site
          */
-        Console::info("Deleting rules for site " . $siteId);
+        self::step("Deleting rules for site " . $siteId);
         $this->deleteByGroup('rules', [
             Query::equal('deploymentResourceType', ['site']),
             Query::equal('deploymentResourceInternalId', [$siteInternalId]),
@@ -2056,7 +2064,7 @@ class Deletes extends Action
         /**
          * Delete Variables
          */
-        Console::info("Deleting variables for site " . $siteId);
+        self::step("Deleting variables for site " . $siteId);
         $this->deleteByGroup('variables', [
             Query::equal('resourceType', ['site']),
             Query::equal('resourceInternalId', [$siteInternalId])
@@ -2065,7 +2073,7 @@ class Deletes extends Action
         /**
          * Delete Deployments
          */
-        Console::info("Deleting deployments for site " . $siteId);
+        self::step("Deleting deployments for site " . $siteId);
         $deploymentInternalIds = [];
         $deploymentIds = [];
         $this->deleteByGroup('deployments', [
@@ -2084,18 +2092,18 @@ class Deletes extends Action
         /**
          * Delete Logs
          */
-        Console::info("Deleting logs for site " . $siteId);
+        self::step("Deleting logs for site " . $siteId);
         $executionStore?->deleteByResource($project->getId(), (string) $siteInternalId, RESOURCE_TYPE_SITES);
         try {
             $logs?->delete($project->getId(), RESOURCE_TYPE_SITES, (string) $siteInternalId);
         } catch (\Throwable $th) {
-            Console::error("Failed to delete logs of site {$siteId} in project {$project->getId()}: " . $th->getMessage());
+            self::warn("Failed to delete logs of site {$siteId} in project {$project->getId()}: " . $th->getMessage());
         }
 
         /**
          * Delete VCS Repositories and VCS Comments
          */
-        Console::info("Deleting VCS repositories and comments linked to site " . $siteId);
+        self::step("Deleting VCS repositories and comments linked to site " . $siteId);
         $this->deleteByGroup('repositories', [
             Query::equal('projectInternalId', [$project->getSequence()]),
             Query::equal('resourceInternalId', [$siteInternalId]),
@@ -2133,7 +2141,7 @@ class Deletes extends Action
         /**
          * Delete rules
          */
-        Console::info("Deleting rules for function " . $functionId);
+        self::step("Deleting rules for function " . $functionId);
         $this->deleteByGroup('rules', [
             Query::equal('deploymentResourceType', ['function']),
             Query::equal('deploymentResourceInternalId', [$functionInternalId]),
@@ -2146,7 +2154,7 @@ class Deletes extends Action
         /**
          * Delete Variables
          */
-        Console::info("Deleting variables for function " . $functionId);
+        self::step("Deleting variables for function " . $functionId);
         $this->deleteByGroup('variables', [
             Query::equal('resourceInternalId', [$functionInternalId]),
             Query::equal('resourceType', ['function']),
@@ -2156,7 +2164,7 @@ class Deletes extends Action
         /**
          * Delete Deployments
          */
-        Console::info("Deleting deployments for function " . $functionId);
+        self::step("Deleting deployments for function " . $functionId);
 
         $deploymentInternalIds = [];
         $this->deleteByGroup('deployments', [
@@ -2173,18 +2181,18 @@ class Deletes extends Action
         /**
          * Delete Executions
          */
-        Console::info("Deleting executions for function " . $functionId);
+        self::step("Deleting executions for function " . $functionId);
         $executionStore?->deleteByResource($project->getId(), (string) $functionInternalId, RESOURCE_TYPE_FUNCTIONS);
         try {
             $logs?->delete($project->getId(), RESOURCE_TYPE_FUNCTIONS, (string) $functionInternalId);
         } catch (\Throwable $th) {
-            Console::error("Failed to delete logs of function {$functionId} in project {$project->getId()}: " . $th->getMessage());
+            self::warn("Failed to delete logs of function {$functionId} in project {$project->getId()}: " . $th->getMessage());
         }
 
         /**
          * Delete VCS Repositories and VCS Comments
          */
-        Console::info("Deleting VCS repositories and comments linked to function " . $functionId);
+        self::step("Deleting VCS repositories and comments linked to function " . $functionId);
         $this->deleteByGroup('repositories', [
             Query::equal('projectInternalId', [$project->getSequence()]),
             Query::equal('resourceInternalId', [$functionInternalId]),
@@ -2204,7 +2212,7 @@ class Deletes extends Action
         /**
          * Request executor to delete all deployment containers
          */
-        Console::info("Requesting executor to delete all deployment containers for function " . $functionId);
+        self::step("Requesting executor to delete all deployment containers for function " . $functionId);
         $this->deleteRuntimes($getProjectDB, $document, $project, $executor);
     }
 
@@ -2221,11 +2229,11 @@ class Deletes extends Action
         if (empty($screenshotIds)) {
             return;
         }
-        Console::info("Deleting screenshots for deployment " . $deployment->getId());
+        self::step("Deleting screenshots for deployment " . $deployment->getId());
 
         $bucket = $dbForPlatform->getDocument('buckets', 'screenshots');
         if ($bucket->isEmpty()) {
-            Console::error('Failed to get bucket for deployment screenshots');
+            self::warn('Failed to get bucket for deployment screenshots');
             return;
         }
 
@@ -2233,7 +2241,7 @@ class Deletes extends Action
             $file = $dbForPlatform->getDocument('bucket_' . $bucket->getSequence(), $id);
 
             if ($file->isEmpty()) {
-                Console::error('Failed to get deployment screenshot: ' . $id);
+                self::warn('Failed to get deployment screenshot: ' . $id);
                 continue;
             }
 
@@ -2242,18 +2250,14 @@ class Deletes extends Action
             try {
                 // Local devices report false for an object that is already gone; the row goes either way then.
                 if (!$deviceForFiles->delete($path) && $deviceForFiles->exists($path)) {
-                    Console::error('Failed to delete deployment screenshot: ' . $path);
+                    self::warn('Failed to delete deployment screenshot: ' . $path);
                     continue;
                 }
 
                 $dbForPlatform->deleteDocument('bucket_' . $bucket->getSequence(), $id);
-                Console::success('Deleted deployment screenshot: ' . $path);
+                self::step('Deleted deployment screenshot: ' . $path);
             } catch (\Throwable $th) {
-                Console::error('Failed to delete deployment screenshot: ' . $path);
-                Console::error('[Error] Type: ' . get_class($th));
-                Console::error('[Error] Message: ' . $th->getMessage());
-                Console::error('[Error] File: ' . $th->getFile());
-                Console::error('[Error] Line: ' . $th->getLine());
+                self::warn('Failed to delete deployment screenshot: ' . $path . ': ' . $th->getMessage());
             }
         }
     }
@@ -2269,24 +2273,20 @@ class Deletes extends Action
         $deploymentPath = $deployment->getAttribute('sourcePath', '');
 
         if (empty($deploymentPath)) {
-            Console::info("No deployment files for deployment " . $deploymentId);
+            self::step("No deployment files for deployment " . $deploymentId);
             return;
         }
 
-        Console::info("Deleting deployment files for deployment " . $deploymentId);
+        self::step("Deleting deployment files for deployment " . $deploymentId);
 
         try {
             if ($device->delete($deploymentPath)) {
-                Console::success('Deleted deployment files: ' . $deploymentPath);
+                self::step('Deleted deployment files: ' . $deploymentPath);
             } else {
-                Console::error('Failed to delete deployment files: ' . $deploymentPath);
+                self::warn('Failed to delete deployment files: ' . $deploymentPath);
             }
         } catch (Throwable $th) {
-            Console::error('Failed to delete deployment files: ' . $deploymentPath);
-            Console::error('[Error] Type: ' . get_class($th));
-            Console::error('[Error] Message: ' . $th->getMessage());
-            Console::error('[Error] File: ' . $th->getFile());
-            Console::error('[Error] Line: ' . $th->getLine());
+            self::warn('Failed to delete deployment files: ' . $deploymentPath . ': ' . $th->getMessage());
         }
     }
 
@@ -2305,18 +2305,16 @@ class Deletes extends Action
             $path = Deployments::resourceCachePath($project->getId(), $resource);
         } catch (Exception $th) {
             // A runtime that is no longer offered has no image to key a cache by
-            Console::warning('Skipped build cache for ' . $resource->getId() . ': ' . $th->getMessage());
+            self::warn('Skipped build cache for ' . $resource->getId() . ': ' . $th->getMessage());
             return;
         }
 
         try {
             if ($deviceForBuilds->delete($path)) {
-                Console::success('Deleted build cache: ' . $path);
+                self::step('Deleted build cache: ' . $path);
             }
         } catch (Throwable $th) {
-            Console::error('Failed to delete build cache: ' . $path);
-            Console::error('[Error] Type: ' . get_class($th));
-            Console::error('[Error] Message: ' . $th->getMessage());
+            self::warn('Failed to delete build cache: ' . $path . ': ' . $th->getMessage());
         }
     }
 
@@ -2331,13 +2329,12 @@ class Deletes extends Action
         // Deployments::payload()), and other files besides the artifact.
         try {
             if (Deployments::deleteBuildDirectory($device, $deploymentId)) {
-                Console::success('Deleted build directory: ' . $directory);
+                self::step('Deleted build directory: ' . $directory);
             } else {
-                Console::error('Failed to delete build directory: ' . $directory);
+                self::warn('Failed to delete build directory: ' . $directory);
             }
         } catch (Throwable $th) {
-            Console::error('Failed to delete build directory: ' . $directory);
-            Console::error('[Error] Message: ' . $th->getMessage());
+            self::warn('Failed to delete build directory: ' . $directory . ': ' . $th->getMessage());
         }
 
         // A buildPath outside that directory is deleted on its own.
@@ -2347,16 +2344,12 @@ class Deletes extends Action
 
         try {
             if ($device->delete($buildPath)) {
-                Console::success('Deleted build files: ' . $buildPath);
+                self::step('Deleted build files: ' . $buildPath);
             } else {
-                Console::error('Failed to delete build files: ' . $buildPath);
+                self::warn('Failed to delete build files: ' . $buildPath);
             }
         } catch (Throwable $th) {
-            Console::error('Failed to delete deployment files: ' . $buildPath);
-            Console::error('[Error] Type: ' . get_class($th));
-            Console::error('[Error] Message: ' . $th->getMessage());
-            Console::error('[Error] File: ' . $th->getFile());
-            Console::error('[Error] Line: ' . $th->getLine());
+            self::warn('Failed to delete deployment files: ' . $buildPath . ': ' . $th->getMessage());
         }
     }
 
@@ -2403,7 +2396,7 @@ class Deletes extends Action
         /**
          * Delete rules associated with the deployment
          */
-        Console::info("Deleting rules for deployment " . $deploymentId);
+        self::step("Deleting rules for deployment " . $deploymentId);
         $this->deleteByGroup('rules', [
             Query::equal('trigger', ['deployment']),
             Query::equal('type', ['deployment']),
@@ -2416,11 +2409,11 @@ class Deletes extends Action
         /**
          * Request executor to delete the deployment container
          */
-        Console::info("Requesting executor to delete deployment container for deployment " . $deploymentId);
+        self::step("Requesting executor to delete deployment container for deployment " . $deploymentId);
         try {
             $executor->deleteRuntime($project->getId(), $deploymentId);
         } catch (Throwable $th) {
-            Console::warning("Runtime for deployment {$deploymentId} skipped: " . $th->getMessage());
+            self::warn("Runtime for deployment {$deploymentId} skipped: " . $th->getMessage());
         }
     }
 
@@ -2495,12 +2488,12 @@ class Deletes extends Action
             $count = $callback === null ? $database->skipFilters($delete, ['encrypt']) : $delete();
         } catch (Throwable $th) {
             $tenant = $database->hasSharedTables() ? 'Tenant:'. $database->getTenant() : '';
-            Console::error("Failed to delete documents for {$message} :{$th->getMessage()}");
+            self::warn("Failed to delete documents for {$message} :{$th->getMessage()}");
             return;
         }
 
         $end = \microtime(true);
-        Console::info("Deleted {$count} documents by group in " . ($end - $start) . " seconds {$message}");
+        self::step("Deleted {$count} documents by group in " . ($end - $start) . " seconds {$message}");
     }
 
     /**
@@ -2530,7 +2523,7 @@ class Deletes extends Action
             $message .= ' Tenant:'.$database->getTenant();
         }
 
-        Console::info("Listed {$count} documents by group in " . ($end - $start) . " seconds {$message}");
+        self::step("Listed {$count} documents by group in " . ($end - $start) . " seconds {$message}");
     }
 
     /**
@@ -2710,13 +2703,13 @@ class Deletes extends Action
         try {
             $deviceForVideos->deletePath($document->getId());
         } catch (Throwable $th) {
-            Console::error('Failed to delete video storage directory: ' . $th->getMessage());
+            self::warn('Failed to delete video storage directory: ' . $th->getMessage());
         }
 
         try {
             $this->deleteVideoTmpJobs($project->getId(), $document->getId());
         } catch (Throwable $th) {
-            Console::error('Failed to delete video temp jobs: ' . $th->getMessage());
+            self::warn('Failed to delete video temp jobs: ' . $th->getMessage());
         }
     }
 
@@ -2748,12 +2741,12 @@ class Deletes extends Action
             // leaves nothing behind, which is all that matters here.
             if (!(new Local($root))->deletePath($name)) {
                 if (\is_dir($path)) {
-                    Console::error('Failed removing video tmp [' . $path . ']');
+                    self::warn('Failed removing video tmp [' . $path . ']');
                 }
                 continue;
             }
 
-            Console::info('Removed video tmp [' . $path . ']');
+            self::step('Removed video tmp [' . $path . ']');
         }
     }
 
@@ -2790,7 +2783,7 @@ class Deletes extends Action
             // device root, so an absolute argument would miss the directory.
             $deviceForVideos->delete($path, true);
         } catch (Throwable $th) {
-            Console::error('Failed to delete rendition storage directory: ' . $th->getMessage());
+            self::warn('Failed to delete rendition storage directory: ' . $th->getMessage());
         }
     }
 
@@ -2820,7 +2813,7 @@ class Deletes extends Action
         try {
             $deviceForVideos->delete($path);
         } catch (Throwable $th) {
-            Console::error('Failed to delete caption storage file: ' . $th->getMessage());
+            self::warn('Failed to delete caption storage file: ' . $th->getMessage());
         }
     }
 
@@ -2883,13 +2876,9 @@ class Deletes extends Action
 
                     try {
                         $executor->deleteRuntime($project->getId(), $deploymentId);
-                        Console::info("Runtime for deployment {$deploymentId} deleted.");
+                        self::step("Runtime for deployment {$deploymentId} deleted.");
                     } catch (Throwable $th) {
-                        Console::warning("Runtime for deployment {$deploymentId} skipped:");
-                        Console::error('[Error] Type: ' . get_class($th));
-                        Console::error('[Error] Message: ' . $th->getMessage());
-                        Console::error('[Error] File: ' . $th->getFile());
-                        Console::error('[Error] Line: ' . $th->getLine());
+                        self::warn("Runtime for deployment {$deploymentId} skipped: " . $th->getMessage());
                     }
                 }
             );
@@ -2921,9 +2910,9 @@ class Deletes extends Action
             $dbForProject->deleteDocuments('transactionLogs', [
                 Query::equal('transactionInternalId', [$transactionInternalId]),
             ]);
-            Console::info("Transaction logs for transaction {$transactionId} deleted.");
+            self::step("Transaction logs for transaction {$transactionId} deleted.");
         } catch (Throwable $th) {
-            Console::error("Failed to delete transaction logs for transaction {$transactionId}: " . $th->getMessage());
+            self::warn("Failed to delete transaction logs for transaction {$transactionId}: " . $th->getMessage());
         }
     }
 
@@ -2933,7 +2922,7 @@ class Deletes extends Action
             return;
         }
 
-        Console::info('Delete expired transactions');
+        self::step('Delete expired transactions');
 
         $dbForProject = $getProjectDB($project);
         $transactionInternalIds = [];
@@ -2945,7 +2934,7 @@ class Deletes extends Action
                 $transactionInternalIds[] = $transaction->getSequence();
             });
         } catch (Throwable $th) {
-            Console::error("Failed to find expired transactions for project {$project->getId()}: " . $th->getMessage());
+            self::warn("Failed to find expired transactions for project {$project->getId()}: " . $th->getMessage());
         }
 
         if (empty($transactionInternalIds)) {
@@ -2967,7 +2956,7 @@ class Deletes extends Action
      */
     private function deleteExpiredPushLedger(Document $project, callable $getProjectDB): void
     {
-        Console::info('Delete expired push ledger messages');
+        self::step('Delete expired push ledger messages');
 
         $dbForProject = $getProjectDB($project);
         if ($dbForProject->findCollection('pushLedger') === null) {
@@ -3020,7 +3009,7 @@ class Deletes extends Action
                         } catch (NotFoundException) {
                             $aborted = true;
                         } catch (Throwable $th) {
-                            Console::warning('Failed to abort upload ' . $file->getId() . ': ' . $th->getMessage());
+                            self::warn('Failed to abort upload ' . $file->getId() . ': ' . $th->getMessage());
                             $aborted = false;
                         }
 
@@ -3044,7 +3033,7 @@ class Deletes extends Action
                             try {
                                 $deviceForFiles->delete($path, true);
                             } catch (Throwable $th) {
-                                Console::warning('Failed to delete upload ' . $file->getId() . ': ' . $th->getMessage());
+                                self::warn('Failed to delete upload ' . $file->getId() . ': ' . $th->getMessage());
                             }
 
                             if ($lock !== null && !$lock->refresh()) {
@@ -3064,11 +3053,11 @@ class Deletes extends Action
                         // Same key as the upload endpoint, so a resuming chunk and the cleanup never interleave.
                         $locks->withLock('storage:file:' . $project->getId() . ':' . $bucket->getId() . ':' . $file->getId(), 600, $deleteUpload);
                     } catch (LockContention) {
-                        Console::info('Upload in progress, skipping cleanup: ' . $file->getId());
+                        self::step('Upload in progress, skipping cleanup: ' . $file->getId());
                     }
                 });
             } catch (Throwable $th) {
-                Console::error('Failed to delete expired uploads in bucket ' . $bucket->getId() . ': ' . $th->getMessage());
+                self::warn('Failed to delete expired uploads in bucket ' . $bucket->getId() . ': ' . $th->getMessage());
                 return false;
             }
 
@@ -3081,12 +3070,12 @@ class Deletes extends Action
             try {
                 $pending = $uploads->claimScan($project->getId()) ? null : $uploads->buckets($project->getId());
             } catch (Throwable $th) {
-                Console::warning('Failed to read pending uploads: ' . $th->getMessage());
+                self::warn('Failed to read pending uploads: ' . $th->getMessage());
             }
         }
 
         if ($uploads === null || $pending === null) {
-            Console::info('Delete expired uploads in every bucket');
+            self::step('Delete expired uploads in every bucket');
             $this->listByGroup('buckets', [
                 Query::select(['$id', '$sequence']),
             ], $dbForProject, function (Document $bucket) use ($deleteExpired, $project, $uploads): void {
@@ -3098,13 +3087,13 @@ class Deletes extends Action
                 try {
                     $uploads?->track($project->getId(), $bucket->getId());
                 } catch (Throwable $th) {
-                    Console::warning('Failed to track bucket ' . $bucket->getId() . ' for retry: ' . $th->getMessage());
+                    self::warn('Failed to track bucket ' . $bucket->getId() . ' for retry: ' . $th->getMessage());
                 }
             });
             return;
         }
 
-        Console::info('Delete expired uploads in ' . \count($pending) . ' buckets');
+        self::step('Delete expired uploads in ' . \count($pending) . ' buckets');
         foreach ($pending as $bucketId) {
             try {
                 $bucket = $dbForProject->getDocument('buckets', $bucketId, [Query::select(['$id', '$sequence'])]);
@@ -3120,14 +3109,14 @@ class Deletes extends Action
                     $uploads->forget($project->getId(), $bucketId);
                 }
             } catch (Throwable $th) {
-                Console::error('Failed to check pending uploads in bucket ' . $bucketId . ': ' . $th->getMessage());
+                self::warn('Failed to check pending uploads in bucket ' . $bucketId . ': ' . $th->getMessage());
             }
         }
     }
 
     private function deleteExpiredPresences(Document $project, callable $getProjectDB, UsagePublisher $publisherForUsage): void
     {
-        Console::info('Delete expired presences');
+        self::step('Delete expired presences');
 
         $dbForProject = $getProjectDB($project);
 
@@ -3158,7 +3147,7 @@ class Deletes extends Action
             return;
         }
 
-        Console::info('Fail stale reviews');
+        self::step('Fail stale reviews');
 
         /** @var Database $dbForProject */
         $dbForProject = $getProjectDB($project);
@@ -3196,7 +3185,7 @@ class Deletes extends Action
                     return true;
                 });
             } catch (Throwable $th) {
-                Console::error("Failed to fail stale review {$review->getId()} for project {$project->getId()}: " . $th->getMessage());
+                self::warn("Failed to fail stale review {$review->getId()} for project {$project->getId()}: " . $th->getMessage());
 
                 return;
             }
@@ -3205,7 +3194,7 @@ class Deletes extends Action
                 return;
             }
 
-            Console::info("Failed stale review {$review->getId()} for project {$project->getId()}");
+            self::step("Failed stale review {$review->getId()} for project {$project->getId()}");
 
             $repositoryId = $review->getAttribute('repositoryId', '');
             $failed[$repositoryId] ??= ['internalId' => $review->getAttribute('repositoryInternalId', ''), 'count' => 0];
@@ -3229,5 +3218,29 @@ class Deletes extends Action
         }
 
         Span::add('reviews.stale.failed', \array_sum(\array_column($failed, 'count')));
+    }
+
+    /**
+     * Records the step the delete reached on the message span, so a failure shows where it stopped.
+     */
+    private static function step(string $message): void
+    {
+        Span::add('deletes.step', $message);
+    }
+
+    /**
+     * Records a failure the delete continues past; the span is then written as a warning.
+     * The first ten messages are kept, one per line, and `warning.count` counts them all.
+     */
+    private static function warn(string $message): void
+    {
+        $span = Span::current();
+        $count = (int) ($span?->get('warning.count') ?? 0) + 1;
+        $previous = $span?->get('warning.message');
+
+        Span::add('warning.count', $count);
+        if ($count <= 10) {
+            Span::add('warning.message', $previous === null ? $message : $previous . "\n" . $message);
+        }
     }
 }

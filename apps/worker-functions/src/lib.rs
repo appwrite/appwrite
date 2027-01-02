@@ -247,9 +247,24 @@ async fn handle_delivery(state: &AppState, policy: &impl RunPolicy, delivery: &D
     span.set("message.attempt", (delivery.attempts + 1) as i64);
 
     let result = process_message(state, policy, delivery, &span).await;
+    // `outcome` and `reason` as `appwrite_worker::outcome` writes them; `execution.skipped` stays for one release.
     match &result {
-        Ok(()) => span.finish(),
+        Ok(()) => {
+            // A subscriber failed but its redelivery could not be recorded, so the message is acknowledged.
+            if !span.get("event.subscriber.failure").is_null() {
+                span.set("outcome", "failed").set("reason", "subscriber_failed");
+            } else if let Some(reason) = span.get("execution.skipped").as_str().map(str::to_owned) {
+                span.set("outcome", "skipped").set("reason", reason);
+            } else {
+                span.set("outcome", "success");
+            }
+            span.finish();
+        }
         Err((failure, err_msg)) => {
+            match failure {
+                QueueFailure::Retry => span.set("outcome", "retry").set("reason", "exception"),
+                QueueFailure::Permanent => span.set("outcome", "failed").set("reason", "invalid_message"),
+            };
             span.finish_with(None, Some(Failure::new("worker.functions", err_msg.clone())));
             return Err(*failure);
         }
@@ -320,6 +335,7 @@ async fn process_message(
         return Ok(());
     }
     if msg.project.is_console() {
+        span.set("execution.skipped", "console");
         return Ok(());
     }
 
@@ -515,7 +531,10 @@ async fn process_message(
                 None => {
                     match state.db.get_function(&project, target_fn_id).await.map_err(|e| (QueueFailure::Retry, e))? {
                         Some(f) => f,
-                        None => return Ok(()),
+                        None => {
+                            span.set("execution.skipped", "function_not_found");
+                            return Ok(());
+                        }
                     }
                 }
             };
@@ -558,6 +577,7 @@ async fn process_message(
             let Some(function) =
                 state.db.get_function(&project, target_fn_id).await.map_err(|e| (QueueFailure::Retry, e))?
             else {
+                span.set("execution.skipped", "function_not_found");
                 return Ok(());
             };
             if refused {

@@ -23,7 +23,9 @@ pub fn sample(span: &Span) -> bool {
     if span.error().is_some() || !span.action().starts_with("worker.") {
         return true;
     }
-    span.get("level").as_str() != Some("info") || span.get("message.attempt").to_number() > 1.0
+    span.get("level").as_str() != Some("info")
+        || span.get("message.attempt").to_number() > 1.0
+        || crate::outcome::is_security(span)
 }
 
 /// Stdout plus Sentry when `_APP_LOGGING_CONFIG` holds a valid `sentry://PROJECT_ID:KEY@HOST/` DSN,

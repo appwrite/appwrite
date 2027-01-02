@@ -33,6 +33,12 @@ $sampler = function (Span $span) use ($traceEnabled, $traceProjectId, $traceFunc
         return $warning;
     }
 
+    // Security classes (auth mails, deploys, webhook deliveries, project, user and team deletes)
+    // and spans above `info` survive the tracing filters below.
+    if (($span->get('security') ?? '') !== '' || ($span->get('level') ?? 'info') !== 'info') {
+        return true;
+    }
+
     // Selective tracing: when _APP_TRACE_PROJECT_ID / _APP_TRACE_FUNCTION_ID are set,
     // only export non-terminal spans tagged with matching project.id / function.id.
     if ($traceEnabled) {

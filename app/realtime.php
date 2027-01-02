@@ -883,6 +883,7 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
     Span::init('realtime.open');
     Span::add('realtime.connection.id', $connection);
     Span::add('realtime.inbound_bytes', $rawSize);
+    Span::add('client.ip', $request->getIP());
     if (!empty($request->getOrigin())) {
         Span::add('realtime.origin', $request->getOrigin());
     }

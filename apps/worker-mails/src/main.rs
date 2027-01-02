@@ -24,6 +24,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use appwrite_worker::outcome::{self, Outcome};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::Value;
@@ -42,6 +43,19 @@ use crate::template::{RenderInput, extract_variables, json_to_php_string, load_t
 /// The span of a message, as `app/worker.php` names the PHP worker's.
 const ACTION: &str = "worker.mails";
 const X_MAILER: &str = "Appwrite Mailer";
+/// The templates of mails that sign in, recover or verify an account, or invite to a team: their
+/// span is always written, for the console project too.
+const SECURITY_TEMPLATES: [&str; 9] = [
+    "recovery",
+    "otp-recovery",
+    "verification",
+    "otp-verification",
+    "magic-url",
+    "otp",
+    "mfa-challenge",
+    "session-alert",
+    "invitation",
+];
 /// How long exit waits for in-flight Sentry envelopes to finish sending.
 const SENTRY_FLUSH: Duration = Duration::from_secs(2);
 
@@ -203,24 +217,35 @@ impl MailRunner {
 
         let project_obj = obj.get("project").and_then(Value::as_object);
         let project_id = project_obj.and_then(|p| p.get("$id")).map(json_to_php_string).unwrap_or_default();
-        if !project_id.is_empty() && project_id != "console" {
+        if !project_id.is_empty() {
             message_span.set("project.id", project_id.as_str());
-            if let Some(project) = project_obj {
-                if let Some(seq) = project.get("$sequence").map(json_to_php_string).filter(|s| !s.is_empty()) {
-                    message_span.set("project.sequence", seq.as_str());
-                }
-                if let Some(region) = project.get("region").map(json_to_php_string).filter(|s| !s.is_empty()) {
-                    message_span.set("project.region", region.as_str());
-                }
-                if let Some(database) = project.get("database").map(json_to_php_string).filter(|s| !s.is_empty()) {
-                    message_span.set("project.database", database.as_str());
-                }
+        }
+        if project_id != "console"
+            && let Some(project) = project_obj
+        {
+            if let Some(seq) = project.get("$sequence").map(json_to_php_string).filter(|s| !s.is_empty()) {
+                message_span.set("project.sequence", seq.as_str());
             }
+            if let Some(region) = project.get("region").map(json_to_php_string).filter(|s| !s.is_empty()) {
+                message_span.set("project.region", region.as_str());
+            }
+            if let Some(database) = project.get("database").map(json_to_php_string).filter(|s| !s.is_empty()) {
+                message_span.set("project.database", database.as_str());
+            }
+        }
+
+        // Tagged before any exit, so an auth mail that cannot be sent is written too.
+        if obj.get("template").and_then(Value::as_str).is_some_and(|t| SECURITY_TEMPLATES.contains(&t)) {
+            outcome::security(&message_span, "auth.mail");
         }
 
         let project_smtp = obj.get("smtp").and_then(Value::as_object).filter(|m| !m.is_empty());
         if project_smtp.is_none() && self.default_mailer.is_none() {
-            return finish_retry(message_span, "Skipped mail processing. No SMTP configuration has been set.");
+            return finish_retry(
+                message_span,
+                "smtp_unconfigured",
+                "Skipped mail processing. No SMTP configuration has been set.",
+            );
         }
 
         let mail_type = if project_smtp.is_none() { "cloud" } else { "smtp" };
@@ -278,7 +303,7 @@ impl MailRunner {
             {
                 if b.is_open(&message_span).await {
                     message_span.set("mail.status", "skipped").set("mail.breaker", "open");
-                    message_span.finish_with(Some(Level::Warn), None);
+                    finish_warn(message_span, Outcome::Skipped, "breaker_open");
                     return Ok(());
                 }
                 breaker = Some(b);
@@ -290,7 +315,7 @@ impl MailRunner {
                     .set("mail.status", "skipped")
                     .set("mail.error", "host")
                     .set("mail.error.message", reason.as_str());
-                message_span.finish_with(Some(Level::Warn), None);
+                finish_warn(message_span, Outcome::Skipped, "smtp_host_refused");
                 return Ok(());
             }
         }
@@ -379,7 +404,7 @@ impl MailRunner {
                 .set("mail.status", "skipped")
                 .set("mail.error", err.code())
                 .set("mail.error.message", err.to_string().as_str());
-            message_span.finish_with(Some(Level::Warn), None);
+            finish_warn(message_span, Outcome::Skipped, err.code());
             return Ok(());
         }
 
@@ -392,7 +417,7 @@ impl MailRunner {
                         .set("mail.status", "skipped")
                         .set("mail.error", "invalid_smtp_port")
                         .set("mail.error.message", err.as_str());
-                    message_span.finish_with(Some(Level::Warn), None);
+                    finish_warn(message_span, Outcome::Skipped, "invalid_smtp_port");
                     return Ok(());
                 }
             };
@@ -405,7 +430,7 @@ impl MailRunner {
                         return Ok(());
                     }
                     message_span.set("mail.status", "failure").set("mail.error.message", err.as_str());
-                    return finish_retry(message_span, format!("Error sending mail: {err}"));
+                    return finish_retry(message_span, "smtp_unresolved", format!("Error sending mail: {err}"));
                 }
             };
             let project_mailer = UtopiaMailer::new(
@@ -427,12 +452,16 @@ impl MailRunner {
                 Some(b) => match b.send(&message_span, || project_mailer.send(&email)).await {
                     GuardedSend::Open => {
                         message_span.set("mail.status", "skipped").set("mail.breaker", "open");
-                        message_span.finish_with(Some(Level::Warn), None);
+                        finish_warn(message_span, Outcome::Skipped, "breaker_open");
                         return Ok(());
                     }
                     GuardedSend::ProbeSaturated => {
                         message_span.set("mail.status", "failure").set("mail.breaker", "half_open");
-                        return finish_retry(message_span, "Project SMTP circuit breaker probe in flight");
+                        return finish_retry(
+                            message_span,
+                            "breaker_probe",
+                            "Project SMTP circuit breaker probe in flight",
+                        );
                     }
                     GuardedSend::AuthRefused { failure, tripped } => {
                         breaker_tripped = tripped;
@@ -488,7 +517,7 @@ fn finish_delivery(
                     message_span.set("mail.refused", code as i64);
                 }
                 message_span.set("mail.error.message", reason);
-                message_span.finish_with(Some(Level::Warn), None);
+                finish_warn(message_span, Outcome::Failed, "refused");
                 return Ok(());
             }
             if is_project_smtp && is_last_attempt {
@@ -496,10 +525,11 @@ fn finish_delivery(
                 return Ok(());
             }
             message_span.set("mail.status", "failure").set("mail.error.message", reason);
-            finish_retry(message_span, format!("Error sending mail: {reason}"))
+            finish_retry(message_span, "delivery_failed", format!("Error sending mail: {reason}"))
         }
         Ok(_) => {
             message_span.set("mail.status", "success");
+            outcome::record(&message_span, Outcome::Success, None);
             message_span.finish();
             Ok(())
         }
@@ -508,7 +538,7 @@ fn finish_delivery(
                 .set("mail.status", "skipped")
                 .set("mail.error", err.code())
                 .set("mail.error.message", err.to_string().as_str());
-            message_span.finish_with(Some(Level::Warn), None);
+            finish_warn(message_span, Outcome::Skipped, err.code());
             Ok(())
         }
         Err(SendError::Unsubscribe(err)) => {
@@ -516,7 +546,7 @@ fn finish_delivery(
                 .set("mail.status", "refused")
                 .set("mail.error", "unsubscribe")
                 .set("mail.error.message", err.to_string().as_str());
-            message_span.finish_with(Some(Level::Warn), None);
+            finish_warn(message_span, Outcome::Skipped, "unsubscribe");
             Ok(())
         }
         Err(SendError::Rejected(msg)) => {
@@ -524,13 +554,13 @@ fn finish_delivery(
                 .set("mail.status", "skipped")
                 .set("mail.error", "provider_rejected")
                 .set("mail.error.message", msg.as_str());
-            message_span.finish_with(Some(Level::Warn), None);
+            finish_warn(message_span, Outcome::Failed, "provider_rejected");
             Ok(())
         }
         Err(SendError::Unconfirmed(msg)) => {
             // Post-dot drop/421: server may have queued the message; do not retry and double-send.
             message_span.set("mail.status", "unconfirmed").set("mail.error.message", msg.as_str());
-            message_span.finish_with(Some(Level::Warn), None);
+            finish_warn(message_span, Outcome::Failed, "unconfirmed");
             Ok(())
         }
         Err(SendError::Delivery(failure)) => {
@@ -539,7 +569,7 @@ fn finish_delivery(
                 if breaker_tripped {
                     message_span.set("mail.breaker", "tripped");
                 }
-                message_span.finish_with(Some(Level::Warn), None);
+                finish_warn(message_span, Outcome::Failed, "refused");
                 return Ok(());
             }
 
@@ -549,22 +579,30 @@ fn finish_delivery(
             }
 
             message_span.set("mail.status", "failure").set("mail.error.message", failure.message.as_str());
-            finish_retry(message_span, format!("Error sending mail: {}", failure.message))
+            finish_retry(message_span, "delivery_failed", format!("Error sending mail: {}", failure.message))
         }
     }
 }
 
 fn abandon(message_span: Span, reason: &str) {
     message_span.set("mail.status", "abandoned").set("mail.error.message", reason);
+    finish_warn(message_span, Outcome::Failed, "attempts_exhausted");
+}
+
+/// Ends a message the queue does not deliver again, as a warning with its outcome.
+fn finish_warn(message_span: Span, result: Outcome, reason: &str) {
+    outcome::record(&message_span, result, Some(reason));
     message_span.finish_with(Some(Level::Warn), None);
 }
 
-fn finish_retry(message_span: Span, error: impl Into<String>) -> Result<(), queue::Failure> {
+fn finish_retry(message_span: Span, reason: &str, error: impl Into<String>) -> Result<(), queue::Failure> {
+    outcome::record(&message_span, Outcome::Retry, Some(reason));
     message_span.finish_with(None, Some(Failure::new("Exception", error.into())));
     Err(queue::Failure::Retry)
 }
 
 fn finish_permanent(message_span: Span, error: impl Into<String>) -> Result<(), queue::Failure> {
+    outcome::record(&message_span, Outcome::Failed, Some("invalid_payload"));
     message_span.finish_with(None, Some(Failure::new("PermanentFailure", error.into())));
     Err(queue::Failure::Permanent)
 }
@@ -935,7 +973,10 @@ mod tests {
                 permanent: true,
             }],
         };
-        assert_eq!(finish_delivery(Ok(perm), true, false, false, Span::new(ACTION)), Ok(()));
+        let refused = Span::new(ACTION);
+        assert_eq!(finish_delivery(Ok(perm), true, false, false, refused.clone()), Ok(()));
+        assert_eq!(refused.get("outcome").as_str(), Some("failed"));
+        assert_eq!(refused.get("reason").as_str(), Some("refused"));
 
         let transient = SendOutcome {
             delivered: 0,
@@ -947,11 +988,18 @@ mod tests {
                 permanent: false,
             }],
         };
+        let retried = Span::new(ACTION);
         assert_eq!(
-            finish_delivery(Ok(transient.clone()), true, false, false, Span::new(ACTION)),
+            finish_delivery(Ok(transient.clone()), true, false, false, retried.clone()),
             Err(queue::Failure::Retry)
         );
-        assert_eq!(finish_delivery(Ok(transient), true, true, false, Span::new(ACTION)), Ok(()));
+        assert_eq!(retried.get("outcome").as_str(), Some("retry"));
+        assert_eq!(retried.get("reason").as_str(), Some("delivery_failed"));
+
+        let abandoned = Span::new(ACTION);
+        assert_eq!(finish_delivery(Ok(transient), true, true, false, abandoned.clone()), Ok(()));
+        assert_eq!(abandoned.get("outcome").as_str(), Some("failed"));
+        assert_eq!(abandoned.get("reason").as_str(), Some("attempts_exhausted"));
     }
 
     #[tokio::test]

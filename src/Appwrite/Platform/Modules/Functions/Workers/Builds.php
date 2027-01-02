@@ -187,6 +187,8 @@ class Builds extends Action
         Span::add('resource.type', $resource->getCollection());
         Span::add('deployment.id', $deployment->getId());
         Span::add('build.timeout', $timeout);
+        // Builds and deploys are always written.
+        Span::add('security', 'deploy');
 
         $startTime = DateTime::now();
         $durationStart = \microtime(true);
