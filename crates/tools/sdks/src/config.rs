@@ -14,7 +14,7 @@ use std::{
 use indexmap::IndexMap;
 use sdk_generator::Exclusions;
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::{Error, Result, file, options::Options};
 
@@ -151,6 +151,11 @@ fn overlay(platform: &mut Value, overlay: Value, directory: &Path) {
         _ => Vec::new(),
     };
 
+    for key in changes.keys() {
+        if !sdks.iter().any(|sdk| sdk["key"] == key.as_str()) {
+            sdks.push(json!({ "key": key }));
+        }
+    }
     for sdk in sdks.iter_mut().filter_map(Value::as_object_mut) {
         let key = sdk["key"].as_str().unwrap_or_default().to_owned();
         let Value::Object(mut change) = changes.shift_remove(&key).unwrap_or_else(|| Value::Object(Map::new())) else {
@@ -168,14 +173,6 @@ fn overlay(platform: &mut Value, overlay: Value, directory: &Path) {
             change.insert("changelog".to_owned(), changelog.into());
         }
         sdk.extend(change);
-    }
-    for (key, sdk) in changes {
-        let mut added = Map::new();
-        added.insert("key".to_owned(), key.into());
-        if let Value::Object(sdk) = sdk {
-            added.extend(sdk);
-        }
-        sdks.push(Value::Object(added));
     }
     for sdk in &mut sdks {
         resolve(sdk, directory, "/../");
