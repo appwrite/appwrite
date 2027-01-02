@@ -27,14 +27,14 @@ for operation in specification.operations() {
 
 ## Schemas
 
-A `Schema` holds what every schema shares, such as its description and default. Its `kind` holds the type and what is specific to it.
+A `Schema` holds what every schema shares, such as its description and default. Its `kind` holds the type and what is specific to it. With the `specification` from above:
 
 ```rust
 use utopia_openapi::model::Kind;
 
-if let Kind::Object(object) = &schema.kind {
-    for (name, property) in &object.properties {
-        println!("{name}: {}", property.description);
+for (name, schema) in &specification.schemas {
+    if let Kind::Object(object) = &schema.kind {
+        println!("{name}: {} properties", object.properties.len());
     }
 }
 ```

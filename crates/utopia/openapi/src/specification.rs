@@ -74,9 +74,6 @@ impl Specification {
     }
 
     fn component(&self, reference: &str) -> Option<&Shared<Schema>> {
-        match parser::tokens(reference)?.as_slice() {
-            [components, schemas, name] if components == "components" && schemas == "schemas" => self.schemas.get(name),
-            _ => None,
-        }
+        self.schemas.get(&parser::schema_name(reference)?)
     }
 }

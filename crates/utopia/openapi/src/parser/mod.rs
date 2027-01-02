@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use php_std::json::{DEFAULT_DEPTH, Flags, decode_value};
 use serde_json::{Map, Value};
 
-pub(crate) use reference::tokens;
+pub(crate) use reference::schema_name;
 use value::{
     any, extensions, flag, list, object, optional_flag, optional_list, optional_object, optional_string, present,
     required_string, string, strings, text,
@@ -377,7 +377,7 @@ impl<'a> Reader<'a> {
             return Ok(data);
         }
         let reference = required_string(data, "$ref", location)?;
-        object(Some(reference::resolve(self.document, &reference)?), &reference)
+        reference::resolve(self.document, &reference)
     }
 }
 
