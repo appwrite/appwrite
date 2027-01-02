@@ -103,7 +103,11 @@ async fn admit(context: &mut ActionContext<'_>, resource: &Document) -> Result<(
     if mode == "disabled" {
         return Ok(());
     }
-    let plan = context.plan().ok_or_else(|| Error::internal("Deployment plan unavailable"))?;
+    // PHP treats missing admission limits as zero. The upload budget still requires a valid team and plan.
+    let Some(plan) = context.plan() else {
+        tracing::warn!("Deployment plan unavailable, skipping deployment limits");
+        return Ok(());
+    };
     for count in [false, true] {
         for (window, field, seconds) in [("hour", "deploymentsPerHour", 3600), ("day", "deploymentsPerDay", 86400)] {
             let limit = plan.get(field).and_then(Json::as_i64).unwrap_or_default();
@@ -111,7 +115,7 @@ async fn admit(context: &mut ActionContext<'_>, resource: &Document) -> Result<(
                 continue;
             }
             let key = format!("deployments-{window}:{}", context.project().id);
-            if let Some(reset) = context.deployment_limit(key, limit, seconds, count, mode == "enabled").await? {
+            if let Some(reset) = context.deployment_limit(key, limit, seconds, count, mode == "enabled").await {
                 if mode != "enabled" {
                     return Ok(());
                 }
