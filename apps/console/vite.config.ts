@@ -345,7 +345,13 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
           : getTanstackStartCloudOptions()),
       }),
       ...(command === 'serve' ? [devtoolsJson()] : []),
-      viteReact(),
+      // React Compiler memoizes components and hooks at build time. It runs
+      // through Babel on the client build only; SSR output is not compiled.
+      viteReact({
+        babel: {
+          plugins: ['babel-plugin-react-compiler'],
+        },
+      }),
       docsContentHmrPlugin(),
       rejectEmptyBuildAssetsPlugin(),
       fastCopyPublicDirPlugin(),
