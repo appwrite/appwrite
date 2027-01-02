@@ -10,8 +10,7 @@ use appwrite_core::unported::Reason;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unported {
     /// A `transactionId`: a read or a staged write that needs what the port of `TransactionState`
-    /// does not replay, a staged write of a collection with relationships, or a staged increment
-    /// or decrement of its own route.
+    /// does not replay, or a staged write of a collection with relationships.
     Transaction,
     /// The commit of a transaction with a staged update or upsert that sets permissions.
     TransactionPermissions,
