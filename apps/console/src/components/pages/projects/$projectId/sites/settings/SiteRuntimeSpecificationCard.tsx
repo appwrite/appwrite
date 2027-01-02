@@ -15,7 +15,7 @@ import {
   SpecificationType,
 } from '@/lib/specifications'
 import { SpecificationsUpgradeNote } from '@/components/global/shared/SpecificationsUpgradeNote'
-import { SpecificationTableCard } from '../../shared/SpecificationTableCard'
+import { SpecificationCard } from '../../shared/SpecificationCard'
 import { cacheUpdatedFunctionOrSite } from '@/lib/utils/settings-redeploy-alert'
 import { useT } from '@/lib/i18n/translate'
 
@@ -91,12 +91,11 @@ export function SiteRuntimeSpecificationCard({
   ) : undefined
 
   return (
-    <SpecificationTableCard
-      title={t('Specification')}
+    <SpecificationCard
+      title={t('Runtime specification')}
       description={t(
         'CPU and memory allocated when your site handles requests, including server-side rendering (SSR).',
       )}
-      scope="runtime-site"
       specs={specifications}
       selectedSlug={runtimeSpecification}
       onSelectedSlugChange={setRuntimeSpecification}

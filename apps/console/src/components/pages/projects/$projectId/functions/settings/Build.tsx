@@ -19,7 +19,7 @@ import {
   SpecificationType,
 } from '@/lib/specifications'
 import { SpecificationsUpgradeNote } from '@/components/global/shared/SpecificationsUpgradeNote'
-import { SpecificationTableCard } from '../../shared/SpecificationTableCard'
+import { SpecificationCard } from '../../shared/SpecificationCard'
 import { FunctionDeploymentRetentionCard } from './FunctionDeploymentRetentionCard'
 import { FunctionBuildTriggersCard } from '../FunctionBuildTriggersCard'
 import {
@@ -209,18 +209,17 @@ export function View() {
           {
             id: 'specification',
             search: {
-              title: 'Specification',
+              title: 'Build specification',
               description:
                 'CPU and memory allocated on the build worker while your function image is produced.',
               keywords: ['vcpu', 'memory', 'worker', 'cpu'],
             },
             node: (
-              <SpecificationTableCard
-                title={t('Specification')}
+              <SpecificationCard
+                title={t('Build specification')}
                 description={t(
                   'CPU and memory allocated on the build worker while your function image is produced.',
                 )}
-                scope="build"
                 specs={specifications}
                 selectedSlug={buildSpecification}
                 onSelectedSlugChange={setBuildSpecification}
