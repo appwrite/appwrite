@@ -37,12 +37,12 @@ jobs:
       head: ${{ steps.push.outputs.head || steps.compare.outputs.head }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: '8.5'
           tools: composer:v2
@@ -148,7 +148,7 @@ jobs:
       - name: Get token
         if: steps.compare.outputs.changed == 'true'
         id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.EMAIL_DOMAINS_APP_ID }}
           private-key: ${{ secrets.EMAIL_DOMAINS_APP_PRIVATE_KEY }}
@@ -197,7 +197,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ needs.domains.outputs.head }}
           fetch-depth: 2
@@ -260,7 +260,7 @@ jobs:
       # A new token: the first job's expires after an hour.
       - name: Get token
         id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.EMAIL_DOMAINS_APP_ID }}
           private-key: ${{ secrets.EMAIL_DOMAINS_APP_PRIVATE_KEY }}

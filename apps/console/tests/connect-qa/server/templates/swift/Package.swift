@@ -8,7 +8,7 @@ let package = Package(
     dependencies: [
         .package(
             url: "https://github.com/appwrite/sdk-for-swift",
-            from: "24.0.0"
+            from: "24.1.0"
         )
     ],
     targets: [

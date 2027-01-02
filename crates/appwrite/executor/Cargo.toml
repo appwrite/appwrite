@@ -9,7 +9,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-getrandom = "0.3"
+getrandom = "0.4"
 hex = "0.4"
 memchr.workspace = true
 php-std.workspace = true
