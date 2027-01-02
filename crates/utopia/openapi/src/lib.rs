@@ -48,6 +48,7 @@
 //! | `$specification->operations()`, `operationsByTag($tag)` | [`Specification::operations`], [`Specification::operations_by_tag`] |
 //! | `StringSchema`, `ObjectSchema` and the other subclasses of `Schema` | [`model::Schema`] and its [`model::Kind`] |
 //! | `$schema->enum` | [`model::Schema::values`] |
+//! | `new CompositeSchema($composition, $schemas)` | [`model::Schema::composite`] |
 //! | `$composite->stringEnum()`, `openStringEnumBranch()` | [`model::Schema::string_enum`], [`model::Schema::open_string_enum`] |
 //! | `$composite->conditionalReferences()` | [`model::Schema::conditional_references`] |
 //! | `ParseException` and its subclasses | [`Error`] |

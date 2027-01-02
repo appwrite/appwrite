@@ -213,6 +213,12 @@ pub struct Condition {
 }
 
 impl Schema {
+    /// Combines schemas, as `new CompositeSchema($composition, $schemas)`
+    /// does. Fails on string constants that do not form an enumeration.
+    pub fn composite(composition: Composition, schemas: Vec<Shared<Schema>>) -> Result<Self> {
+        CompositeSchema::build(Some(composition), schemas, None, None, Self::default(), "#")
+    }
+
     /// The documented string enumeration of a union: closed, open, or
     /// annotated with a title per value.
     ///
