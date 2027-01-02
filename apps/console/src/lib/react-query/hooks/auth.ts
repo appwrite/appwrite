@@ -154,6 +154,9 @@ import {
   readLegacyCliShellHeightFromLocalStorage,
   readLegacyStorageFilesTablePaneWidthFromLocalStorage,
   sanitizeAccountPrefsForWrite,
+  fitAccountPrefsForWrite,
+  getAccountPrefsPayloadByteSize,
+  APPWRITE_ACCOUNT_PREFS_MAX_BYTES,
   mergeDismissedBannerPrefs,
   clearDismissedBannerPrefs,
   mergeExperimentsSeenAtPrefs,
@@ -1480,7 +1483,8 @@ function getAccountPrefsCallerStack(): string[] {
 
 /**
  * Mutation function to update account preferences.
- * Sanitizes nested/legacy values so Appwrite does not 400 on write.
+ * Sanitizes nested/legacy values and drops the oldest command and query history
+ * when the prefs are over Appwrite's size limit, so it does not 400 on write.
  * Silently skips while console impersonation is active so the target user's prefs are not mutated.
  *
  * When skipping, returns `undefined` (not a partial User). Callers that sync the
@@ -1540,7 +1544,7 @@ async function writeAccountPrefs(
     return undefined
   }
 
-  const sanitized = sanitizeAccountPrefsForWrite(prefs)
+  const sanitized = fitAccountPrefsForWrite(prefs)
   const cachedAccount = getConsoleAccountSync(getConsoleAccountQueryRevision())
   const previous = cachedAccount?.prefs as Record<string, unknown> | undefined
   const diff = diffAccountPrefs(previous, sanitized)
@@ -1559,6 +1563,14 @@ async function writeAccountPrefs(
     // Avoid a no-op `account.updatePrefs` round-trip. Callers treat a returned
     // User like a successful write; fall back to undefined only if uncached.
     return cachedAccount
+  }
+
+  if (
+    getAccountPrefsPayloadByteSize(sanitized) > APPWRITE_ACCOUNT_PREFS_MAX_BYTES
+  ) {
+    throw new Error(
+      'Your saved Console settings are full. Remove some saved queries or close some SQL editor tabs, then try again.',
+    )
   }
 
   console.log('[account prefs] update', diff, {
