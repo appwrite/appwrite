@@ -63,13 +63,23 @@ jobs:
           docker compose exec -T -e _APP_SDK_PREVIEW=enabled appwrite appwrite-rust specs \
             --version=latest --mode=normal --output=/usr/src/code/app/config/specs
 
+      - name: Install Rust
+        run: |
+          if ! command -v rustup > /dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install
+
       - name: Generate SDK
         env:
+          _APP_SDK_PREVIEW: enabled
           PLATFORM: ${{ steps.set-sdk.outputs.platform }}
           SDK: ${{ steps.set-sdk.outputs.sdk_type }}
         run: |
-          docker compose exec -e _APP_SDK_PREVIEW=enabled appwrite sdks --platform="$PLATFORM" --sdk="$SDK" --version=latest --git=no
-          sudo chown -R "$USER:$USER" "./app/sdks/$PLATFORM-$SDK"
+          cargo run --release --locked --manifest-path crates/tools/sdks/Cargo.toml -- \
+            --platform="$PLATFORM" --sdk="$SDK" --version=latest --git=no
 
       - name: Build and Publish SDK
         working-directory: ./app/sdks/${{ steps.set-sdk.outputs.platform }}-${{ steps.set-sdk.outputs.sdk_type }}
@@ -97,7 +107,7 @@ jobs:
         run: |
           FILES=$(git diff --name-only HEAD^1 HEAD)
           CONSOLE=$(echo "$FILES" | grep -c '^apps/console/' || true)
-          API=$(echo "$FILES" | grep -c -E '^(app|src|packages)/|^composer\.lock$|^apps/console/scripts/sdk-preview\.ts$|^\.github/workflows/sdk-preview\.yml$' || true)
+          API=$(echo "$FILES" | grep -c -E '^(app|src|packages)/|^composer\.lock$|^crates/tools/sdks/|^apps/console/scripts/sdk-preview\.ts$|^\.github/workflows/sdk-preview\.yml$' || true)
           if [ "$CONSOLE" -gt 0 ] && [ "$API" -gt 0 ]; then
             echo "preview=true" >> "$GITHUB_OUTPUT"
           else
@@ -128,8 +138,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
 
-      # The image the preview script runs the CLI in: Appwrite's CLI boots only with the
-      # utopia extension, which a host PHP does not load. Reads CI's layer cache, never writes it.
+      # The image the preview script renders the specs in. Reads CI's layer cache, never writes it.
       - name: Build Appwrite
         uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
         with:
@@ -159,6 +168,15 @@ jobs:
       - name: Install dependencies
         working-directory: apps/console
         run: bun install --frozen-lockfile
+
+      - name: Install Rust
+        run: |
+          if ! command -v rustup > /dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install
 
       - name: Build SDK
         working-directory: apps/console
