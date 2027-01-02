@@ -67,7 +67,8 @@ pub struct Response {
     headers_sent: bool,
     headers: Headers,
     /// Headers sent but not counted in `size`.
-    /// Boxed: every response moves through the request's futures, and few have one.
+    /// Every answer has the request ID here: boxed to keep the response, which moves through
+    /// the request's futures, small.
     uncounted: Option<Box<Headers>>,
     cookies: Vec<(usize, Cookie)>,
     next_cookie: usize,
