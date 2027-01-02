@@ -275,7 +275,7 @@ export const INIT_JULY_2026_DAYS: LaunchEventDay[] = [
         id: 'day5-partners-docs',
         typeLabel: 'Docs',
         title: 'Partners and Apps documentation',
-        href: '/docs/partners/apps',
+        href: '/docs/products/auth/apps',
         actionLabel: 'Visit docs',
       },
       {

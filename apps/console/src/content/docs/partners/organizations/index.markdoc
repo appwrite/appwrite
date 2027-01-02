@@ -48,7 +48,7 @@ Billing, plans, and invoices are not part of this API and a Partners key cannot 
 
 # Where each credential applies {% #where-each-credential-applies %}
 
-A Partners key covers the organization and each project's existence, name, and region. It cannot read or write databases, storage, users, or functions. For work inside a project, create a project API key and see [Project](/docs/partners/project).
+A Partners key covers the organization and each project's existence, name, and region. It cannot read or write databases, storage, users, or functions. For work inside a project, create a project API key and see [Project](/docs/advanced/project).
 
 With OAuth connect, the access token carries the scopes the user granted, and the calls apply to the organization the user chose.
 

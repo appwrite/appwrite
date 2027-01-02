@@ -215,4 +215,4 @@ await proxy.updateSiteRule({
 });
 ```
 
-The API can also pass a different site in the same project as `siteId`, which moves the domain to that site. See [Rule updates](/docs/partners/proxy#rule-updates) in the Proxy API reference for every update method.
+The API can also pass a different site in the same project as `siteId`, which moves the domain to that site. See [Rule updates](/docs/products/network/proxy#rule-updates) in the Proxy API reference for every update method.

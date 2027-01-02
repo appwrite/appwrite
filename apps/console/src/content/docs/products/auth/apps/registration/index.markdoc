@@ -2,7 +2,7 @@
 layout: article
 title: Registration
 description: Register your app for Sign in with Appwrite through the Console.
-back: /docs/partners/apps
+back: /docs/products/auth/apps
 ---
 
 Your app appears on the consent screen as a registered client: a name, a logo, and a set of credentials tied to redirect URIs. Registration happens in the Console, in your organization's Marketplace tab.

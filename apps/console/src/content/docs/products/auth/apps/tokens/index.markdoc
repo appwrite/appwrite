@@ -2,7 +2,7 @@
 layout: article
 title: Tokens
 description: Use, refresh, and revoke the tokens Appwrite issues to your app through Sign in with Appwrite.
-back: /docs/partners/apps
+back: /docs/products/auth/apps
 ---
 
 {% only_dark %}
@@ -61,7 +61,7 @@ The response carries all three tokens, along with what the user granted:
 
 # Public clients {% #public-clients %}
 
-Mobile apps, desktop apps, and SPAs cannot keep a client secret, so they register as [public clients](/docs/partners/apps/registration#client-types) and prove themselves with PKCE ([RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)) instead. Before redirecting the user, generate a random `code_verifier`, hash it with SHA-256, and send the hash along in the authorization request:
+Mobile apps, desktop apps, and SPAs cannot keep a client secret, so they register as [public clients](/docs/products/auth/apps/registration#client-types) and prove themselves with PKCE ([RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)) instead. Before redirecting the user, generate a random `code_verifier`, hash it with SHA-256, and send the hash along in the authorization request:
 
 ```text
 https://cloud.appwrite.io/v1/oauth2/console/authorize
@@ -164,7 +164,7 @@ The response is the signed-in user:
 
 The same token works in two places:
 
-- The [listing endpoints](/docs/partners/apps/scopes#targets-granted), to see which projects and organizations the user granted.
+- The [listing endpoints](/docs/products/auth/apps/scopes#targets-granted), to see which projects and organizations the user granted.
 - Every granted project's API, whatever region the project lives in.
 
 Your app never handles regions itself. Take each project's `endpoint` from the listing, call it, and send the same token.

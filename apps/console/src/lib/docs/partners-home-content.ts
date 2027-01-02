@@ -81,21 +81,21 @@ export const DOCS_PARTNERS_HOME_APIS: DocsPartnersHomeCard[] = [
     title: 'Project',
     description:
       'Configure auth methods, platforms, API keys, SMTP, and policies for each project.',
-    href: '/docs/partners/project',
+    href: '/docs/advanced/project',
     icon: Boxes,
   },
   {
     title: 'Proxy',
     description:
       'Point custom domains at a project API, function, or site, and verify them.',
-    href: '/docs/partners/proxy',
+    href: '/docs/products/network/proxy',
     icon: ArrowLeftRight,
   },
   {
     title: 'Apps',
     description:
       'Register OAuth apps, manage client credentials, and start authorization flows.',
-    href: '/docs/partners/apps',
+    href: '/docs/products/auth/apps',
     icon: LayoutGrid,
   },
 ]

@@ -18,7 +18,7 @@ This section is for apps that build on top of Appwrite itself. To make your own 
 Your app authenticates the user once and then acts on their Appwrite resources with the scopes they granted.
 
 - **Dashboards and monitors** that read usage, logs, and data across the projects a user selects.
-- **Deployment tools** that push functions and sites into a customer's project without holding a key.
+- **Deployment tools** that push functions and sites into a user's project without holding a key.
 - **CLIs and devices** that sign in with a short user code instead of a browser redirect.
 - **AI agents and MCP clients** that operate under scopes the user can narrow to read-only.
 
@@ -49,31 +49,22 @@ Users stay in control after the redirect too. Every authorization appears on the
 # Explore {% #explore %}
 
 {% cards %}
-{% cards_item href="/docs/partners/apps/quick-start" title="Quick start" %}
+{% cards_item href="/docs/products/auth/apps/quick-start" title="Quick start" %}
 Register an app and run the full flow, from consent to your first authorized API call.
 {% /cards_item %}
-{% cards_item href="/docs/partners/apps/registration" title="Registration" %}
+{% cards_item href="/docs/products/auth/apps/registration" title="Registration" %}
 Register your app in the Console and shape its consent screen listing.
 {% /cards_item %}
-{% cards_item href="/docs/partners/apps/scopes" title="Scopes" %}
+{% cards_item href="/docs/products/auth/apps/scopes" title="Scopes" %}
 The scope catalog and how grants target specific projects and organizations.
 {% /cards_item %}
-{% cards_item href="/docs/partners/apps/consent" title="Consent" %}
+{% cards_item href="/docs/products/auth/apps/consent" title="Consent" %}
 What users see, what they can change, and what your app receives.
 {% /cards_item %}
-{% cards_item href="/docs/partners/apps/tokens" title="Tokens" %}
+{% cards_item href="/docs/products/auth/apps/tokens" title="Tokens" %}
 Use, refresh, and revoke the tokens Appwrite issues to your app.
 {% /cards_item %}
-{% cards_item href="/docs/partners/apps/dashboards" title="Dashboards" %}
-Build a read-only dashboard over the projects a user selects.
-{% /cards_item %}
-{% cards_item href="/docs/partners/apps/deployments" title="Deployments" %}
-Deploy functions and sites into a user's project with write scopes.
-{% /cards_item %}
-{% cards_item href="/docs/partners/apps/device-flow" title="Device flow" %}
+{% cards_item href="/docs/products/auth/apps/device-flow" title="Device flow" %}
 Sign in from CLIs and devices with a short user code.
-{% /cards_item %}
-{% cards_item href="/docs/partners/apps/agents" title="Agents" %}
-Connect AI agents and MCP clients to your users' projects.
 {% /cards_item %}
 {% /cards %}

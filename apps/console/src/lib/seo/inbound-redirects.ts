@@ -290,7 +290,7 @@ function referenceRedirect(slug: string): string | null {
     }
     if (model.startsWith('column')) return '/docs/products/databases/tablesdb'
     if (model.startsWith('presence')) return '/docs/apis/realtime/presences'
-    if (model.startsWith('platform')) return '/docs/partners/project/platforms'
+    if (model.startsWith('platform')) return '/docs/advanced/project/platforms'
     return null
   }
 
@@ -476,11 +476,11 @@ function projectApiRedirect(pathname: string): string | null {
   if (pathname.startsWith('/project/oauth2')) return '/docs/products/auth/oauth2'
   if (pathname.startsWith('/project/policies')) return '/docs/products/auth/security'
   if (pathname.startsWith('/project/platforms')) {
-    return '/docs/partners/project/platforms'
+    return '/docs/advanced/project/platforms'
   }
-  if (pathname.startsWith('/project/keys')) return '/docs/partners/project/api-keys'
+  if (pathname.startsWith('/project/keys')) return '/docs/advanced/security/api-keys'
   if (pathname.startsWith('/project/variables')) {
-    return '/docs/partners/project/environment-variables'
+    return '/docs/advanced/project/environment-variables'
   }
   if (pathname.startsWith('/project/labels')) return '/docs/products/auth/labels'
   return '/docs/products/auth'

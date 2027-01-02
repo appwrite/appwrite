@@ -75,6 +75,7 @@ import { isAgentDocsPathname } from '@/lib/docs/agent-docs-feature'
 import { isAnalyticsDocsPathname } from '@/lib/docs/analytics-docs-feature'
 import { isPartnersDocsPathname } from '@/lib/docs/partners-docs-feature'
 import { isBeepDocsPathname } from '@/lib/docs/beep-docs-feature'
+import { getDocsRedirectTarget } from '@/lib/docs/redirects'
 import { isZeroDocsPathname } from '@/lib/docs/zero-docs-feature'
 import { isDocsProductNavNew } from '@/lib/products/new-badge'
 import { ZERO_PRODUCT_ICON } from '@/lib/zero/product-icon'
@@ -568,6 +569,9 @@ export function DocsGlobalSidebar({
     // Wait until after mount so localStorage debug overrides are applied before
     // we decide to bounce feature-gated docs sections.
     if (!hasMounted) return
+    // During a navigation the location is the pending one. A redirected path
+    // is never rendered: the docs route forwards it and gates its target.
+    if (getDocsRedirectTarget(pathname.slice('/docs/'.length))) return
     if (!features.partnersDocs && isPartnersDocsPathname(pathname)) {
       navigate({ to: '/docs', replace: true })
       return

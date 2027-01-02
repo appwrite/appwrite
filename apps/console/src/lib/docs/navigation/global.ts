@@ -210,6 +210,12 @@ export const DOCS_GLOBAL_NAV: DocsNavTree = [
         isParent: true,
       },
       {
+        label: 'Project',
+        href: '/docs/advanced/project',
+        icon: 'boxes',
+        isParent: true,
+      },
+      {
         label: 'Security',
         href: '/docs/advanced/security',
         icon: 'shield',

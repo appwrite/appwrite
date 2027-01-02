@@ -57,6 +57,6 @@ Store the Appwrite organization ID next to your platform's own identifier for it
 
 # Related {% #related %}
 
-{% arrow_link href="/docs/partners/project" %}
+{% arrow_link href="/docs/advanced/project" %}
 Project
 {% /arrow_link %}

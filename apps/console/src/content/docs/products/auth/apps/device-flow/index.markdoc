@@ -2,7 +2,7 @@
 layout: article
 title: Device flow
 description: Sign in with Appwrite from TVs, CLIs, and other input-constrained devices with the OAuth2 device authorization grant.
-back: /docs/partners/apps
+back: /docs/products/auth/apps
 ---
 
 {% only_dark %}
@@ -14,7 +14,7 @@ back: /docs/partners/apps
 
 Some clients cannot run the redirect flow: a TV has no browser to send the user back to, and a CLI has no redirect URI to receive a code. The device flow ([RFC 8628](https://datatracker.ietf.org/doc/html/rfc8628)) replaces the redirect with a short code. Your app shows the code, the user approves it from their phone or laptop, and your app picks up the tokens by polling.
 
-The flow is off by default. Turn it on with the device flow toggle on your app's [OAuth client page](/docs/partners/apps/registration#console-oauth-client); the authorization request fails without it.
+The flow is off by default. Turn it on with the device flow toggle on your app's [OAuth client page](/docs/products/auth/apps/registration#console-oauth-client); the authorization request fails without it.
 
 # Request a device code {% #request-code %}
 
@@ -65,7 +65,7 @@ Show the user the `user_code` and the `verification_uri`. The `verification_uri_
 ![Device verification page asking for the code shown on the device](/images/docs/partners/apps/device-code.avif)
 {% /only_light %}
 
-On their phone or laptop, the user opens the verification URL, signs in if no session exists, and enters the code. From there they land on the same [consent screen](/docs/partners/apps/consent) as the redirect flow, with one difference: after approving, the screen tells them to return to their device.
+On their phone or laptop, the user opens the verification URL, signs in if no session exists, and enters the code. From there they land on the same [consent screen](/docs/products/auth/apps/consent) as the redirect flow, with one difference: after approving, the screen tells them to return to their device.
 
 # Poll for tokens {% #poll %}
 
@@ -103,6 +103,6 @@ Until the user decides, each poll returns a pending error:
 }
 ```
 
-Keep polling. The moment the user approves, the same call returns the full [token response](/docs/partners/apps/tokens), with the access, refresh, and ID tokens and the granted scopes. If the user declines instead, polls return `error=access_denied`, and your app starts over with a fresh device code.
+Keep polling. The moment the user approves, the same call returns the full [token response](/docs/products/auth/apps/tokens), with the access, refresh, and ID tokens and the granted scopes. If the user declines instead, polls return `error=access_denied`, and your app starts over with a fresh device code.
 
-From here, nothing is device-specific. The tokens behave like the tokens from any other grant: the same scopes and targets apply, and the refresh token [rotates on every use](/docs/partners/apps/tokens#refresh-tokens).
+From here, nothing is device-specific. The tokens behave like the tokens from any other grant: the same scopes and targets apply, and the refresh token [rotates on every use](/docs/products/auth/apps/tokens#refresh-tokens).

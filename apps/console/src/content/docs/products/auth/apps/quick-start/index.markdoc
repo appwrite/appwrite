@@ -2,7 +2,7 @@
 layout: article
 title: Start with Sign in with Appwrite
 description: Register an app and run the full Sign in with Appwrite flow, from consent screen to your first authorized API call.
-back: /docs/partners/apps
+back: /docs/products/auth/apps
 ---
 
 This guide builds Sign in with Appwrite into an app, start to finish. The running example is Horizon, a deployment dashboard:
@@ -47,7 +47,7 @@ The new app opens on its settings pages. Go to **OAuth client** and configure tw
 
 Last, your app needs a way to prove it is really Horizon when it exchanges codes for tokens. On **OAuth secrets**, select **Create secret** and copy the value; it is shown once. Store the client ID and the secret in your server's environment.
 
-[Registration](/docs/partners/apps/registration) covers the Console pages in more detail.
+[Registration](/docs/products/auth/apps/registration) covers the Console pages in more detail.
 
 # Redirect the user {% #redirect %}
 
@@ -66,7 +66,7 @@ https://cloud.appwrite.io/v1/oauth2/console/authorize
   &scope=openid profile email project:databases.read
 ```
 
-URL-encode the values. Because the request carries a project scope, the consent screen asks the user which projects the grant covers. Scopes are described in the [scope catalog](/docs/partners/apps/scopes).
+URL-encode the values. Because the request carries a project scope, the consent screen asks the user which projects the grant covers. Scopes are described in the [scope catalog](/docs/products/auth/apps/scopes).
 
 # User grants access {% #consent %}
 
@@ -128,7 +128,7 @@ The response carries the three tokens and echoes what the user actually granted:
 }
 ```
 
-Check `authorization_details` for the projects the user selected; they may cover less than you asked for. Store the refresh token like a password. [Tokens](/docs/partners/apps/tokens) covers lifetimes, refresh rotation, and revocation.
+Check `authorization_details` for the projects the user selected; they may cover less than you asked for. Store the refresh token like a password. [Tokens](/docs/products/auth/apps/tokens) covers lifetimes, refresh rotation, and revocation.
 
 # Verify the token {% #verify-token %}
 
@@ -450,7 +450,7 @@ POST https://cloud.appwrite.io/v1/oauth2/console/token
 ```
 {% /multicode %}
 
-The response has the same shape as the original exchange: a fresh access token and a new refresh token. Refresh tokens are single-use, so store the new one as soon as it arrives; reusing a spent token invalidates the whole pair. [Tokens](/docs/partners/apps/tokens#refresh-tokens) covers rotation in detail.
+The response has the same shape as the original exchange: a fresh access token and a new refresh token. Refresh tokens are single-use, so store the new one as soon as it arrives; reusing a spent token invalidates the whole pair. [Tokens](/docs/products/auth/apps/tokens#refresh-tokens) covers rotation in detail.
 
 # Sign in through Appwrite Auth {% #appwrite-provider %}
 
@@ -565,16 +565,13 @@ Use this path when your product runs on Appwrite. Use the manual flow above when
 # Next steps {% #next-steps %}
 
 {% cards %}
-{% cards_item href="/docs/partners/apps/registration" title="Registration" %}
+{% cards_item href="/docs/products/auth/apps/registration" title="Registration" %}
 Give your app a logo and consent screen details, and manage secrets.
 {% /cards_item %}
-{% cards_item href="/docs/partners/apps/scopes" title="Scopes" %}
+{% cards_item href="/docs/products/auth/apps/scopes" title="Scopes" %}
 Request exactly the access your app needs.
 {% /cards_item %}
-{% cards_item href="/docs/partners/apps/dashboards" title="Dashboards" %}
-Build a read-only dashboard over granted projects.
-{% /cards_item %}
-{% cards_item href="/docs/partners/apps/tokens" title="Tokens" %}
+{% cards_item href="/docs/products/auth/apps/tokens" title="Tokens" %}
 Refresh tokens before they expire and handle revocation.
 {% /cards_item %}
 {% /cards %}
