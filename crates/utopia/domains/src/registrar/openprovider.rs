@@ -272,7 +272,8 @@ impl Registrar for Openprovider {
         let names: Vec<_> = out.keys().cloned().collect();
         for batch in names.chunks(CHECK_BATCH) {
             for row in self.check(batch).await? {
-                if let Some(slot) = row["domain"].as_str().and_then(|domain| out.get_mut(domain)) {
+                let Some(name) = row["domain"].as_str() else { continue };
+                for (_, slot) in out.iter_mut().filter(|(domain, _)| domain.eq_ignore_ascii_case(name)) {
                     *slot = row["status"] == "free";
                 }
             }
