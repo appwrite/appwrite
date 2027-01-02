@@ -115,6 +115,19 @@ async fn an_authenticator_is_enrolled_with_a_code_spent_once() {
         refused(&stack.send("PUT", "/v1/account/mfa/challenges", &me, replay).await),
         (401, "user_invalid_token")
     );
+
+    // Without an email, the phone number labels the authenticator.
+    let cookie = signed_up(&stack, "trinity", "trinity@example.com").await;
+    let mut phone_only = utopia_database::Document::default();
+    phone_only.put("email", utopia_database::Value::from(""));
+    phone_only.put("phone", utopia_database::Value::from("+14155552671"));
+    stack.db.update_document("users", "trinity", phone_only).await.unwrap();
+    utopia_cache::Adapter::flush(&*stack.cache).await.unwrap();
+    let me = [("cookie", cookie.as_str())];
+    let answer = stack.send("POST", "/v1/account/mfa/authenticators/totp", &me, json!({})).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let uri = answer.body["uri"].as_str().unwrap();
+    assert!(uri.contains("%3A%2B14155552671?issuer="), "{uri}");
     remove_databases("mfa_enrol");
 }
 
