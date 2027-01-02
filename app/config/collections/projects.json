@@ -3364,5 +3364,515 @@
                 ]
             }
         ]
+    },
+    "errorIssues": {
+        "$collection": "_metadata",
+        "$id": "errorIssues",
+        "name": "Error Issues",
+        "attributes": [
+            {
+                "key": "fingerprint",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "fingerprintParts",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "groupingVersion",
+                "type": "string",
+                "size": 16,
+                "default": ""
+            },
+            {
+                "key": "title",
+                "type": "string",
+                "size": 512,
+                "required": true
+            },
+            {
+                "key": "culprit",
+                "type": "string",
+                "size": 512,
+                "default": ""
+            },
+            {
+                "key": "level",
+                "type": "string",
+                "size": 16,
+                "default": "error"
+            },
+            {
+                "key": "platform",
+                "type": "string",
+                "size": 32,
+                "default": ""
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": "unresolved"
+            },
+            {
+                "key": "substatus",
+                "type": "string",
+                "size": 16,
+                "default": "new"
+            },
+            {
+                "key": "resolvedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "resolvedInRelease",
+                "type": "string",
+                "size": 128,
+                "default": ""
+            },
+            {
+                "key": "assigneeId",
+                "type": "string",
+                "size": 36,
+                "default": ""
+            },
+            {
+                "key": "notes",
+                "type": "string",
+                "size": 2048,
+                "default": ""
+            },
+            {
+                "key": "ignoreUntil",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "ignoreCount",
+                "type": "integer",
+                "size": 8,
+                "signed": false
+            },
+            {
+                "key": "resourceType",
+                "type": "string",
+                "size": 32,
+                "default": ""
+            },
+            {
+                "key": "resourceId",
+                "type": "string",
+                "size": 36,
+                "default": ""
+            },
+            {
+                "key": "mergedInto",
+                "type": "string",
+                "size": 36,
+                "default": ""
+            },
+            {
+                "key": "count",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "userCount",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "firstSeen",
+                "type": "datetime",
+                "required": true,
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "lastSeen",
+                "type": "datetime",
+                "required": true,
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "firstRelease",
+                "type": "string",
+                "size": 128,
+                "default": ""
+            },
+            {
+                "key": "lastRelease",
+                "type": "string",
+                "size": 128,
+                "default": ""
+            },
+            {
+                "key": "environments",
+                "type": "string",
+                "size": 64,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_fingerprint",
+                "type": "unique",
+                "attributes": [
+                    "fingerprint"
+                ]
+            },
+            {
+                "key": "_key_status_lastSeen",
+                "type": "key",
+                "attributes": [
+                    "status",
+                    "lastSeen"
+                ],
+                "orders": [
+                    "ASC",
+                    "DESC"
+                ]
+            },
+            {
+                "key": "_key_status_firstSeen",
+                "type": "key",
+                "attributes": [
+                    "status",
+                    "firstSeen"
+                ],
+                "orders": [
+                    "ASC",
+                    "DESC"
+                ]
+            },
+            {
+                "key": "_key_status_count",
+                "type": "key",
+                "attributes": [
+                    "status",
+                    "count"
+                ],
+                "orders": [
+                    "ASC",
+                    "DESC"
+                ]
+            },
+            {
+                "key": "_key_status_userCount",
+                "type": "key",
+                "attributes": [
+                    "status",
+                    "userCount"
+                ],
+                "orders": [
+                    "ASC",
+                    "DESC"
+                ]
+            },
+            {
+                "key": "_key_lastSeen",
+                "type": "key",
+                "attributes": [
+                    "lastSeen"
+                ],
+                "orders": [
+                    "DESC"
+                ]
+            },
+            {
+                "key": "_key_firstSeen",
+                "type": "key",
+                "attributes": [
+                    "firstSeen"
+                ],
+                "orders": [
+                    "DESC"
+                ]
+            },
+            {
+                "key": "_key_count",
+                "type": "key",
+                "attributes": [
+                    "count"
+                ],
+                "orders": [
+                    "DESC"
+                ]
+            },
+            {
+                "key": "_key_level",
+                "type": "key",
+                "attributes": [
+                    "level"
+                ]
+            },
+            {
+                "key": "_key_assigneeId",
+                "type": "key",
+                "attributes": [
+                    "assigneeId"
+                ]
+            },
+            {
+                "key": "_key_resource",
+                "type": "key",
+                "attributes": [
+                    "resourceType",
+                    "resourceId"
+                ]
+            },
+            {
+                "key": "_key_firstRelease",
+                "type": "key",
+                "attributes": [
+                    "firstRelease"
+                ]
+            },
+            {
+                "key": "_key_lastRelease",
+                "type": "key",
+                "attributes": [
+                    "lastRelease"
+                ]
+            },
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "errorReleases": {
+        "$collection": "_metadata",
+        "$id": "errorReleases",
+        "name": "Error Releases",
+        "attributes": [
+            {
+                "key": "version",
+                "type": "string",
+                "size": 128,
+                "required": true
+            },
+            {
+                "key": "environment",
+                "type": "string",
+                "size": 64,
+                "default": ""
+            },
+            {
+                "key": "deploymentId",
+                "type": "string",
+                "size": 36,
+                "default": ""
+            },
+            {
+                "key": "commit",
+                "type": "string",
+                "size": 64,
+                "default": ""
+            },
+            {
+                "key": "url",
+                "type": "string",
+                "size": 2048,
+                "default": ""
+            },
+            {
+                "key": "dateReleased",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "ordinal",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": "active"
+            },
+            {
+                "key": "notes",
+                "type": "string",
+                "size": 16384,
+                "default": ""
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_version_environment",
+                "type": "unique",
+                "attributes": [
+                    "version",
+                    "environment"
+                ]
+            },
+            {
+                "key": "_key_ordinal",
+                "type": "key",
+                "attributes": [
+                    "ordinal"
+                ],
+                "orders": [
+                    "DESC"
+                ]
+            },
+            {
+                "key": "_key_environment_ordinal",
+                "type": "key",
+                "attributes": [
+                    "environment",
+                    "ordinal"
+                ],
+                "orders": [
+                    "ASC",
+                    "DESC"
+                ]
+            },
+            {
+                "key": "_key_dateReleased",
+                "type": "key",
+                "attributes": [
+                    "dateReleased"
+                ],
+                "orders": [
+                    "DESC"
+                ]
+            },
+            {
+                "key": "_key_deploymentId",
+                "type": "key",
+                "attributes": [
+                    "deploymentId"
+                ]
+            },
+            {
+                "key": "_key_status",
+                "type": "key",
+                "attributes": [
+                    "status"
+                ]
+            },
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "errorArtifacts": {
+        "$collection": "_metadata",
+        "$id": "errorArtifacts",
+        "name": "Error Artifacts",
+        "attributes": [
+            {
+                "key": "releaseId",
+                "type": "string",
+                "size": 36,
+                "required": true
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 2048,
+                "required": true
+            },
+            {
+                "key": "debugId",
+                "type": "string",
+                "size": 64,
+                "default": ""
+            },
+            {
+                "key": "fileId",
+                "type": "string",
+                "size": 36,
+                "required": true
+            },
+            {
+                "key": "size",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "checksum",
+                "type": "string",
+                "size": 128,
+                "default": ""
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_releaseId_name",
+                "type": "key",
+                "attributes": [
+                    "releaseId",
+                    "name"
+                ],
+                "lengths": [
+                    36,
+                    512
+                ]
+            },
+            {
+                "key": "_key_debugId",
+                "type": "key",
+                "attributes": [
+                    "debugId"
+                ]
+            }
+        ]
     }
 }
