@@ -114,6 +114,33 @@ pub struct Job<'a> {
     storage: &'a Storage,
 }
 
+fn source_hint(project: &Project, row: &Document, artifact: &Artifact) -> Option<&'static str> {
+    let error = artifact.error.as_ref()?;
+    if artifact.artifact_id != "source"
+        || artifact.artifact_type != "download"
+        || error.code != "download_http_error"
+        || !error.message.eq_ignore_ascii_case("Download failed with status 403")
+        || row.string_or_empty("type") == "vcs"
+        || !row.string_or_empty("providerRepositoryId").is_empty()
+    {
+        return None;
+    }
+
+    let service = row.string_or_empty("resourceType");
+    if project.services.get(&service) != Some(&Value::Bool(false)) {
+        return None;
+    }
+    match service.as_str() {
+        "sites" => Some(
+            "The download of the source was refused. The Sites service is switched off in this project, turn it on under Services and build again.",
+        ),
+        "functions" => Some(
+            "The download of the source was refused. The Functions service is switched off in this project, turn it on under Services and build again.",
+        ),
+        _ => None,
+    }
+}
+
 impl<E: Effects> Runner<E> {
     pub fn new(state: Arc<State>, effects: E) -> Self {
         Self { state, effects, redactors: Mutex::new(HashMap::new()), log_gates: SyncMutex::new(HashMap::new()) }
@@ -461,7 +488,11 @@ impl<E: Effects> Runner<E> {
             "output" if artifact.status == "success" => return self.ready(job, row, span).await,
             "cache" => {}
             _ if failed => {
-                let message = self.effects.artifact_message(&row, artifact).unwrap_or(INTERNAL_ERROR);
+                let message = self
+                    .effects
+                    .artifact_message(&row, artifact)
+                    .or_else(|| source_hint(job.project, &row, artifact))
+                    .unwrap_or(INTERNAL_ERROR);
                 return self.finish(job, Err(message), span).await;
             }
             "sourceUpload" if artifact.status == "success" => {
