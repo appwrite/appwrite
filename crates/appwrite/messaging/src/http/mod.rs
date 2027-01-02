@@ -33,6 +33,8 @@ pub const ROUTES: &[Route] = &[
     providers::twilio::update::ROUTE,
     providers::vonage::create::ROUTE,
     providers::vonage::update::ROUTE,
+    providers::vonage_messages::create::ROUTE,
+    providers::vonage_messages::update::ROUTE,
     providers::bird_sms::create::ROUTE,
     providers::bird_sms::update::ROUTE,
     providers::fcm::create::ROUTE,

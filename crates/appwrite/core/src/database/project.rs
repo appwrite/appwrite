@@ -78,6 +78,7 @@ pub const ONBOARDING: &[&str] = &[
     "messaging.createTelnyxProvider",
     "messaging.createTwilioProvider",
     "messaging.createVonageProvider",
+    "messaging.createVonageMessagesProvider",
     "messaging.createBirdSMSProvider",
     "messaging.createFcmProvider",
     "messaging.createFCMProvider",

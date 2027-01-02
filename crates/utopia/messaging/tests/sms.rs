@@ -363,6 +363,39 @@ async fn vonage_text_status_distinguishes_success_throttling_and_permanent_refus
 }
 
 #[tokio::test]
+async fn vonage_messages_posts_json_with_basic_auth_and_classifies_errors() {
+    let mock = MockClient::new(vec![
+        MockClient::json(200, r#"{"message":[{"status":"sent"}]}"#),
+        MockClient::json(400, r#"{"title":"Bad Request","detail":"invalid to"}"#),
+        MockClient::json(429, r#"{"title":"Too Many Requests","detail":"rate limit exceeded"}"#),
+    ]);
+    let adapter = sender(
+        Provider::VonageMessages { key: "k".into(), secret: "s".into(), from: Some("+15550001111".into()) },
+        &mock,
+    );
+    let to = ["+91000".into()];
+
+    let result = send(&adapter, &sms(), &to).await.unwrap();
+    assert_eq!(result.delivered_to(), 1);
+    let request = &mock.requests()[0];
+    assert_eq!(request.uri, "https://api.nexmo.com/v1/messages");
+    assert_eq!(request.headers["authorization"], "Basic azpz");
+    assert!(request.body.contains(r#""message_type":"text""#));
+    assert!(request.body.contains(r#""channel":"sms""#));
+    assert!(request.body.contains(r#""to":"91000""#));
+    assert!(request.body.contains(r#""from":"15550001111""#));
+
+    let result = send(&adapter, &sms(), &to).await.unwrap();
+    let Status::Failure(failure) = result.results[0].status else { panic!("expected rejection") };
+    assert!(!failure.retryable);
+
+    let result = send(&adapter, &sms(), &to).await.unwrap();
+    let Status::Failure(failure) = result.results[0].status else { panic!("expected rejection") };
+    assert!(failure.retryable);
+    assert_eq!(mock.requests().len(), 3);
+}
+
+#[tokio::test]
 async fn typed_fast2sms_and_sender_share_php_request_bytes() {
     use utopia_messaging::sms::{Fast2Sms, Fast2SmsConfig};
 

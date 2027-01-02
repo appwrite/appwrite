@@ -14,6 +14,7 @@ use Utopia\Database\Document;
 use Utopia\Messaging\Adapter\Email\Bird as BirdEmail;
 use Utopia\Messaging\Adapter\SMS\Bird;
 use Utopia\Messaging\Adapter\SMS\Telnyx;
+use Utopia\Messaging\Adapter\SMS\VonageMessages;
 use Utopia\Telemetry\Adapter\None as NoneTelemetry;
 
 final class ProviderTest extends TestCase
@@ -80,6 +81,26 @@ final class ProviderTest extends TestCase
 
         $this->assertInstanceOf(Telnyx::class, $adapter);
         $this->assertSame('Telnyx', $adapter->getName());
+        $this->assertSame(1, $adapter->getMaxMessagesPerRequest());
+    }
+
+    public function testProviderFactoryInstantiatesVonageMessagesAdapter(): void
+    {
+        $providerDoc = new Document([
+            'provider' => 'vonage-messages',
+            'credentials' => [
+                'apiKey' => 'KEY0123456789ABCDEF',
+                'apiSecret' => 'SECRET0123456789ABCDEF',
+            ],
+            'options' => [
+                'from' => '+16175551212',
+            ],
+        ]);
+
+        $adapter = $this->providerFactory->sms($providerDoc);
+
+        $this->assertInstanceOf(VonageMessages::class, $adapter);
+        $this->assertSame('VonageMessages', $adapter->getName());
         $this->assertSame(1, $adapter->getMaxMessagesPerRequest());
     }
 

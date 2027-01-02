@@ -47,6 +47,7 @@ impl Kind {
     pub const TEXTMAGIC: Self = Self::new("textmagic", SMS, &["username", "apiKey"], &["from"]);
     pub const TWILIO: Self = Self::new("twilio", SMS, &["accountSid", "authToken"], &["from"]);
     pub const VONAGE: Self = Self::new("vonage", SMS, &["apiKey", "apiSecret"], &["from"]);
+    pub const VONAGE_MESSAGES: Self = Self::new("vonage-messages", SMS, &["apiKey", "apiSecret"], &["from"]);
 
     const fn new(
         provider: &'static str,

@@ -2693,6 +2693,14 @@
             "apiSecret",
             "enabled"
         ],
+        "messaging.createVonageMessagesProvider": [
+            "providerId",
+            "name",
+            "from",
+            "apiKey",
+            "apiSecret",
+            "enabled"
+        ],
         "messaging.delete": [
             "messageId"
         ],
@@ -2983,6 +2991,14 @@
             "from"
         ],
         "messaging.updateVonageProvider": [
+            "providerId",
+            "name",
+            "enabled",
+            "apiKey",
+            "apiSecret",
+            "from"
+        ],
+        "messaging.updateVonageMessagesProvider": [
             "providerId",
             "name",
             "enabled",
@@ -7317,6 +7333,14 @@
             "apiSecret",
             "enabled"
         ],
+        "messaging.createVonageMessagesProvider": [
+            "providerId",
+            "name",
+            "from",
+            "apiKey",
+            "apiSecret",
+            "enabled"
+        ],
         "messaging.delete": [
             "messageId"
         ],
@@ -7607,6 +7631,14 @@
             "from"
         ],
         "messaging.updateVonageProvider": [
+            "providerId",
+            "name",
+            "enabled",
+            "apiKey",
+            "apiSecret",
+            "from"
+        ],
+        "messaging.updateVonageMessagesProvider": [
             "providerId",
             "name",
             "enabled",
