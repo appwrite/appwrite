@@ -518,6 +518,11 @@ impl Error {
 
     /// The database failure an edition may answer with a type of its own
     /// ([`POOL_EXHAUSTED`], [`COMMIT_UNCONFIRMED`], [`UNREACHABLE`], [`CONNECTION_TIMEOUT`],
+    /// A database that closed the connection of a transaction it had not committed.
+    pub fn database_unreachable(message: String) -> Self {
+        Error::with_code(ErrorType::Custom(&UNREACHABLE), message, 500)
+    }
+
     /// [`CONTENTION`]).
     pub fn database_failure(&self) -> Option<DatabaseFailure> {
         let ErrorType::Custom(kind) = self.kind else { return None };
