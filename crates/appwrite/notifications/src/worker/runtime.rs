@@ -3,7 +3,7 @@
 use std::{process::ExitCode, sync::Arc, time::Duration};
 
 use super::{Dispatch, Failure as DispatchFailure, Message, Recipient};
-use super::{console, mail::MailboxSender, push::Providers, webhook};
+use super::{console, mail::MailboxSender, php_string, push::Providers, webhook};
 use appwrite_core::Result;
 use appwrite_core::config::Config;
 use appwrite_core::database::Project;
@@ -217,8 +217,8 @@ impl Channels {
                     .await
                     .map_err(appwrite_core::Error::from)?;
                 let project = Project::from(&row);
-                let sequence = context["$sequence"].as_str().filter(|sequence| !sequence.is_empty());
-                if sequence.is_some_and(|sequence| sequence != project.sequence) { Project::empty() } else { project }
+                let sequence = php_string(&context["$sequence"]);
+                if !sequence.is_empty() && sequence != project.sequence { Project::empty() } else { project }
             }
         };
         super::process(&database, &project, payload, self).await
