@@ -174,6 +174,10 @@ fn every_route_is_its_php_action() {
                 assert_eq!(label(&source, "audits.resource"), [audit.resource], "{file}");
             }
         }
+        if route.name() == "createJobEvent" {
+            assert!(route.spec().is_none(), "{file}");
+            continue;
+        }
         let read_model = match route.name() {
             "getExecution" => Some("execution"),
             "listExecutions" => Some("executionList"),
