@@ -151,7 +151,13 @@ final class SpecParityTest extends TestCase
         $rustOnly = static fn (array $methods) => \array_filter($methods, ParametersTest::rustOnly(...), ARRAY_FILTER_USE_KEY);
 
         $declared = \array_filter(\array_map($rustOnly, ParametersTest::methods([RustRoutes::users(), RustRoutes::storage(), RustRoutes::module('teams'), RustRoutes::module('locale'), RustRoutes::module('avatars'), RustRoutes::module('messaging'), RustRoutes::module('videos'), RustRoutes::module('tokens'), RustRoutes::module('presences'), RustRoutes::module('notifications'), RustRoutes::retired()])));
-        $locked = \array_filter(\array_map($rustOnly, ParametersTest::locked()));
+        $locked = \array_filter(\array_map(static function (array $methods) use ($rustOnly) {
+            // ParametersTest::methods() sorts by name; the lock file does not have to.
+            $methods = $rustOnly($methods);
+            \ksort($methods);
+
+            return $methods;
+        }, ParametersTest::locked()));
 
         $this->assertNotEmpty($declared);
         $this->assertSame($locked, $declared, 'Rust declarations do not match app/config/sdks/parameters.lock.json');

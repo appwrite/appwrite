@@ -67,11 +67,8 @@ final class RustRoutes
 
         $routes = [];
         foreach ($entries as $module => $retired) {
-            foreach (self::module($module) as $route) {
-                if (isset($retired[$route->getMethod() . ' ' . $route->getPath()])) {
-                    $routes[] = $route;
-                }
-            }
+            // Only the listed declarations are converted: a module's other ones need not be convertible.
+            \array_push($routes, ...self::load($module, $retired));
         }
 
         return $routes;
@@ -117,9 +114,10 @@ final class RustRoutes
     }
 
     /**
+     * @param array<string, true>|null $only the declarations to convert, as `METHOD path`; all of them when null
      * @return list<Route>
      */
-    private static function load(string $module): array
+    private static function load(string $module, ?array $only = null): array
     {
         if (self::$exported === null) {
             if (!\is_executable(self::EXPORTER)) {
@@ -138,6 +136,10 @@ final class RustRoutes
         $definitions = self::$exported[$module] ?? [];
         if ($definitions === []) {
             throw new \RuntimeException("Missing Rust {$module} declarations.");
+        }
+
+        if ($only !== null) {
+            $definitions = \array_values(\array_filter($definitions, static fn (array $definition): bool => isset($only[$definition['method'] . ' ' . $definition['path']])));
         }
 
         return \array_map(static fn (array $definition): Route => self::route($definition, $module), $definitions);

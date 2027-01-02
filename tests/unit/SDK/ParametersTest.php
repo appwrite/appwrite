@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\SDK;
 
+use Appwrite\GraphQL\RustRoutes;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use PHPUnit\Framework\TestCase;
@@ -23,6 +24,11 @@ final class ParametersTest extends TestCase
      * @var array<string, array<string, list<string>>> Platform to SDK method to its params in SDK order.
      */
     private static array $methods = [];
+
+    /**
+     * @var array<string, list<string>>|null SDK methods of the routes retired one by one.
+     */
+    private static ?array $retired = null;
 
     public static function setUpBeforeClass(): void
     {
@@ -170,12 +176,14 @@ final class ParametersTest extends TestCase
     }
 
     /**
-     * Whether `$name` belongs to a module with no PHP routes left. Its declarations come from the
+     * Whether `$name` has no PHP route left, alone or with its whole module. Its declarations come from the
      * Rust API, so tests/e2e/specs/SpecParityTest.php checks its locked order.
      */
     public static function rustOnly(string $name): bool
     {
-        return \str_starts_with($name, 'users.') || \str_starts_with($name, 'storage.') || \str_starts_with($name, 'teams.') || \str_starts_with($name, 'locale.') || \str_starts_with($name, 'avatars.') || \str_starts_with($name, 'messaging.') || \str_starts_with($name, 'videos.') || \str_starts_with($name, 'tokens.') || \str_starts_with($name, 'presences.') || \str_starts_with($name, 'notifications.');
+        self::$retired ??= \array_replace([], ...\array_values(self::methods([RustRoutes::retired()])));
+
+        return isset(self::$retired[$name]) || \str_starts_with($name, 'users.') || \str_starts_with($name, 'storage.') || \str_starts_with($name, 'teams.') || \str_starts_with($name, 'locale.') || \str_starts_with($name, 'avatars.') || \str_starts_with($name, 'messaging.') || \str_starts_with($name, 'videos.') || \str_starts_with($name, 'tokens.') || \str_starts_with($name, 'presences.') || \str_starts_with($name, 'notifications.');
     }
 
     /**
