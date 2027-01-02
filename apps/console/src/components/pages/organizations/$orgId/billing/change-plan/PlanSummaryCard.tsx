@@ -83,7 +83,9 @@ export function PlanSummaryCard({
       <div className="px-6 py-4 space-y-4">
         {/* Plan Charge */}
         <div className="flex items-center justify-between text-[13px]">
-          <span className="text-muted-foreground">{planName} {t('plan')}</span>
+          <span className="text-muted-foreground">
+            {t('{plan} plan').replace('{plan}', planName)}
+          </span>
           <span className="font-medium text-foreground">
             {formatCurrency(planPrice, currency)}
           </span>

@@ -1917,6 +1917,10 @@ export const jaAuthStorageDictionary: Record<string, string> = {
     'ステップを選択',
   'Users can sign in through this identity provider.':
     'ユーザーはこの ID プロバイダーでサインインできます。',
+  '{name} policies':
+    '{name}のポリシー',
+  'Subject ID':
+    'サブジェクト ID',
 
   // Force one user to reset their password
   'Require this user to set a new password before they can sign in with email and password again. Users without a password are not affected.':

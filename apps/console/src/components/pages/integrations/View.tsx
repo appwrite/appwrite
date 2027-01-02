@@ -176,7 +176,7 @@ export function View({
                         })
                       }
                     >
-                      {platform}
+                      {t(platform)}
                     </FilterPill>
                   ))}
                 </div>

@@ -29,6 +29,7 @@ import {
   type PostgresTableActivityRow,
 } from '@/lib/postgres-metrics'
 import { DEFAULT_STALE_TIME } from './constants'
+import { translate } from '@/lib/i18n/translate'
 
 const METRICS_POLL_INTERVAL_MS = 60_000
 const ACTIVE_CONNECTIONS_POLL_INTERVAL_MS = 30_000
@@ -321,10 +322,10 @@ export function useCancelPostgresBackend(
     },
     onSuccess: async () => {
       await refreshPostgresActiveConnections(queryClient, projectId, databaseId)
-      toast.success('Query canceled')
+      toast.success(translate('Query canceled'))
     },
     onError: (error: Error) => {
-      toast.error(getErrorMessage(error) ?? 'Failed to cancel query')
+      toast.error(getErrorMessage(error) ?? translate('Failed to cancel query'))
     },
   })
 }
@@ -345,10 +346,10 @@ export function useTerminatePostgresBackend(
     },
     onSuccess: async () => {
       await refreshPostgresActiveConnections(queryClient, projectId, databaseId)
-      toast.success('Connection terminated')
+      toast.success(translate('Connection terminated'))
     },
     onError: (error: Error) => {
-      toast.error(getErrorMessage(error) ?? 'Failed to terminate connection')
+      toast.error(getErrorMessage(error) ?? translate('Failed to terminate connection'))
     },
   })
 }
@@ -369,12 +370,12 @@ export function useTerminatePostgresIdleInTransaction(
     },
     onSuccess: async () => {
       await refreshPostgresActiveConnections(queryClient, projectId, databaseId)
-      toast.success('Idle in transaction connections terminated')
+      toast.success(translate('Idle in transaction connections terminated'))
     },
     onError: (error: Error) => {
       toast.error(
         getErrorMessage(error) ??
-          'Failed to terminate idle in transaction connections',
+          translate('Failed to terminate idle in transaction connections'),
       )
     },
   })

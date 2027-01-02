@@ -1876,6 +1876,10 @@ export const heAuthStorageDictionary: Record<string, string> = {
     'בחירת שלב',
   'Users can sign in through this identity provider.':
     'משתמשים יכולים להתחבר דרך ספק הזהויות הזה.',
+  '{name} policies':
+    'מדיניות: {name}',
+  'Subject ID':
+    'מזהה הנושא (sub)',
 
   // Force one user to reset their password
   'Require this user to set a new password before they can sign in with email and password again. Users without a password are not affected.':

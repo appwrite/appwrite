@@ -3,7 +3,6 @@ import { useParams } from '@tanstack/react-router'
 import { VariablesSettingsCard } from '@/components/global/shared/VariablesSettingsCard'
 import { useT } from '@/lib/i18n/translate'
 import {
-  useProject,
   useProjectVariables,
   useCreateProjectVariable,
   useUpdateProjectVariable,
@@ -18,7 +17,6 @@ export function Variables() {
   const [page, setPage] = useState(0)
   const [limit, setLimit] = useState(SMALL_PAGE_SIZE)
 
-  const { project } = useProject(projectId)
   const { variables, allVariables, total, isLoading } = useProjectVariables(
     projectId,
     page,
@@ -41,7 +39,7 @@ export function Variables() {
           createMutation={createMutation}
           updateMutation={updateMutation}
           deleteMutation={deleteMutation}
-          scopeLabel={`${project?.name || t('Project')} ${t('global')}`}
+          scopeLabel="Project"
           page={page}
           limit={limit}
           onPageChange={setPage}

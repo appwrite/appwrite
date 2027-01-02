@@ -4,6 +4,7 @@
  */
 
 import { ConversationType, createConversation } from '@/lib/growth'
+import { getReaderLocale } from '@/lib/i18n/date-format'
 
 export const SUPPORT_ANALYTICS_EVENT = 'submit_support_ticket' as const
 
@@ -67,10 +68,12 @@ export function getSupportHoursInLocalTime(): {
   const month = now.getMonth()
   const isCEST = month >= 2 && month <= 9
   const cetOffset = isCEST ? 2 : 1
-  const timeFormatter = new Intl.DateTimeFormat(undefined, {
+  const locale = getReaderLocale()
+  const timeFormatter = new Intl.DateTimeFormat(locale, {
     hour: '2-digit',
     minute: '2-digit',
-    hour12: true,
+    // English spells out AM and PM; other languages use their own clock.
+    hour12: locale ? undefined : true,
   })
   // Display: 14:00 and 02:00 CET converted to user's local time (same day as "now" for consistency)
   const startCET = new Date(now)

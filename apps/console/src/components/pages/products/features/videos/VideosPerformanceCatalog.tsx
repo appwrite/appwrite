@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Globe, MemoryStick, type LucideIcon } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 import {
@@ -155,7 +156,7 @@ function FirstFrameStat() {
             style={riseStyle(260 + index * 90)}
           >
             <dt dir="ltr" className="w-[72px] shrink-0 font-aeonik-pro text-[22px] leading-none tracking-tight text-foreground">
-              {fact.value}
+              <Digits>{fact.value}</Digits>
             </dt>
             <dd className="text-[12.5px] text-muted-foreground">{t(fact.label)}</dd>
           </div>
@@ -271,7 +272,7 @@ function StartupWaterfall() {
                       />
                     </div>
                     <p dir="ltr" className="hidden text-end font-mono text-[10px] tabular-nums text-muted-foreground sm:block">
-                      {request.size}
+                      <Digits>{request.size}</Digits>
                     </p>
                   </div>
                 ))}

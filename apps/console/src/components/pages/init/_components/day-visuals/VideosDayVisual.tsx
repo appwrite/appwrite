@@ -1,4 +1,5 @@
 import { Play } from 'lucide-react'
+import { useT } from '@/lib/i18n/translate'
 import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
 import { CoverCard, CoverLine, InitDayCover } from './InitDayCover'
 
@@ -6,6 +7,7 @@ const RENDITIONS = ['2160p', '1080p', '720p', '480p'] as const
 
 /** Init 5 day 2: one upload, transcoded, streamed and captioned. */
 export function VideosDayVisual() {
+  const t = useT()
   const Icon = VIDEOS_PRODUCT_ICON
 
   return (
@@ -26,7 +28,7 @@ export function VideosDayVisual() {
           </span>
           <span className="absolute inset-x-0 bottom-[1.6em] text-center">
             <span className="rounded-[0.3em] bg-black/70 px-[0.6em] py-[0.2em] text-[0.9em] text-white">
-              Five days, five launches.
+              {t('Five days, five launches.')}
             </span>
           </span>
           <span className="absolute inset-x-[0.8em] bottom-[0.6em] h-[0.25em] overflow-hidden rounded-full bg-white/20">

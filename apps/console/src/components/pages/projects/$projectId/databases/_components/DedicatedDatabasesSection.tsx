@@ -1,3 +1,4 @@
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import {
@@ -268,7 +269,7 @@ function DedicatedDatabaseCard({
       ? '-'
       : connections === 1
         ? `1 ${t('connection')}`
-        : `${connections.toLocaleString()} ${t('connections')}`
+        : `${connections.toLocaleString(getIntlLocale())} ${t('connections')}`
 
   const card = (
     <div
@@ -573,7 +574,7 @@ function DedicatedDatabasesSectionContent({
                         </div>
                       </TableCell>
                       <TableCell className="px-4 py-3 text-end text-[13px] text-muted-foreground">
-                        {db.replicas > 0 ? db.replicas : 'None'}
+                        {db.replicas > 0 ? db.replicas : t('None')}
                       </TableCell>
                       <TableCell className="px-4 py-3 text-end">
                         <DateTooltip

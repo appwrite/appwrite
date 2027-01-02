@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import type { ProjectAuthMethodId } from '@appwrite.io/console'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   getOAuth2ProviderDisplayName,
   getOAuth2ProviderIconPath,
@@ -39,8 +40,8 @@ export function AuthMethodsCard({
           </h3>
           <p className="h-4 truncate text-[12px] leading-4 text-muted-foreground">
             {t('{enabled} of {total} enabled')
-              .replace('{enabled}', enabledCount.toLocaleString())
-              .replace('{total}', authMethods.length.toLocaleString())}
+              .replace('{enabled}', enabledCount.toLocaleString(getIntlLocale()))
+              .replace('{total}', authMethods.length.toLocaleString(getIntlLocale()))}
           </p>
         </div>
       </div>

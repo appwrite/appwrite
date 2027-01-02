@@ -1,6 +1,6 @@
 import { Check, Loader2 } from '@/lib/icons'
 import { cn } from '@/lib/utils'
-import { useT } from '@/lib/i18n/translate'
+import { translate, useT } from '@/lib/i18n/translate'
 
 export type DatabaseSetupPhase =
   | 'creating'
@@ -43,7 +43,7 @@ function buildSteps(state: DatabaseSetupProgressState): SetupStep[] {
       phase: 'creating',
       label: 'Creating database',
       description: name
-        ? `Setting up ${name} for your project.`
+        ? translate('Setting up {name} for your project.').replace('{name}', name)
         : 'Setting up your database resource.',
     },
   ]

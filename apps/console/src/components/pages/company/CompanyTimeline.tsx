@@ -174,7 +174,7 @@ function MilestoneImages({ images }: { images: readonly CompanyTimelineImage[] }
               type="button"
               onClick={() => setPreviewIndex(index)}
               className="block cursor-pointer overflow-hidden rounded-md border border-border bg-muted/20 transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              aria-label={`${t('Enlarge image:')} ${image.alt}`}
+              aria-label={`${t('Enlarge image:')} ${t(image.alt)}`}
             >
               <img
                 src={image.src}
@@ -189,7 +189,7 @@ function MilestoneImages({ images }: { images: readonly CompanyTimelineImage[] }
       </ul>
 
       <ImagePreviewGalleryDialog
-        items={images}
+        items={images.map((image) => ({ ...image, alt: t(image.alt) }))}
         activeIndex={previewIndex}
         onActiveIndexChange={setPreviewIndex}
       />
@@ -244,6 +244,7 @@ function TimelineDate({
   highlighted?: boolean
   className?: string
 }) {
+  const t = useT()
   return (
     <time
       dateTime={date}
@@ -255,7 +256,7 @@ function TimelineDate({
         className,
       )}
     >
-      {date}
+      {t(date)}
     </time>
   )
 }

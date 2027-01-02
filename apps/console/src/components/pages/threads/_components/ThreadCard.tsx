@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { Check, MessageSquare } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { getRelativeTimeString } from '@/components/global/shared/DateTooltip'
+import { useT } from '@/lib/i18n/translate'
 import {
   isThreadResolved,
   sanitizeThreadContent,
@@ -44,6 +45,7 @@ function highlightText(text: string, query?: string) {
 }
 
 export function ThreadCard({ thread, query = '' }: ThreadCardProps) {
+  const t = useT()
   const resolved = isThreadResolved(thread)
 
   return (
@@ -71,14 +73,14 @@ export function ThreadCard({ thread, query = '' }: ThreadCardProps) {
             <li>
               <Badge variant="success" className="gap-1 text-[10px]">
                 <Check className="h-3 w-3" />
-                Resolved
+                {t('Resolved')}
               </Badge>
             </li>
           ) : null}
           {(thread.tags ?? []).map((tag) => (
             <li key={tag} className="min-w-0">
               <Badge variant="secondary" className="max-w-full truncate text-[10px]">
-                {tag}
+                {t(tag)}
               </Badge>
             </li>
           ))}

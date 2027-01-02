@@ -443,8 +443,8 @@ export function MysqlRolesPanel({
               <div className="flex h-full items-center justify-between gap-3 py-3">
                 <p className="text-[13px] text-muted-foreground">
                   {filteredRoles.length === roles.length
-                    ? `${roles.length} role${roles.length === 1 ? '' : 's'}`
-                    : `${filteredRoles.length} of ${roles.length} roles`}
+                    ? `${roles.length} ${roles.length === 1 ? t('role') : t('roles')}`
+                    : `${filteredRoles.length} ${t('of')} ${roles.length} ${t('roles')}`}
                 </p>
               </div>
             </div>

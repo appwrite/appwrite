@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Check, ChevronRight, Copy, ExternalLink } from 'lucide-react'
 import { MarkdownContent } from '@/components/global/shared/MarkdownContent'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   AGENT_SETUP_PATH,
   generateAgentSetupMarkdown,
@@ -121,7 +122,7 @@ export function DebugMenuAgentSetupPanel() {
           </p>
           <p className="mt-0.5 text-[11px] text-[var(--network-globe-edge)]/80">
             Rendered from the same source as {AGENT_SETUP_PATH} (
-            {markdown.length.toLocaleString()} characters).
+            {markdown.length.toLocaleString(getIntlLocale())} characters).
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">

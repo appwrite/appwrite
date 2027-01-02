@@ -1037,7 +1037,7 @@ export function Browser({}: BrowserProps) {
                             params: { projectId },
                           })
                         }}
-                        title={`Open ${resource.type} page`}
+                        title={t(`Open ${resource.type} page`)}
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
                       </Button>
@@ -1065,8 +1065,8 @@ export function Browser({}: BrowserProps) {
                     }}
                     title={
                       isSelected
-                        ? `Double-click to open ${resource.type} page`
-                        : `Click to select, double-click to open ${resource.type} page`
+                        ? t(`Double-click to open ${resource.type} page`)
+                        : t(`Click to select, double-click to open ${resource.type} page`)
                     }
                   >
                     <div

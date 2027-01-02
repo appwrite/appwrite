@@ -695,8 +695,8 @@ export function DowngradeResourceValidation({
 
   const filterResourceType = useCallback(
     (type: { label: string }, query: string) =>
-      type.label.toLowerCase().includes(query),
-    [],
+      t(type.label).toLowerCase().includes(query),
+    [t],
   )
 
   const filterSelectionItem = useCallback(
@@ -1035,11 +1035,12 @@ export function DowngradeResourceValidation({
                   </p>
                 ) : activeItems.length === 0 ? (
                   <p className={columnEmptyPlaceholderClassName}>
-                    {t('No')}{' '}
-                    {activeTypeConfig
-                      ? t(activeTypeConfig.label).toLowerCase()
-                      : ''}{' '}
-                    {t('in this project.')}
+                    {t('No {items} in this project.').replace(
+                      '{items}',
+                      activeTypeConfig
+                        ? t(activeTypeConfig.label).toLowerCase()
+                        : '',
+                    )}
                   </p>
                 ) : paginatedSelectionItems.filtered.length === 0 ? (
                   <p className={columnEmptyPlaceholderClassName}>

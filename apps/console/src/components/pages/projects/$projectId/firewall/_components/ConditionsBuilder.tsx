@@ -339,7 +339,7 @@ function ConditionValueInput({
         <Input
           value={value}
           disabled={disabled}
-          placeholder={pathPlaceholder}
+          placeholder={t(pathPlaceholder)}
           className="h-9 w-full font-mono text-[13px]"
           onChange={(e) => onChange(e.target.value)}
         />
@@ -455,7 +455,7 @@ function ConditionValueInput({
         <Input
           value={value}
           disabled={disabled}
-          placeholder={hint ?? t('Value')}
+          placeholder={t(hint ?? 'Value')}
           className="h-9 w-full font-mono text-[13px]"
           onChange={(e) => onChange(e.target.value)}
         />

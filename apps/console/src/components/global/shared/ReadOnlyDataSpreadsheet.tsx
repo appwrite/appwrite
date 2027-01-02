@@ -517,7 +517,10 @@ export function ReadOnlyDataSpreadsheet({
                       else railRefs.current.delete(column.key)
                     }}
                     type="button"
-                    aria-label={`Resize ${column.label} column width`}
+                    aria-label={t('Resize {name} column width').replace(
+                      '{name}',
+                      column.label,
+                    )}
                     aria-orientation="vertical"
                     role="separator"
                     tabIndex={0}

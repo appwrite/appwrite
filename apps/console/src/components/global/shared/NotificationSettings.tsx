@@ -13,6 +13,7 @@ import {
 } from '@/lib/notifications/beep-prefs'
 import { useOrganizations } from '@/lib/react-query/hooks/organizations'
 import { useProject } from '@/lib/react-query/hooks/projects'
+import { getReaderLocale } from '@/lib/i18n/date-format'
 import { useT, type Translator } from '@/lib/i18n/translate'
 import { BEEP_ICON_SRC, BeepStoreLinks } from './BeepPromotion'
 
@@ -22,7 +23,7 @@ export function formatUntil(
   t: Translator,
   now: Date = new Date(),
 ): string {
-  const time = new Intl.DateTimeFormat(undefined, {
+  const time = new Intl.DateTimeFormat(getReaderLocale(), {
     hour: 'numeric',
     minute: '2-digit',
   }).format(until)

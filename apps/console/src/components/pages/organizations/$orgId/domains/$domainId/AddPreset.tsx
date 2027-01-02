@@ -122,11 +122,15 @@ export function AddPresetDialog({
           {selectedPreset && presetRecords && (
             <div className="mt-4 rounded-lg border border-border bg-muted/30 p-3">
               <p className="text-[12px] text-muted-foreground mb-1">
-                {t('This will add')} {presetRecords.dnsRecords?.length || 0}{' '}
-                {(presetRecords.dnsRecords?.length || 0) !== 1
-                  ? t('DNS records')
-                  : t('DNS record')}{' '}
-                {t('for')} {selectedPresetLabel}
+                {(presetRecords.dnsRecords?.length === 1
+                  ? t('This will add 1 DNS record for {name}')
+                  : t('This will add {count} DNS records for {name}')
+                )
+                  .replace(
+                    '{count}',
+                    String(presetRecords.dnsRecords?.length || 0),
+                  )
+                  .replace('{name}', () => String(selectedPresetLabel))}
               </p>
             </div>
           )}

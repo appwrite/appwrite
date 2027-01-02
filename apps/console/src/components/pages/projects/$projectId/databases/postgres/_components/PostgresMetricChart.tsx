@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import { format } from 'date-fns'
 import type { DateRange } from 'react-day-picker'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { formatLocalizedDate } from '@/lib/i18n/date-format'
 import {
   Area,
@@ -175,7 +176,7 @@ export function PostgresMetricChart({
   primaryLabel,
   secondaryLabel,
   data,
-  formatY = (v) => v.toFixed(1),
+  formatY = (v) => localizeDigits(v.toFixed(1)),
   formatSecondaryY,
   emptyMessage = 'Collecting samples. Keep this view open to build a time series from live SQL metrics.',
   usageValue,
@@ -390,7 +391,7 @@ export function PostgresMetricChart({
                     <span className="text-[13px] text-muted-foreground">
                       / {formatY(usageQuota!)} {t(usageQuotaLabel)}
                       {usagePercent != null
-                        ? ` · ${usagePercent.toFixed(1)}%`
+                        ? ` · ${localizeDigits(usagePercent.toFixed(1))}%`
                         : null}
                     </span>
                   ) : usageUnitLabel ? (
@@ -553,7 +554,7 @@ export function PostgresMetricChart({
                               <ChartSeriesDot color={CHART_COLOR} />
                               {t(seriesPrimaryLabel)}:{' '}
                               {unit
-                                ? `${formatY(row.value)} ${unit}`
+                                ? `${formatY(row.value)} ${t(unit)}`
                                 : formatY(row.value)}
                             </p>
                             {row.secondaryValue != null ? (
@@ -561,7 +562,7 @@ export function PostgresMetricChart({
                                 <ChartSeriesDot color={SECONDARY_CHART_COLOR} />
                                 {t(secondaryLabel)}:{' '}
                                 {secondaryUnit
-                                  ? `${secondaryFormatter(row.secondaryValue)} ${secondaryUnit}`
+                                  ? `${secondaryFormatter(row.secondaryValue)} ${t(secondaryUnit)}`
                                   : secondaryFormatter(row.secondaryValue)}
                               </p>
                             ) : null}
@@ -569,7 +570,7 @@ export function PostgresMetricChart({
                         ) : (
                           <p className="text-[13px] font-medium text-foreground">
                             {unit
-                              ? `${formatY(row.value)} ${unit}`
+                              ? `${formatY(row.value)} ${t(unit)}`
                               : formatY(row.value)}
                             {showUsageQuotaSummary &&
                             usageQuota != null &&
@@ -577,7 +578,7 @@ export function PostgresMetricChart({
                               <span className="font-normal text-muted-foreground">
                                 {' '}
                                 ·{' '}
-                                {((row.value / usageQuota) * 100).toFixed(1)}%
+                                {localizeDigits(((row.value / usageQuota) * 100).toFixed(1))}%
                               </span>
                             ) : null}
                           </p>
@@ -622,7 +623,7 @@ export function PostgresMetricChart({
 
       <div className="border-t border-border bg-muted/30 px-4 py-3">
         <p className="text-[12px] leading-relaxed text-muted-foreground">
-          {isPlaceholder ? placeholderNote : description}
+          {isPlaceholder ? t(placeholderNote) : description}
         </p>
       </div>
     </div>

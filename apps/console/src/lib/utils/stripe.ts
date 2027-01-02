@@ -10,6 +10,7 @@ import type { Appearance, Stripe } from '@stripe/stripe-js'
 import { loadStripe } from '@stripe/stripe-js/pure'
 import { getRuntimeConfig } from '@/lib/runtime-config'
 import { StripePaymentError } from '@/lib/utils/stripe-error'
+import { translate } from '@/lib/i18n/translate'
 
 export { StripePaymentError }
 
@@ -265,7 +266,10 @@ export async function confirmPayment(config: {
       updatedIntent.status !== 'requires_capture'
     ) {
       throw new StripePaymentError(
-        `Payment did not complete (status: ${updatedIntent.status}).`,
+        translate('Payment did not complete (status: {status}).').replace(
+          '{status}',
+          updatedIntent.status,
+        ),
         `payment_${updatedIntent.status}`,
       )
     }
@@ -273,7 +277,9 @@ export async function confirmPayment(config: {
   }
 
   throw new StripePaymentError(
-    `Payment cannot be completed in its current state (${status ?? 'unknown'}).`,
+    translate(
+      'Payment cannot be completed in its current state ({status}).',
+    ).replace('{status}', status ?? 'unknown'),
     `payment_${status ?? 'unknown'}`,
   )
 }
@@ -309,7 +315,10 @@ export async function confirmSetup(config: {
   }
   if (setupIntent?.status !== 'succeeded') {
     throw new Error(
-      `Setup did not complete (status: ${setupIntent?.status ?? 'unknown'}).`,
+      translate('Setup did not complete (status: {status}).').replace(
+        '{status}',
+        setupIntent?.status ?? 'unknown',
+      ),
     )
   }
 }

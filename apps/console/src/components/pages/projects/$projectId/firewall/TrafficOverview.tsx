@@ -7,6 +7,7 @@ import {
   ResponsiveContainer,
   Tooltip,
 } from 'recharts'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
 import { createCompactCountAxisTickFormatter } from '@/lib/usage/format-metric'
@@ -66,6 +67,7 @@ import { FirewallTrafficActiveDot } from './_components/FirewallTrafficChart'
 import { formatFirewallSolveTime } from '@/lib/firewall/usage'
 import { UsageLogRetentionAlert } from '../usage/_components/UsageLogRetentionAlert'
 import { UsageChartBrushReferenceArea } from '../usage/_components/UsageChartBrushReferenceArea'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import type { FirewallResourceSelection } from '@/lib/firewall/conditions'
 
@@ -112,7 +114,7 @@ function MetricChange({
       )}
     >
       {change > 0 ? '+' : ''}
-      {change}%
+      {localizeDigits(String(change))}%
     </span>
   )
 }
@@ -140,14 +142,14 @@ function MetricTile({
               const formattedValue = sub.formatValue
                 ? sub.formatValue(sub.value)
                 : sub.decimals !== undefined
-                  ? sub.value.toLocaleString(undefined, {
+                  ? sub.value.toLocaleString(getIntlLocale(), {
                       minimumFractionDigits: sub.decimals,
                       maximumFractionDigits: sub.decimals,
                     }) + (sub.suffix ?? '')
-                  : sub.value.toLocaleString() + (sub.suffix ?? '')
+                  : sub.value.toLocaleString(getIntlLocale()) + (sub.suffix ?? '')
               const changeSuffix =
                 sub.change !== undefined
-                  ? ` (${sub.change > 0 ? '+' : ''}${sub.change}%)`
+                  ? ` (${sub.change > 0 ? '+' : ''}${localizeDigits(String(sub.change))}%)`
                   : ''
               return (
                 <span
@@ -255,7 +257,7 @@ function TrafficOverviewMetric({
           )}
         >
           {requestsChange > 0 ? '+' : ''}
-          {requestsChange}% {t('vs previous period')}
+          {localizeDigits(String(requestsChange))}% {t('vs previous period')}
         </span>
       )}
     </div>
@@ -756,7 +758,7 @@ export function TrafficOverview({
                                     {entry.name}
                                   </span>
                                   <span className="text-[13px] font-medium tabular-nums text-foreground">
-                                    {seriesValue(entry).toLocaleString()}
+                                    {seriesValue(entry).toLocaleString(getIntlLocale())}
                                   </span>
                                 </div>
                               )

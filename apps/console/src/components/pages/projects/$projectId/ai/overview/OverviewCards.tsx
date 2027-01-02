@@ -6,6 +6,7 @@ import { useAuth } from '@/components/global/auth/RequireAuth'
 import { AIProviderIcon } from '@/components/global/shared/AIProviderIcon'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { Badge } from '@/components/ui/badge'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { getGenerationsLinkProps, modelFilter } from '@/lib/ai/generation-links'
 import { AI_REGIONS, splitModel } from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
@@ -55,7 +56,7 @@ function countLabel(
 ): string {
   if (count === 0) return none
   if (count === 1) return one
-  return many.replace('{count}', count.toLocaleString())
+  return many.replace('{count}', count.toLocaleString(getIntlLocale()))
 }
 
 /** The project's providers, `appwrite` first, with whether each can be called. */
@@ -80,8 +81,8 @@ export function ProvidersCard({
       subtitle={
         providers.length > 0
           ? t('{enabled} of {total} enabled')
-              .replace('{enabled}', enabled.toLocaleString())
-              .replace('{total}', providers.length.toLocaleString())
+              .replace('{enabled}', enabled.toLocaleString(getIntlLocale()))
+              .replace('{total}', providers.length.toLocaleString(getIntlLocale()))
           : t('Models you can generate with')
       }
       action={{

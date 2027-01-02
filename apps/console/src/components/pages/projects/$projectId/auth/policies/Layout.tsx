@@ -174,7 +174,7 @@ function PoliciesLayoutContent({
       }}
     >
       <h2 className="sr-only">
-        {activeLabel} {t('policies')}
+        {t('{name} policies').replace('{name}', activeLabel)}
       </h2>
       {children}
     </SettingsLayoutShell>

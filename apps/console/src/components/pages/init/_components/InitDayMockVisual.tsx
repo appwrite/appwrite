@@ -3,6 +3,7 @@ import type { InitDayMockVisualId } from '@/lib/init/types'
 import { ProductBentoSoftLights } from '@/components/pages/home/HomeSoftLights'
 import { DatabasesProductVisual } from '@/components/pages/home/product-bento/DatabasesProductVisual'
 import { FirewallProductVisual } from '@/components/pages/home/product-bento/FirewallProductVisual'
+import { useT } from '@/lib/i18n/translate'
 import { Appwrite2DayVisual } from './day-visuals/Appwrite2DayVisual'
 import { AnalyticsDayVisual } from './day-visuals/AnalyticsDayVisual'
 import { BeepDayVisual } from './day-visuals/BeepDayVisual'
@@ -53,6 +54,7 @@ export function InitDayMockVisual({
   label: string
   className?: string
 }) {
+  const t = useT()
   const Visual = INIT_DAY_MOCK_VISUALS[mockVisualId]
 
   if (COVER_VISUALS.has(mockVisualId)) {
@@ -64,7 +66,7 @@ export function InitDayMockVisual({
         )}
         style={{ aspectRatio: '3 / 2' }}
         role="img"
-        aria-label={label}
+        aria-label={t(label)}
       >
         <Visual />
       </div>
@@ -79,7 +81,7 @@ export function InitDayMockVisual({
       )}
       style={{ aspectRatio: '3 / 2' }}
       role="img"
-      aria-label={label}
+      aria-label={t(label)}
     >
       <ProductBentoSoftLights />
       <div className="absolute inset-0 p-2 sm:p-2.5">

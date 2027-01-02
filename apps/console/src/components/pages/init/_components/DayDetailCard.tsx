@@ -25,6 +25,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { InitFilmDialog, prefetchInitFilms } from './init5/InitFilmDialog'
 import { BlogPageAnchor } from '@/components/global/shared/BlogPageAnchor'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
+import { useT } from '@/lib/i18n/translate'
 import { useInitHref } from '@/lib/init/use-init-href'
 import { parseBlogPagePath, parseDocsPagePath } from '@/lib/marketing/urls'
 import { cn } from '@/lib/utils'
@@ -43,6 +44,7 @@ function VideoThumbnail({
   href?: string
   className?: string
 }) {
+  const t = useT()
   const resolved = useInitHref(href)
   const inner = (
     <>
@@ -58,7 +60,7 @@ function VideoThumbnail({
         </span>
       </div>
       <p className="mt-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-        {label}
+        {t(label)}
       </p>
     </>
   )
@@ -119,9 +121,10 @@ function DayTitle({
   /** Half-width columns, when a day shows its announcements side by side. */
   compact?: boolean
 }) {
+  const t = useT()
   // "Introducing" gets its own line, with the product name below it.
   const introducing = title.startsWith('Introducing ')
-  const name = introducing ? title.slice('Introducing '.length) : title
+  const name = t(introducing ? title.slice('Introducing '.length) : title)
   const lastSpace = name.lastIndexOf(' ')
   const leading = lastSpace === -1 ? '' : name.slice(0, lastSpace + 1)
   const lastWord = lastSpace === -1 ? name : name.slice(lastSpace + 1)
@@ -136,7 +139,7 @@ function DayTitle({
         'text-balance text-foreground',
       )}
     >
-      {introducing ? <span className="block">Introducing</span> : null}
+      {introducing ? <span className="block">{t('Introducing')}</span> : null}
       {leading ? <span>{leading}</span> : null}
       <span className="whitespace-nowrap">
         {lastWord}
@@ -202,6 +205,7 @@ function DayFilmCover({
   poweredBy: boolean
   children: ReactNode
 }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const queryClient = useQueryClient()
   const prefetch = () => prefetchInitFilms(queryClient, films)
@@ -214,7 +218,10 @@ function DayFilmCover({
         onPointerEnter={prefetch}
         onFocus={prefetch}
         className="group/film relative block w-full cursor-pointer rounded-lg text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-        aria-label={`Play the ${films.map((entry) => entry.label).join(' and ')} launch film`}
+        aria-label={t('Play the {name} launch film').replace(
+          '{name}',
+          films.map((entry) => entry.label).join(` ${t('and')} `),
+        )}
       >
         {children}
         {/* A dimmed cover and a large play button say this cover is a film. */}
@@ -231,7 +238,7 @@ function DayFilmCover({
             <Play className="relative ms-1 size-7 fill-current" />
           </span>
           <span className="rounded-full bg-black/70 px-3 py-1 text-[12px] font-medium text-white backdrop-blur-sm">
-            {films.length > 1 ? 'Watch the launch films' : 'Watch the launch'}
+            {films.length > 1 ? t('Watch the launch films') : t('Watch the launch')}
           </span>
         </span>
       </button>
@@ -267,11 +274,12 @@ function DayLaunchSection({
   articleHref?: string
   poweredBy: boolean
 }) {
+  const t = useT()
   const copyBlock = (
     <div>
       <DayTitle title={title} />
       <p className="mt-4 text-[13px] leading-relaxed text-muted-foreground transition-colors group-hover:text-foreground/80">
-        {longDescription}
+        {t(longDescription)}
       </p>
     </div>
   )
@@ -326,19 +334,20 @@ function DayAnnouncementColumn({
   icon: ProductIcon
   poweredBy: boolean
 }) {
+  const t = useT()
   const articleHref = announcement.resources.find(isBlogResource)?.href
   const copyBlock = (
     <div>
       <DayTitle title={announcement.title} compact />
       <p className="mt-4 text-[13px] leading-relaxed text-muted-foreground transition-colors group-hover:text-foreground/80">
-        {announcement.longDescription}
+        {t(announcement.longDescription)}
       </p>
     </div>
   )
   const visualBlock = <DayVisual visual={announcement.visual} icon={icon} />
 
   return (
-    <section aria-label={announcement.title} className="flex flex-col">
+    <section aria-label={t(announcement.title)} className="flex flex-col">
       <div className="flex flex-1 flex-col gap-6 px-6 py-6">
         {articleHref ? (
           <DayPrimaryLink
@@ -405,6 +414,7 @@ function DayResourceRow({
    */
   stacked?: boolean
 }) {
+  const t = useT()
   const type = resource.typeLabel.toLowerCase()
   const ResourceIcon =
     type === 'docs' ? BookOpen : type === 'product' ? Package : FileText
@@ -421,20 +431,20 @@ function DayResourceRow({
     <>
       <span
         className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
-        title={resource.typeLabel}
+        title={t(resource.typeLabel)}
       >
         <ResourceIcon className="size-3.5" aria-hidden />
-        <span className="sr-only">{resource.typeLabel}</span>
+        <span className="sr-only">{t(resource.typeLabel)}</span>
       </span>
       <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
         {resource.title}
       </span>
       <span
         className="shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
-        title={resource.actionLabel}
+        title={t(resource.actionLabel)}
       >
         <ArrowUpRight className="size-4" aria-hidden />
-        <span className="sr-only">{resource.actionLabel}</span>
+        <span className="sr-only">{t(resource.actionLabel)}</span>
       </span>
     </>
   ) : (
@@ -445,14 +455,14 @@ function DayResourceRow({
           className="gap-1.5 rounded-md bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
         >
           <ResourceIcon className="size-3 text-muted-foreground" aria-hidden />
-          {resource.typeLabel}
+          {t(resource.typeLabel)}
         </Badge>
       </span>
       <span className="order-1 w-full min-w-0 flex-none text-[13px] font-medium text-foreground sm:order-none sm:w-auto sm:flex-1">
         {resource.title}
       </span>
       <span className="order-3 ms-auto flex shrink-0 items-center gap-1 text-[12px] text-muted-foreground transition-colors group-hover:text-foreground sm:order-none sm:ms-0">
-        {resource.actionLabel}
+        {t(resource.actionLabel)}
         <ArrowUpRight className="size-3.5" aria-hidden />
       </span>
     </>
@@ -500,6 +510,7 @@ export function DayDetailCard({
   currentDay,
   isRecapMode = false,
 }: DayDetailCardProps) {
+  const t = useT()
   const { setTransientActivity } = useInitPresenceActivity()
   const poweredBy = isFilmPlayerRevealed(event)
   const announcements = day.announcements ?? []
@@ -525,12 +536,12 @@ export function DayDetailCard({
       <header className="grid grid-cols-[1fr_auto_1fr] items-center border-b border-border px-6 py-3">
         <span aria-hidden />
         <p className="text-center text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-          {formatLaunchEventDayName(day)} / {day.weekdayLabel}
+          {t(formatLaunchEventDayName(day))} / {t(day.weekdayLabel)}
         </p>
         <div className="flex items-center justify-end gap-2">
           {!isRecapMode && day.isLive ? (
             <Badge variant="error" className="text-[10px] shrink-0">
-              Live
+              {t('Live')}
             </Badge>
           ) : null}
           <InitDayCardHeaderNav day={day} />

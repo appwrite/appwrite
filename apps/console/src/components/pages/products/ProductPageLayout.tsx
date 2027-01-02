@@ -63,7 +63,6 @@ function ProductStoreButtons({
 export function ProductPageLayout({ content }: ProductPageLayoutProps) {
   const { catalog } = useI18n()
   const pageLayoutCopy = catalog.website.products.pageLayout
-  const productNamesCopy = catalog.website.products.productNames
   const product = PRODUCT_REGISTRY[content.id]
   const theme = getProductTheme(content.id)
   const ProductIcon = product.icon
@@ -76,13 +75,12 @@ export function ProductPageLayout({ content }: ProductPageLayoutProps) {
     () => getLazyProductHeroScatter(content.id),
     [content.id],
   )
-  const productName = productNamesCopy[content.id] ?? product.name
 
   return (
     <div className="relative min-w-0 bg-background" {...productToneAttrs(theme)}>
       <ProductHero
         layout={theme.heroLayout}
-        badge={<ProductHeroIcon icon={ProductIcon} name={productName} />}
+        badge={<ProductHeroIcon icon={ProductIcon} name={product.name} />}
         title={content.hero.title}
         description={content.hero.description}
         art={heroArt}

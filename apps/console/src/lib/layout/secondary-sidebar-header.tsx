@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ChevronLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useT } from '@/lib/i18n/translate'
 
 type SecondarySidebarHeaderProps = {
   title: ReactNode
@@ -26,6 +27,7 @@ export function SecondarySidebarHeader({
   backTo,
   className,
 }: SecondarySidebarHeaderProps) {
+  const t = useT()
   return (
     <div
       className={cn(
@@ -40,7 +42,7 @@ export function SecondarySidebarHeader({
               to={backTo.to}
               params={backTo.params}
               className={backButtonClassName}
-              aria-label={backLabel}
+              aria-label={t(backLabel)}
             >
               <ChevronLeft className="h-4 w-4" />
             </Link>
@@ -49,7 +51,7 @@ export function SecondarySidebarHeader({
               type="button"
               onClick={onBack}
               className={backButtonClassName}
-              aria-label={backLabel}
+              aria-label={t(backLabel)}
             >
               <ChevronLeft className="h-4 w-4" />
             </button>

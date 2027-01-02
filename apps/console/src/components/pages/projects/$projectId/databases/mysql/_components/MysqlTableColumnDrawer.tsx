@@ -272,7 +272,7 @@ export function MysqlTableColumnDrawer({
 
     const foreignKeyError = validateMysqlForeignKeyState(foreignKeyState)
     if (foreignKeyError) {
-      toast.error(foreignKeyError)
+      toast.error(t(foreignKeyError))
       return
     }
 

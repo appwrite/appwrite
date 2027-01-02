@@ -1,6 +1,7 @@
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/label'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   AB_TESTS,
   getAbTestStatus,
@@ -27,7 +28,7 @@ const STATUS_BADGES: Record<
 
 function formatDay(value: string | undefined) {
   if (!value) return null
-  return new Date(value).toLocaleDateString(undefined, {
+  return new Date(value).toLocaleDateString(getIntlLocale(), {
     month: 'short',
     day: 'numeric',
     year: 'numeric',

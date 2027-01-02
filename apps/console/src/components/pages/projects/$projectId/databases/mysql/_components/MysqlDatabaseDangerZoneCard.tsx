@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dialog'
 import { useDeleteMysqlDatabase } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
+import { TypeToConfirm } from '@/components/global/shared/TypeToConfirm'
 import { useT } from '@/lib/i18n/translate'
 
 type MysqlDatabaseDangerZoneCardProps = {
@@ -107,11 +108,7 @@ export function MysqlDatabaseDangerZoneCard({
             <div className="border-t border-border" />
             <div className="px-6 pb-4 pt-0">
               <label className="text-[13px] text-muted-foreground">
-                {t('Type')}{' '}
-                <span className="rounded bg-muted px-1.5 py-0.5 font-mono font-medium text-foreground">
-                  {database.name}
-                </span>{' '}
-                {t('to confirm')}
+                <TypeToConfirm value={database.name} />
               </label>
               <Input
                 value={deleteConfirmation}

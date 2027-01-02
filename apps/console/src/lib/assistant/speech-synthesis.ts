@@ -10,6 +10,7 @@ const SPEECH_SYNTHESIS_LANG: Record<SupportedLanguage, string> = {
   en: 'en-US',
   he: 'he-IL',
   ja: 'ja-JP',
+  'pt-br': 'pt-BR',
 }
 
 /** Pause between spoken chunks so consecutive sentences do not run together. */

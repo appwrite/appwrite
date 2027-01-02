@@ -770,4 +770,11 @@ export const jaFunctionsDictionary: Record<string, string> = {
   "This function's Git installation can no longer reach its repository, so pushes can't deploy. If the repository was removed from the installation's repository access, add it back with Update repository access. If it was deleted or moved to another installation, disconnect it and connect it again.":
     'この関数の Git インストールからリポジトリにアクセスできなくなったため、プッシュはデプロイされません。インストールのリポジトリアクセスから外された場合は、「リポジトリアクセスを更新」で追加し直してください。削除または別のインストールに移動された場合は、接続を解除してから接続し直してください。',
   'View executions': '実行を表示',
+  'Replace all': 'すべて置換',
+  '1 required': '1 必須',
+  '{count} required': '{count} 必須',
+  '1 configured': '1 設定済み',
+  '{count} configured': '{count} 設定済み',
+  '1 active': '1 アクティブ',
+  '{count} active': '{count} アクティブ',
 }

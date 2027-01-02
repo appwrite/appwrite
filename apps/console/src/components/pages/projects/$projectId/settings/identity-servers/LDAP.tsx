@@ -534,7 +534,9 @@ export function LDAP({ projectId }: LDAPProps) {
                   <Field
                     id="ldap-encryption"
                     label={t('Encryption')}
-                    hint={t('Use None only on a trusted private network.')}
+                    hint={t(
+                      'Turn off encryption only on a trusted private network.',
+                    )}
                   >
                     <Select
                       value={form.encryption}
@@ -550,7 +552,7 @@ export function LDAP({ projectId }: LDAPProps) {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="none">{t('None')}</SelectItem>
+                        <SelectItem value="none">{t('No encryption')}</SelectItem>
                         <SelectItem value="ldaps">LDAPS</SelectItem>
                         <SelectItem value="starttls">StartTLS</SelectItem>
                       </SelectContent>

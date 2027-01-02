@@ -315,7 +315,7 @@ function BudgetCapChart() {
               textAnchor={index === 0 ? 'start' : index === 2 ? 'end' : 'middle'}
               className="fill-muted-foreground font-mono text-[10px]"
             >
-              {t(`Day ${day}`)}
+              {t('Day {day}').replace('{day}', String(day))}
             </text>
           ))}
 

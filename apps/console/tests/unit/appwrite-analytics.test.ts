@@ -72,6 +72,9 @@ const { resetAppwriteAnalyticsForTests, startAppwriteAnalytics } = await import(
 const { setAnalyticsPageProps, trackEvent, trackPageView } = await import(
   '@/lib/analytics'
 )
+// The tracker loads on demand. Load it here, or the first test to start it
+// races the disk read against `flush()`.
+await import('@/lib/appwrite-analytics-tracker')
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 

@@ -11,6 +11,7 @@ import {
 import { cn } from '@/lib/utils'
 import { formatBytes } from '@/lib/utils/mock-data'
 import { formatBitrate } from '@/lib/utils/video-format'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import {
   withConsoleVideoAccess,
@@ -164,7 +165,7 @@ export function NetworkSection({ player }: { player: StreamPlayerState }) {
         <Table>
           <TableHeader className="sticky top-0 z-10 bg-card">
             <TableRow className="hover:bg-transparent border-b border-border">
-              <TableHead className={HEAD_CLASS}>{t('Time')}</TableHead>
+              <TableHead className={HEAD_CLASS}>{t('Start time')}</TableHead>
               <TableHead className={HEAD_CLASS}>{t('Type')}</TableHead>
               <TableHead className={HEAD_CLASS}>{t('Rendition')}</TableHead>
               <TableHead className={HEAD_CLASS}>{t('Media time')}</TableHead>
@@ -229,7 +230,7 @@ export function NetworkSection({ player }: { player: StreamPlayerState }) {
                     )}
                   </TableCell>
                   <TableCell className={CELL_CLASS}>
-                    {frag.start.toFixed(1)}s +{frag.duration.toFixed(1)}s
+                    {localizeDigits(frag.start.toFixed(1))}s +{localizeDigits(frag.duration.toFixed(1))}s
                   </TableCell>
                   <TableCell className={cn(CELL_CLASS, 'text-right')}>
                     {formatBytes(frag.bytes)}

@@ -1582,7 +1582,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
             error instanceof Error ? error.message : undefined
           toast.error(
             message?.startsWith('You can pin up to')
-              ? message
+              ? t('You can pin up to {count} projects').replace('{count}', String(MAX_PINNED_PROJECTS))
               : t('Failed to update pinned projects'),
           )
         },
@@ -2821,8 +2821,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                             <span className="inline">
                               {isAtLimit ? (
                                 <>
-                                  Your {planName} plan includes up to {limit}{' '}
-                                  member{limit !== 1 ? 's' : ''}.{' '}
+                                  {t(limit !== 1 ? 'Your {plan} plan includes up to {limit} members.' : 'Your {plan} plan includes up to {limit} member.').replace('{plan}', planName).replace('{limit}', String(limit))}{' '}
                                   <Link
                                     to="/upgrade"
                                     search={{ orgId: orgId! }}
@@ -2835,9 +2834,8 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                 </>
                               ) : (
                                 <>
-                                  Your {planName} plan includes up to {limit}{' '}
-                                  member{limit !== 1 ? 's' : ''}. You have{' '}
-                                  {remaining} remaining.{' '}
+                                  {t(limit !== 1 ? 'Your {plan} plan includes up to {limit} members.' : 'Your {plan} plan includes up to {limit} member.').replace('{plan}', planName).replace('{limit}', String(limit))}{' '}
+                                  {t('You have {count} remaining.').replace('{count}', String(remaining))}{' '}
                                   <Link
                                     to="/upgrade"
                                     search={{ orgId: orgId! }}
@@ -2912,8 +2910,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                           <AlertDescription className="text-[12px] text-amber-600/80 dark:text-amber-400/80">
                             <span className="inline">
                               <>
-                                Your {planName} plan includes up to {limit}{' '}
-                                project{limit !== 1 ? 's' : ''}.{' '}
+                                {t(limit !== 1 ? 'Your {plan} plan includes up to {limit} projects.' : 'Your {plan} plan includes up to {limit} project.').replace('{plan}', planName).replace('{limit}', String(limit))}{' '}
                                 <Link
                                   to="/upgrade"
                                   search={{ orgId: orgId! }}

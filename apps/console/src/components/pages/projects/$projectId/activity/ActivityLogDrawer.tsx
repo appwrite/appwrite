@@ -259,9 +259,9 @@ export function ActivityLogDrawer({
       : null
 
   const flagAlt = countryNameLine
-    ? `${countryNameLine} flag`
+    ? t('{name} flag').replace('{name}', countryNameLine)
     : countryCode
-      ? `${countryCode.toUpperCase()} flag`
+      ? t('{name} flag').replace('{name}', countryCode.toUpperCase())
       : t('Location unknown')
 
   return (

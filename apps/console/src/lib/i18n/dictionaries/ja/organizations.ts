@@ -2192,6 +2192,20 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'DNS レコードを確定してください',
   'Check that your records are complete. DNS switches to Appwrite when the transfer completes, once you confirm.':
     'レコードがすべて揃っていることを確認してください。確定すると、移管の完了時に DNS が Appwrite に切り替わります。',
+  'Expires {date}': '有効期限 {date}',
+  'No {items} in this project.': 'このプロジェクトに{items}はありません。',
+  'Deleted 1 DNS record':
+    '1 件の DNS レコードを削除しました',
+  'Deleted {count} DNS records':
+    '{count} 件の DNS レコードを削除しました',
+  'Are you sure you want to delete 1 DNS record?':
+    '1 件の DNS レコードを削除してもよろしいですか?',
+  'Are you sure you want to delete {count} DNS records?':
+    '{count} 件の DNS レコードを削除してもよろしいですか?',
+  'This will add 1 DNS record for {name}':
+    '{name} 用の DNS レコードを 1 件追加します',
+  'This will add {count} DNS records for {name}':
+    '{name} 用の DNS レコードを {count} 件追加します',
   'Switch to annual': '年払いに切り替える',
   'Switch to monthly': '月払いに切り替える',
   'Switch to annual · Pay {amount}': '年払いに切り替える · {amount} を支払う',

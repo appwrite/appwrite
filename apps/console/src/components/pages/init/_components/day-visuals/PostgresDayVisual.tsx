@@ -6,9 +6,11 @@ import {
   productBentoContainer,
   productBentoIdle,
 } from '@/components/pages/home/product-bento/MockSyntax'
+import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
 export function PostgresDayVisual() {
+  const t = useT()
   return (
     <div className="absolute inset-0 flex flex-col overflow-hidden">
       <div
@@ -42,7 +44,7 @@ export function PostgresDayVisual() {
 
         <div className="flex items-center justify-between gap-2 border-t border-border bg-muted/8 px-3 py-1.5">
           <p className="text-[9px] text-muted-foreground transition-colors duration-300 group-hover:text-foreground sm:text-[10px]">
-            <span className="font-medium tabular-nums">5</span> rows
+            <span className="font-medium tabular-nums">5</span> {t('rows')}
           </p>
           <span className="flex items-center gap-1 text-[9px] text-muted-foreground sm:text-[10px]">
             <Loader2

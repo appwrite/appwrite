@@ -60,7 +60,6 @@ function MobilePlanTabs({
   columns: readonly { id: PlanId; label: string }[]
   onPlanChange: (plan: PlanId) => void
 }) {
-  const t = useT()
   return (
     <Tabs
       value={activePlan}
@@ -79,7 +78,7 @@ function MobilePlanTabs({
             value={column.id}
             className="text-[12px] capitalize"
           >
-            {t(column.label)}
+            {column.label}
           </TabsTrigger>
         ))}
       </TabsList>
@@ -127,7 +126,7 @@ function CompareCategoryTable({
                 key={column.id}
                 className={cn(compareStickyHeadClassName, 'text-center')}
               >
-                {t(column.label)}
+                {column.label}
               </TableHead>
             ))}
           </TableRow>

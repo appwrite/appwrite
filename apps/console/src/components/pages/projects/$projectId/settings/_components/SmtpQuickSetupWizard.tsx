@@ -247,7 +247,7 @@ export function SmtpQuickSetupWizard({
                   onChange={(event) =>
                     setup.changeSenderName(event.target.value)
                   }
-                  placeholder="John Doe"
+                  placeholder={t('John Doe')}
                   className="h-9 border-border bg-background text-[13px] text-foreground placeholder:text-muted-foreground focus:border-border focus:ring-0"
                 />
               </div>

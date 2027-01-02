@@ -22,6 +22,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { getDocsPageUrl } from '@/lib/marketing/urls'
+import { Digits } from '@/components/global/shared/Dollars'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { MessagingCreateControls } from './MessagingCreateControls'
@@ -30,6 +31,8 @@ type MessagingTab = 'messages' | 'topics' | 'providers'
 
 /** Decorative push notifications on a phone, with an email and an SMS around it. */
 function MessagesVisual() {
+  const t = useT()
+
   return (
     <ProductEmptyStateVisual className="h-60 w-[440px]">
       <div className="absolute start-1/2 top-0 h-60 w-44 -translate-x-1/2 overflow-hidden rounded-[28px] border-[5px] border-foreground/10 bg-gradient-to-b from-muted to-muted/30 shadow-xl rtl:translate-x-1/2">
@@ -58,7 +61,7 @@ function MessagesVisual() {
                     )}
                   />
                   <span className="font-mono text-[8px] text-muted-foreground">
-                    {notification.time}
+                    {t(notification.time)}
                   </span>
                 </span>
                 <span
@@ -166,7 +169,7 @@ function TopicsVisual() {
             </span>
             <span className="flex items-center gap-1 font-mono text-[10px] tabular-nums text-muted-foreground">
               <Users className="h-3 w-3" />
-              1,284
+              <Digits>1,284</Digits>
             </span>
           </div>
         </div>

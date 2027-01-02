@@ -22,6 +22,7 @@ import {
 } from './ComparisonParts'
 import { OpenSourceSection } from './OpenSource'
 import { PlatformBreadthSection } from './PlatformBreadth'
+import { Dollars } from '@/components/global/shared/Dollars'
 
 /* -------------------------------------------------------------------------------------------------
  * Hero: where your users live
@@ -284,8 +285,8 @@ function GrowthCurve() {
             {t('Clerk Pro')}
           </p>
           <p className="mt-3 font-aeonik-pro text-[44px] leading-none tracking-tight text-foreground/60 tabular-nums" dir="ltr">
-            ${clerk.toLocaleString('en-US')}
-            <span className="text-[14px] text-muted-foreground">/mo</span>
+            <Dollars amount={clerk} />
+            <span className="text-[14px] text-muted-foreground">{t('/mo')}</span>
           </p>
           <p className="mt-2 text-[12px] leading-5 text-muted-foreground">{t('50,000 users included, then about $20 per 1,000.')}</p>
         </div>
@@ -295,8 +296,8 @@ function GrowthCurve() {
             {t('Appwrite Pro')}
           </p>
           <p className="mt-3 font-aeonik-pro text-[44px] leading-none tracking-tight text-foreground tabular-nums" dir="ltr">
-            ${appwrite.toLocaleString('en-US')}
-            <span className="text-[14px] text-muted-foreground">/mo</span>
+            <Dollars amount={appwrite} />
+            <span className="text-[14px] text-muted-foreground">{t('/mo')}</span>
           </p>
           <p className="mt-2 text-[12px] leading-5 text-muted-foreground">{t('200,000 users included, then $3 per 1,000.')}</p>
         </div>

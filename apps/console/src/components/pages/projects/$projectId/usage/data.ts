@@ -1,3 +1,6 @@
+import { getIntlLocale } from '@/lib/i18n/date-format'
+import { localizeDigits } from '@/lib/i18n/currency'
+
 // Usage data types and mock data for the Usage page
 
 // ============================================================================
@@ -99,18 +102,18 @@ export function maxTimeSeries(timeSeries: TimeSeriesDataPoint[]): number {
  */
 export function formatMetricValue(value: number, unit: string): string {
   if (unit === 'GB' || unit === 'MB') {
-    return `${value.toFixed(2)} ${unit}`
+    return localizeDigits(`${value.toFixed(2)} ${unit}`)
   }
   if (value >= 1_000_000_000) {
-    return `${(value / 1_000_000_000).toFixed(2)}B`
+    return localizeDigits(`${(value / 1_000_000_000).toFixed(2)}B`)
   }
   if (value >= 1_000_000) {
-    return `${(value / 1_000_000).toFixed(2)}M`
+    return localizeDigits(`${(value / 1_000_000).toFixed(2)}M`)
   }
   if (value >= 1_000) {
-    return `${(value / 1_000).toFixed(2)}K`
+    return localizeDigits(`${(value / 1_000).toFixed(2)}K`)
   }
-  return value.toLocaleString()
+  return value.toLocaleString(getIntlLocale())
 }
 
 /**

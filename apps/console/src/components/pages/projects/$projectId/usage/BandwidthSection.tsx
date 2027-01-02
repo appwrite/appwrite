@@ -31,6 +31,7 @@ import { useUsageFilters } from './usage-filters-context'
 import { useUsageChartBrushSelect } from '@/hooks/use-usage-chart-brush'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useProjectPremiumGeo } from '@/hooks/use-project-premium-geo'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import {
   formatBandwidthTotal,
@@ -193,9 +194,9 @@ function BandwidthChartCard({
   const formattedTotal = formatBandwidthTotal(total)
   const changeLabel =
     changePercent > 0
-      ? `+${changePercent}%`
+      ? `+${localizeDigits(String(changePercent))}%`
       : changePercent < 0
-        ? `${changePercent}%`
+        ? `${localizeDigits(String(changePercent))}%`
         : '0%'
   const { showDualSeries, axisMax: bandwidthAxisMax } = useMemo(
     () => resolveBandwidthDualChartDisplay(chartData),

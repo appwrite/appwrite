@@ -1608,4 +1608,24 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Runtime lifecycle': 'מחזור החיים של סביבות ריצה',
   Frozen: 'מוקפא',
   'Not available': 'לא זמין',
+  'No {items}': 'אין {items}',
+  'Nothing to copy.': 'אין מה להעתיק.',
+  'Type {name} to confirm':
+    'הקלידו {name} לאישור',
+  '{name} build completed successfully.':
+    'הבנייה של {name} הושלמה.',
+  '{name} build failed.':
+    'הבנייה של {name} נכשלה.',
+  '{name} build timed out.':
+    'הבנייה של {name} חרגה מהזמן.',
+  '{name} build was canceled.':
+    'הבנייה של {name} בוטלה.',
+  '1 active key':
+    'מפתח פעיל אחד',
+  '{count} active keys':
+    '{count} מפתחות פעילים',
+  'Unresolved':
+    'לא נפתרה',
+  'Live deployment':
+    'פריסה פעילה',
 }

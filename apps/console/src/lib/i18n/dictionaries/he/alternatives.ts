@@ -2587,4 +2587,8 @@ export const heAlternativesDictionary: Record<string, string> = {
     'אתם מנהלים את העבודה ב-Jira, ב-Linear או ב-Notion ורוצים שהסקירות יקושרו אליה.',
   'You need an air-gapped, self-hosted reviewer with SSO on an Enterprise contract.':
     'אתם צריכים סוקר באירוח עצמי בסביבה מנותקת (air-gapped), עם SSO בחוזה Enterprise.',
+  'Day {day}':
+    'יום {day}',
+  'Upgrade hashes':
+    'שדרוג הגיבובים',
 }

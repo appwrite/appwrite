@@ -9,6 +9,7 @@ import {
   ResponsiveContainer,
   Tooltip,
 } from 'recharts'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { ChartSeriesDot } from '@/components/global/shared/ChartSeriesDot'
@@ -157,9 +158,9 @@ export function InboundOutboundUsageChartCard({
   const formattedTotal = formatTotal(total)
   const changeLabel =
     changePercent > 0
-      ? `+${changePercent}%`
+      ? `+${localizeDigits(String(changePercent))}%`
       : changePercent < 0
-        ? `${changePercent}%`
+        ? `${localizeDigits(String(changePercent))}%`
         : '0%'
   const { showDualSeries, axisMax: bandwidthAxisMax } = useMemo(
     () => resolveBandwidthDualChartDisplay(chartData),

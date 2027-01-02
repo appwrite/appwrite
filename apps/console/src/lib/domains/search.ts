@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useDomainPrices } from '@/lib/react-query/hooks/domains'
 import { getDomainSearchTlds } from '@/lib/domains/tlds'
+import { translate } from '@/lib/i18n/translate'
 
 export type DomainSuggestion = {
   full: string
@@ -77,8 +78,8 @@ export function parseTypedDomainTld(normalizedSearch: string): string {
 }
 
 export function formatDomainPricePeriod(periodYears: number): string {
-  if (periodYears <= 1) return '/yr'
-  return `/${periodYears} yrs`
+  if (periodYears <= 1) return translate('/yr')
+  return translate('/{count} yrs').replace('{count}', String(periodYears))
 }
 
 function tldRank(tld: string, typedTld: string): number {

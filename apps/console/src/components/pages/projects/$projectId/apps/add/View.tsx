@@ -156,10 +156,16 @@ export function View({ projectId, search }: ViewProps) {
   // the user manually edits the field.
   const defaultPlatformName = useMemo(() => {
     if (resolvedVariant === 'web') {
-      return `My ${WEB_FRAMEWORK_META[framework].label} app`
+      return t('My {platform} app').replace(
+        '{platform}',
+        WEB_FRAMEWORK_META[framework].label,
+      )
     }
-    return `My ${getPlatformDisplayName(resolvedVariant)} app`
-  }, [resolvedVariant, framework])
+    return t('My {platform} app').replace(
+      '{platform}',
+      getPlatformDisplayName(resolvedVariant),
+    )
+  }, [resolvedVariant, framework, t])
 
   const [name, setName] = useState(defaultPlatformName)
   const [nameTouched, setNameTouched] = useState(false)

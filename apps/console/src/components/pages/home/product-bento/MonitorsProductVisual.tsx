@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Bell, Gauge, Mail, Webhook } from 'lucide-react'
 import { ArtAppwriteMark } from '@/components/pages/products/_components/ArtParts'
 import { useT } from '@/lib/i18n/translate'
@@ -91,7 +92,7 @@ export function MonitorsProductVisual() {
             </span>
           </div>
           <p className="mt-2 font-mono text-[10px] text-muted-foreground" dir="ltr">
-            <span className={productBentoIdle.text}>6.2 GB</span> &gt; 5 GB
+            <span className={productBentoIdle.text}><Digits>6.2 GB</Digits></span> &gt; 5 GB
           </p>
         </div>
 

@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import {
   Bell,
   Gauge,
@@ -408,7 +409,7 @@ export function BeepSettingsGroup({
           <div key={index} className="flex items-center gap-2 px-3 py-2">
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[10.5px] font-medium text-foreground">
-                {row.label}
+                {typeof row.label === 'string' ? t(row.label) : row.label}
               </span>
               {row.detail ? (
                 <span className="block truncate text-[9px] text-muted-foreground">
@@ -503,7 +504,7 @@ export function BeepAlertRow({
         {t(alert.title)}
       </p>
       <p dir="ltr" className="truncate text-[9px] text-muted-foreground">
-        {alert.detail}
+        {t(alert.detail)}
       </p>
       {alert.reading ? (
         <>
@@ -511,7 +512,7 @@ export function BeepAlertRow({
             dir="ltr"
             className="mt-1.5 text-[10px] font-medium text-foreground"
           >
-            {alert.reading}
+            <Digits>{alert.reading}</Digits>
           </p>
           <BeepThresholdBar
             className="mt-1.5"

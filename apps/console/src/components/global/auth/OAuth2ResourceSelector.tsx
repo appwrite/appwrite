@@ -11,9 +11,44 @@ import type {
   ResourceNameMap,
 } from '@/lib/oauth2/authorization-details'
 
+type ResourceKind = 'projects' | 'organizations'
+
+/** English copy per resource. Whole phrases, so every language can agree them. */
+const COPY: Record<
+  ResourceKind,
+  {
+    all: string
+    specific: string
+    none: string
+    count: string
+    search: string
+    noMatch: string
+    start: string
+  }
+> = {
+  projects: {
+    all: 'All projects',
+    specific: 'Specific projects',
+    none: 'No projects selected',
+    count: '{count} projects',
+    search: 'Search projects by name...',
+    noMatch: 'No matching projects',
+    start: 'Type to search projects',
+  },
+  organizations: {
+    all: 'All organizations',
+    specific: 'Specific organizations',
+    none: 'No organizations selected',
+    count: '{count} organizations',
+    search: 'Search organizations by name...',
+    noMatch: 'No matching organizations',
+    start: 'Type to search organizations',
+  },
+}
+
 interface OAuth2ResourceSelectorProps {
-  /** e.g. "projects" / "organizations" - used throughout the copy. */
-  pluralLabel: string
+  /** Which resource the user picks; decides the copy. */
+  resource: ResourceKind
   /** Client-requested identifiers; may be `['*']`. */
   requested: string[]
   /** Current selection; `['*']` means all. Controlled. */
@@ -27,7 +62,7 @@ interface OAuth2ResourceSelectorProps {
 const WILDCARD = '*'
 
 export function OAuth2ResourceSelector({
-  pluralLabel,
+  resource,
   requested,
   selected,
   onSelectedChange,
@@ -36,6 +71,7 @@ export function OAuth2ResourceSelector({
   disabled = false,
 }: OAuth2ResourceSelectorProps) {
   const t = useT()
+  const copy = COPY[resource]
   const [expanded, setExpanded] = useState(false)
   const [names, setNames] = useState<Record<string, ResolvedResource>>({})
   const [term, setTerm] = useState('')
@@ -115,13 +151,12 @@ export function OAuth2ResourceSelector({
     onSelectedChange(selected.filter((x) => x !== id))
 
   const summary = useMemo(() => {
-    if (isAll) return `${t('All')} ${pluralLabel}`
-    if (specificIds.length === 0)
-      return `${t('No')} ${pluralLabel} ${t('selected')}`
+    if (isAll) return t(copy.all)
+    if (specificIds.length === 0) return t(copy.none)
     if (specificIds.length <= 2)
       return specificIds.map((id) => labelFor(id).name).join(', ')
-    return `${specificIds.length} ${pluralLabel}`
-  }, [isAll, specificIds, labelFor, pluralLabel, t])
+    return t(copy.count).replace('{count}', String(specificIds.length))
+  }, [isAll, specificIds, labelFor, copy, t])
 
   return (
     <div>
@@ -177,7 +212,7 @@ export function OAuth2ResourceSelector({
                     : 'text-muted-foreground',
                 )}
               >
-                {t('All')} {pluralLabel}
+                {t(copy.all)}
               </button>
               <button
                 type="button"
@@ -189,7 +224,7 @@ export function OAuth2ResourceSelector({
                     : 'text-muted-foreground',
                 )}
               >
-                {t('Specific')} {pluralLabel}
+                {t(copy.specific)}
               </button>
             </div>
           )}
@@ -232,7 +267,7 @@ export function OAuth2ResourceSelector({
               <Input
                 value={term}
                 onChange={(e) => setTerm(e.target.value)}
-                placeholder={`${t('Search')} ${pluralLabel} ${t('by name')}...`}
+                placeholder={t(copy.search)}
                 disabled={disabled}
                 className="h-8 text-sm"
               />
@@ -243,9 +278,7 @@ export function OAuth2ResourceSelector({
                   </li>
                 ) : suggestions.length === 0 ? (
                   <li className="text-muted-foreground py-3 text-center text-xs">
-                    {term.trim()
-                      ? `${t('No matching')} ${pluralLabel}`
-                      : `${t('Type to search')} ${pluralLabel}`}
+                    {t(term.trim() ? copy.noMatch : copy.start)}
                   </li>
                 ) : (
                   suggestions.map((r) => (

@@ -21,6 +21,7 @@ import {
 import { enCatalog } from '@/lib/i18n/messages/en'
 import { heCatalog } from '@/lib/i18n/messages/he'
 import { jaCatalog } from '@/lib/i18n/messages/ja'
+import { ptBrCatalog } from '@/lib/i18n/messages/pt-br'
 
 const ANNUAL: AbTest = {
   id: 'annual-default',
@@ -212,7 +213,7 @@ describe('visitor tests', () => {
   })
 
   test('every hero variant has a title in every language', () => {
-    for (const catalog of [enCatalog, heCatalog, jaCatalog]) {
+    for (const catalog of [enCatalog, heCatalog, jaCatalog, ptBrCatalog]) {
       const titles = catalog.website.home.heroTitleVariants
       for (const variant of HOME_HERO_TEST.variants.slice(1)) {
         const title = titles[variant.id as keyof typeof titles]

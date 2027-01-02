@@ -171,7 +171,8 @@ html .toaster-at-inline-end[data-sonner-toaster] [data-sonner-toast] {
 
 /*
  * Aeonik Pro is Latin-only. For Hebrew, keep Aeonik for Latin glyphs and fall back to
- * Noto Sans Hebrew for Hebrew script. Other non-English UI uses Inter.
+ * Noto Sans Hebrew for Hebrew script. Portuguese is fully covered. Other non-English UI
+ * uses Inter.
  */
 html[lang='he'] {
   --font-aeonik-pro:
@@ -179,7 +180,7 @@ html[lang='he'] {
     'Roboto', sans-serif;
 }
 
-html:not([lang='en']):not([lang='he']) {
+html:not([lang='en']):not([lang='he']):not([lang='pt-br']) {
   --font-aeonik-pro: var(--font-inter);
 }
 

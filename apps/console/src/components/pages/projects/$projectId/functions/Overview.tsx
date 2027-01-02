@@ -1,4 +1,5 @@
 import { useParams } from '@tanstack/react-router'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   useProjectFunction,
   useFunctionDeployments,
@@ -88,7 +89,7 @@ export function View() {
             },
             {
               label: t('Deployments'),
-              value: deploymentsLoading ? '—' : total.toLocaleString(),
+              value: deploymentsLoading ? '—' : total.toLocaleString(getIntlLocale()),
             },
             {
               label: t('Last deployed'),

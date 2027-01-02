@@ -975,7 +975,7 @@ function TemplateCatalogFilters({
           className="link-neutral inline-flex max-w-full items-center gap-1.5 pt-0.5 text-[13px]"
         >
           <GitHubIcon className="h-4 w-4 shrink-0" />
-          appwrite/templates on GitHub
+          {t('{repository} on GitHub').replace('{repository}', 'appwrite/templates')}
           <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-70" />
         </a>
       </div>

@@ -1,5 +1,6 @@
 import { Permission, Query, Role } from '@appwrite.io/console'
 import type { Models } from '@appwrite.io/console'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { sdk } from '@/lib/appwrite/sdk'
 import { parseAvatarEmailHash } from '@/lib/avatar-email-hash'
 import { INIT_PRESENCE_ACTIVITY_OFFLINE } from '@/lib/init/init-presence-activity'
@@ -699,7 +700,7 @@ function enrichPresenceRecord(
 export const INIT_ONLINE_PRESENCE_LIST_LIMIT = 100
 
 export function formatInitCappedCount(count: number, capped: boolean): string {
-  return `${count.toLocaleString()}${capped ? '+' : ''}`
+  return `${count.toLocaleString(getIntlLocale())}${capped ? '+' : ''}`
 }
 
 export async function listInitPresences(

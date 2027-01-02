@@ -19,6 +19,8 @@ import { PointEditor, LineEditor, PolygonEditor } from './spatial/index'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
 import { Progress } from '@/components/ui/progress'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   type MappedTableColumnListItem,
   formatInt64Bound,
@@ -653,7 +655,7 @@ export function ColumnDrawer({
             {/* Type */}
             <div className="space-y-2">
               <Label htmlFor="column-type" className="text-[12px] font-medium">
-                Type <span className="text-destructive">*</span>
+                {t('Type')} <span className="text-destructive">*</span>
               </Label>
               <Select
                 value={formData.type}
@@ -725,7 +727,7 @@ export function ColumnDrawer({
                     htmlFor="column-size"
                     className="text-[12px] font-medium"
                   >
-                    Size <span className="text-destructive">*</span>
+                    {t('Size')} <span className="text-destructive">*</span>
                   </Label>
                   <Input
                     id="column-size"
@@ -765,7 +767,7 @@ export function ColumnDrawer({
                     htmlFor="column-size-varchar"
                     className="text-[12px] font-medium"
                   >
-                    Size <span className="text-destructive">*</span>
+                    {t('Size')} <span className="text-destructive">*</span>
                   </Label>
                   <Input
                     id="column-size-varchar"
@@ -798,9 +800,9 @@ export function ColumnDrawer({
                     </p>
                   )}
                   <p className="text-[11px] text-muted-foreground">
-                    Between {VARCHAR_SIZE_MIN.toLocaleString()} and{' '}
-                    {VARCHAR_SIZE_MAX.toLocaleString()} characters. Stored in
-                    row (counts toward 64 KB row limit).
+                    {t('Between {min} and {max} characters. Stored in row (counts toward 64 KB row limit).')
+                      .replace('{min}', VARCHAR_SIZE_MIN.toLocaleString(getIntlLocale()))
+                      .replace('{max}', VARCHAR_SIZE_MAX.toLocaleString(getIntlLocale()))}
                   </p>
                 </div>
 
@@ -831,11 +833,11 @@ export function ColumnDrawer({
                         className="h-2"
                       />
                       <p className="text-[11px] text-muted-foreground">
-                        Current:{' '}
-                        {(toByteCount(table.bytesUsed) / 1024).toFixed(1)} KB /{' '}
-                        {(toByteCount(table.bytesMax) / 1024).toFixed(1)} KB
+                        {t('Current:')}{' '}
+                        {localizeDigits((toByteCount(table.bytesUsed) / 1024).toFixed(1))} KB /{' '}
+                        {localizeDigits((toByteCount(table.bytesMax) / 1024).toFixed(1))} KB
                         {formData.size
-                          ? ` · New column: ~${((formData.size * 4 + 2) / 1024).toFixed(1)} KB`
+                          ? ` · ${t('New column:')} ~${localizeDigits(((formData.size * 4 + 2) / 1024).toFixed(1))} KB`
                           : ''}
                       </p>
                     </div>
@@ -989,9 +991,10 @@ export function ColumnDrawer({
                 </div>
                 {formData.type === 'bigint' && (
                   <p className="text-[11px] text-muted-foreground">
-                    Signed 64-bit range: {INT64_MIN.toString()} to{' '}
-                    {INT64_MAX.toString()}. Enter the full value (do not use the
-                    number input - large values lose precision in JavaScript).
+                    {t('Signed 64-bit range: {min} to {max}.')
+                      .replace('{min}', INT64_MIN.toString())
+                      .replace('{max}', INT64_MAX.toString())}{' '}
+                    {t('Enter the full value (do not use the number input - large values lose precision in JavaScript).')}
                   </p>
                 )}
               </>
@@ -1001,7 +1004,7 @@ export function ColumnDrawer({
             {formData.type === 'enum' && (
               <div className="space-y-2">
                 <Label className="text-[12px] font-medium">
-                  Elements <span className="text-destructive">*</span>
+                  {t('Elements')} <span className="text-destructive">*</span>
                 </Label>
                 <InputTags
                   id="enum-elements"
@@ -1204,7 +1207,7 @@ export function ColumnDrawer({
                         htmlFor="relationship-type"
                         className="text-[12px] font-medium"
                       >
-                        Relation <span className="text-destructive">*</span>
+                        {t('Relation')} <span className="text-destructive">*</span>
                       </Label>
                       <Select
                         value={shownRelationshipType || ''}
@@ -1295,7 +1298,7 @@ export function ColumnDrawer({
                         htmlFor="on-delete"
                         className="text-[12px] font-medium"
                       >
-                        On deleting a row{' '}
+                        {t('On deleting a row')}{' '}
                         <span className="text-destructive">*</span>
                       </Label>
                       <Select

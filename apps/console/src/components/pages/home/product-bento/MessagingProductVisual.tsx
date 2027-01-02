@@ -1,6 +1,7 @@
 import { Bell, CheckCircle2, Mail, Phone, Users } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import type { LucideIcon } from 'lucide-react'
+import { Digits } from '@/components/global/shared/Dollars'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { productBentoContainer, productBentoIdle, productBentoLightAngle, productBentoLightStyle, productBentoSoftFillHover } from './MockSyntax'
@@ -169,7 +170,7 @@ export function MessagingProductVisual() {
                   ))}
                 </div>
                 <p className="text-[10px] tabular-nums text-muted-foreground sm:text-[11px]">
-                  <span className={cn('font-medium', productBentoIdle.text)}>1,248</span>{' '}
+                  <span className={cn('font-medium', productBentoIdle.text)}><Digits>1,248</Digits></span>{' '}
                   {t('targets')}
                 </p>
               </div>

@@ -439,7 +439,7 @@ export function MysqlRowsSpreadsheet({
                       else railRefs.current.delete(key)
                     }}
                     type="button"
-                    aria-label={`Resize ${key} column width`}
+                    aria-label={t('Resize {name} column width').replace('{name}', key)}
                     aria-orientation="vertical"
                     role="separator"
                     tabIndex={0}

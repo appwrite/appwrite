@@ -5,6 +5,7 @@
  * moment it was created; the period before that is not measured.
  */
 
+import { localizeDigits } from '@/lib/i18n/currency'
 import { addDays } from 'date-fns'
 
 const MINUTE = 60_000
@@ -342,12 +343,12 @@ export function formatUptime(ratio: number): string {
   const digits = percent >= 99.99 ? 3 : 2
   const factor = 10 ** digits
   // The small epsilon keeps 99.9 from flooring to 99.89 through float error.
-  return `${(Math.floor(percent * factor + 1e-6) / factor).toFixed(digits)}%`
+  return `${localizeDigits((Math.floor(percent * factor + 1e-6) / factor).toFixed(digits))}%`
 }
 
 /** `99.9%`: a target as offered, without trailing zeros. */
 export function formatTarget(target: number): string {
-  return `${parseFloat((target * 100).toFixed(2))}%`
+  return localizeDigits(`${parseFloat((target * 100).toFixed(2))}%`)
 }
 
 const DURATION_UNITS = [

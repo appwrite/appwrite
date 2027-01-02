@@ -11,6 +11,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
 type ThreadShareActionsProps = {
@@ -44,6 +45,7 @@ export function ThreadShareActions({
   buttonClassName = 'size-9 p-0',
   className,
 }: ThreadShareActionsProps) {
+  const t = useT()
   const [linkCopied, setLinkCopied] = useState(false)
   const [shareUrl, setShareUrl] = useState(normalizePath(path))
 
@@ -59,10 +61,10 @@ export function ThreadShareActions({
     try {
       await navigator.clipboard.writeText(shareUrl)
       setLinkCopied(true)
-      toast.success('Link copied')
+      toast.success(t('Link copied'))
       setTimeout(() => setLinkCopied(false), 2000)
     } catch {
-      toast.error('Could not copy link')
+      toast.error(t('Could not copy link'))
     }
   }
 
@@ -77,7 +79,7 @@ export function ThreadShareActions({
               size="sm"
               className={iconButtonClass}
               onClick={() => void handleCopyLink()}
-              aria-label="Copy link"
+              aria-label={t('Copy link')}
             >
               {linkCopied ? (
                 <Check className="size-4 fill-current text-green-600" strokeWidth={3} />
@@ -87,7 +89,7 @@ export function ThreadShareActions({
             </Button>
           </TooltipTrigger>
           <TooltipContent>
-            <p>{linkCopied ? 'Link copied' : 'Copy link'}</p>
+            <p>{linkCopied ? t('Link copied') : t('Copy link')}</p>
           </TooltipContent>
         </Tooltip>
 
@@ -98,7 +100,7 @@ export function ThreadShareActions({
               size="sm"
               className={iconButtonClass}
               asChild
-              aria-label="Share on X"
+              aria-label={t('Share on X')}
             >
               <a href={twitterShareHref} target="_blank" rel="noopener noreferrer">
                 <ProductFeaturePublicIcon src="/icons/x.svg" tone="muted-foreground" />
@@ -106,7 +108,7 @@ export function ThreadShareActions({
             </Button>
           </TooltipTrigger>
           <TooltipContent>
-            <p>Share on X</p>
+            <p>{t('Share on X')}</p>
           </TooltipContent>
         </Tooltip>
 
@@ -117,7 +119,7 @@ export function ThreadShareActions({
               size="sm"
               className={iconButtonClass}
               asChild
-              aria-label="Share on LinkedIn"
+              aria-label={t('Share on LinkedIn')}
             >
               <a href={linkedInShareHref} target="_blank" rel="noopener noreferrer">
                 <ProductFeaturePublicIcon src="/icons/linkedin.svg" tone="muted-foreground" />
@@ -125,7 +127,7 @@ export function ThreadShareActions({
             </Button>
           </TooltipTrigger>
           <TooltipContent>
-            <p>Share on LinkedIn</p>
+            <p>{t('Share on LinkedIn')}</p>
           </TooltipContent>
         </Tooltip>
       </div>

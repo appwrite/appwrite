@@ -10,6 +10,7 @@ import { AIProviderIcon } from '@/components/global/shared/AIProviderIcon'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useAnalytics } from '@/hooks/use-analytics'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { ANALYTICS_ACTIONS } from '@/lib/analytics-actions'
 import { buildAIConnectPrompt, getAISDKFiles } from '@/lib/ai/connect-snippets'
 import { getModelGenerationType, getModelTypes } from '@/lib/ai/generations'
@@ -171,7 +172,7 @@ export function ModelDrawer({
   const formatTokens = (tokens?: number | null) =>
     tokens == null
       ? '-'
-      : t('{count} tokens').replace('{count}', tokens.toLocaleString())
+      : t('{count} tokens').replace('{count}', tokens.toLocaleString(getIntlLocale()))
 
   return (
     <BaseDrawer

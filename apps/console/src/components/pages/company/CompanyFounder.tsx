@@ -72,7 +72,7 @@ export function CompanyFounder() {
           <div className="flex flex-col items-center text-center lg:items-start lg:text-start">
             <img
               src={companyFounder.image.src}
-              alt={companyFounder.image.alt}
+              alt={t(companyFounder.image.alt)}
               className="size-20 rounded-full object-cover object-center sm:size-24"
               loading="lazy"
               decoding="async"
@@ -90,10 +90,10 @@ export function CompanyFounder() {
                   href={link.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label={link.label}
+                  aria-label={t(link.label)}
                   className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-muted/30 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                 >
-                  <SocialIconMask icon={link.icon} label={link.label} />
+                  <SocialIconMask icon={link.icon} label={t(link.label)} />
                 </a>
               ))}
             </div>

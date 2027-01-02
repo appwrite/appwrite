@@ -33,6 +33,7 @@ import {
   seriesRanges,
   type AlertPoint,
 } from '@/lib/alerts/series'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { formatLocalizedDate } from '@/lib/i18n/date-format'
 import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
 import { useT } from '@/lib/i18n/translate'
@@ -72,9 +73,12 @@ const compact = new Intl.NumberFormat('en-US', {
 function axisValue(metric: AlertMetric, value: number): string {
   const unit = metricDefinition(metric).unit
   if (unit === 'bytes') return formatDecimalBytes(value)
-  if (unit === 'percent') return `${compact.format(value)}%`
-  if (unit === 'gbHours') return compact.format(value / MB_SECONDS_PER_GB_HOUR)
-  return compact.format(value)
+  if (unit === 'percent') return localizeDigits(`${compact.format(value)}%`)
+  return localizeDigits(
+    compact.format(
+      unit === 'gbHours' ? value / MB_SECONDS_PER_GB_HOUR : value,
+    ),
+  )
 }
 
 /** A round step near a third of `max`, so the axis reads 0, step, 2·step… */

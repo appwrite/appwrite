@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
+import { useT } from '@/lib/i18n/translate'
 import {
   useInitPresence,
   useInitPresenceActivity,
@@ -34,11 +35,12 @@ function InitPresenceReactionsSkeleton({
 }: {
   isMobile?: boolean
 }) {
+  const t = useT()
   return (
     <div
       className={cn(REACTIONS_SECTION_CLASS, isMobile && 'px-4')}
       aria-busy="true"
-      aria-label="Loading reactions"
+      aria-label={t('Loading reactions')}
     >
       <div className={REACTIONS_ROW_CLASS}>
         {INIT_REACTIONS.map((reaction) => (
@@ -63,6 +65,7 @@ function ReactionButton({
   burstKey: number
   onClick: () => void
 }) {
+  const t = useT()
   const reduceMotion = useReducedMotion()
   const Icon = reaction.icon
 
@@ -72,7 +75,7 @@ function ReactionButton({
       variant="ghost"
       disabled={disabled}
       className="relative h-7 min-w-0 flex-1 shrink px-0 overflow-visible rounded-md text-muted-foreground"
-      aria-label={reaction.label}
+      aria-label={t(reaction.label)}
       onClick={onClick}
     >
       <motion.span
@@ -111,6 +114,7 @@ export function InitPresenceReactions({
   isMobile = false,
   onReactionPulse,
 }: InitPresenceReactionsProps) {
+  const t = useT()
   const { isReady, participantStatus } = useInitPresence()
   const { setTransientActivity } = useInitPresenceActivity()
   const [burstKeys, setBurstKeys] = useState<Record<string, number>>({})
@@ -184,7 +188,7 @@ export function InitPresenceReactions({
     <div
       className={cn(REACTIONS_SECTION_CLASS, isMobile && 'px-4')}
     >
-      <div className={REACTIONS_ROW_CLASS} role="group" aria-label="React to Init">
+      <div className={REACTIONS_ROW_CLASS} role="group" aria-label={t('React to Init')}>
         {INIT_REACTIONS.map((reaction) => (
           <ReactionButton
             key={reaction.id}

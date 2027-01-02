@@ -1855,16 +1855,16 @@ export function CliShellProvider({ projectId, children }: CliShellProviderProps)
   ])
 
   const copyTextToClipboard = useCallback(
-    async (text: string, label: string) => {
+    async (text: string) => {
       if (!text) {
-        toast.error(`${t('Nothing to copy for')} ${t(label)}.`)
+        toast.error(t('Nothing to copy.'))
         return
       }
       try {
         await navigator.clipboard.writeText(text)
-        toast.success(`${t('Copied')} ${t(label)}`)
+        toast.success(t('Copied to clipboard'))
       } catch {
-        toast.error(`${t('Failed to copy')} ${t(label)}`)
+        toast.error(t('Failed to copy'))
       }
     },
     [t],
@@ -1872,17 +1872,17 @@ export function CliShellProvider({ projectId, children }: CliShellProviderProps)
 
   const copyTerminalSelection = useCallback(() => {
     const api = getTerminalApi()
-    copyTextToClipboard(api?.getSelection?.() ?? '', 'selection')
+    copyTextToClipboard(api?.getSelection?.() ?? '')
   }, [copyTextToClipboard, getTerminalApi])
 
   const copyLastCommand = useCallback(() => {
     const api = getTerminalApi()
-    copyTextToClipboard(api?.getLastCommand?.() ?? '', 'last command')
+    copyTextToClipboard(api?.getLastCommand?.() ?? '')
   }, [copyTextToClipboard, getTerminalApi])
 
   const copyTerminalOutput = useCallback(() => {
     const api = getTerminalApi()
-    copyTextToClipboard(api?.getBufferText?.() ?? '', 'terminal output')
+    copyTextToClipboard(api?.getBufferText?.() ?? '')
   }, [copyTextToClipboard, getTerminalApi])
 
   const exportTerminalOutput = useCallback(() => {

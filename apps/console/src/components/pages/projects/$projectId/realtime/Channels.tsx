@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import { Pagination } from '@/components/global/shared/Pagination'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
@@ -133,12 +134,12 @@ export function RealtimeChannels({ projectId }: RealtimeChannelsProps) {
                   </TableCell>
                   <TableCell className="px-4 py-3">
                     <span className="text-[13px] text-muted-foreground">
-                      {channel.subscribers.toLocaleString()}
+                      {channel.subscribers.toLocaleString(getIntlLocale())}
                     </span>
                   </TableCell>
                   <TableCell className="px-4 py-3">
                     <span className="text-[13px] text-muted-foreground">
-                      {channel.messageCount.toLocaleString()}
+                      {channel.messageCount.toLocaleString(getIntlLocale())}
                     </span>
                   </TableCell>
                   <TableCell className="px-4 py-3">

@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   mapDedicatedDatabaseSpecifications,
   parseDatabaseMaxConnections,
@@ -84,21 +85,21 @@ export function MysqlConnectionsHeaderLimit({
   const tooltipText =
     maxConnections != null
       ? isLoading
-        ? `This compute tier allows up to ${maxConnections} client connections.`
-        : `${clientConnectionCount} of ${maxConnections} client connections are in use on this tier.`
+        ? t('This compute tier allows up to {count} client connections.').replace('{count}', String(maxConnections))
+        : t('{used} of {limit} client connections are in use on this tier.').replace('{used}', String(clientConnectionCount)).replace('{limit}', String(maxConnections))
       : isServerlessLimit
         ? t('This database uses a serverless connection pool. There is no fixed per-instance limit.')
-        : `Connection limit for this compute tier: ${connectionsLimitLabel}.`
+        : `${t('Connection limit for this compute tier:')} ${connectionsLimitLabel}.`
 
   const inlineLabel =
     maxConnections != null
       ? isLoading
-        ? `- / ${maxConnections.toLocaleString()}`
-        : `${clientConnectionCount.toLocaleString()} / ${maxConnections.toLocaleString()}`
+        ? `- / ${maxConnections.toLocaleString(getIntlLocale())}`
+        : `${clientConnectionCount.toLocaleString(getIntlLocale())} / ${maxConnections.toLocaleString(getIntlLocale())}`
       : isServerlessLimit
         ? isLoading
           ? '-'
-          : clientConnectionCount.toLocaleString()
+          : clientConnectionCount.toLocaleString(getIntlLocale())
         : connectionsLimitLabel
 
   return (

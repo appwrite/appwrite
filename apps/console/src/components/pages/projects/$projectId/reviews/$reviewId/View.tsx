@@ -253,7 +253,7 @@ export function View({ initialReview }: ViewProps = {}) {
                   {triggerLabel(review.trigger)}
                 </span>
               </Detail>
-              <Detail label={t('Strength')}>
+              <Detail label={t('Review strength')}>
                 <span className="text-[13px] text-foreground">
                   {review.strength
                     ? t(STRENGTH_LABELS[review.strength] ?? review.strength)

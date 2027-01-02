@@ -197,7 +197,7 @@ export function SqlEditorActionBar({
               disabled={!canFormat}
             >
               <Braces className="h-3.5 w-3.5 shrink-0" />
-              {t('Format')}
+              {t('Format SQL')}
             </Button>
           </ShortcutTooltip>
 

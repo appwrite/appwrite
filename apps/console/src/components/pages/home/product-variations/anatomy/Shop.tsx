@@ -1,5 +1,6 @@
 import { Lock, Pause } from 'lucide-react'
 import { Mono } from '@/components/pages/home/product-variations/parts'
+import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
 const PRINTS = [
@@ -15,6 +16,7 @@ const VISITORS = [18, 22, 20, 27, 31, 28, 36, 34, 43, 47, 44, 56]
 
 /** The customer's phone, on top of the browser. `dimmed` is the veil the light puts over everything it doesn't show. */
 export function ShopPhone({ dimmed = false }: { dimmed?: boolean }) {
+  const t = useT()
   return (
     <div className="absolute top-[350px] left-[124px]" aria-hidden>
       <div
@@ -37,7 +39,7 @@ export function ShopPhone({ dimmed = false }: { dimmed?: boolean }) {
           </span>
           <span className="min-w-0 text-[10.5px] leading-[14px]">
             <span className="block font-semibold">Acme Prints</span>
-            Your order has shipped
+            {t('Your order has shipped')}
           </span>
         </div>
         <span className="absolute bottom-2 left-1/2 h-1 w-16 -translate-x-1/2 rounded-full bg-white/70" />
@@ -52,6 +54,7 @@ export function ShopPhone({ dimmed = false }: { dimmed?: boolean }) {
  * regions in `Anatomy` are measured on.
  */
 export function Shop() {
+  const t = useT()
   return (
     <div className="absolute inset-0 text-foreground" aria-hidden>
       {/* The browser: the shop itself. */}
@@ -72,9 +75,9 @@ export function Shop() {
           <span className="font-aeonik-pro text-[19px] font-medium tracking-[-0.03em]">
             Acme Prints
           </span>
-          <span className="text-muted-foreground">Shop</span>
-          <span className="text-muted-foreground">Artists</span>
-          <span className="text-muted-foreground">Framing</span>
+          <span className="text-muted-foreground">{t('Shop')}</span>
+          <span className="text-muted-foreground">{t('Artists')}</span>
+          <span className="text-muted-foreground">{t('Framing')}</span>
           <span className="ms-auto flex items-center gap-2.5">
             Paige
             <span className="flex size-8 items-center justify-center rounded-full bg-[#7c67fe] text-[11px] font-medium text-white">
@@ -102,17 +105,17 @@ export function Shop() {
           </div>
           <div className="flex min-w-0 flex-1 flex-col pt-2">
             <p className="font-aeonik-pro text-[30px] leading-[1.04] tracking-[-0.035em]">
-              One mountain, four skies
+              {t('One mountain, four skies')}
             </p>
             <p className="mt-3 text-[13px] leading-5 text-muted-foreground">
-              A set of four prints on heavy cotton paper.
+              {t('A set of four prints on heavy cotton paper.')}
             </p>
             <span className="mt-5 flex h-10 w-[176px] items-center justify-center rounded-lg bg-foreground text-[13px] font-medium text-background">
-              Buy the set, $148
+              {t('Buy the set, $148')}
             </span>
             <span className="mt-4 flex items-center gap-2 text-[13px]">
               <span className="size-2 rounded-full bg-[#3ecf9a]" />
-              12 people are looking at it
+              {t('12 people are looking at it')}
             </span>
           </div>
         </div>
@@ -127,7 +130,7 @@ export function Shop() {
                 className="h-[150px] w-full rounded-lg object-cover"
               />
               <p className="mt-2.5 flex justify-between text-[13px]">
-                <span>{print.name}</span>
+                <span>{t(print.name)}</span>
                 <span className="text-muted-foreground">{print.price}</span>
               </p>
             </div>
@@ -140,7 +143,7 @@ export function Shop() {
       {/* What the team sees. */}
       <div className={cn(PANEL, 'top-[96px] left-[850px] h-[124px] w-[212px]')}>
         <p className="flex items-baseline justify-between text-[12px] text-muted-foreground">
-          Visitors today
+          {t('Visitors today')}
           <span className="text-[17px] font-medium text-foreground tabular-nums">4,218</span>
         </p>
         <div className="mt-3 flex h-[56px] items-end gap-1.5">
@@ -158,8 +161,8 @@ export function Shop() {
       </div>
       <div className={cn(PANEL, 'top-[232px] left-[850px] h-[106px] w-[212px]')}>
         <p className="flex items-baseline justify-between text-[12px] text-muted-foreground">
-          Shop health
-          <span className="text-[13px] text-foreground">All good</span>
+          {t('Shop health')}
+          <span className="text-[13px] text-foreground">{t('All good')}</span>
         </p>
         <div className="mt-3.5 flex h-9 justify-between">
           {Array.from({ length: 26 }, (_, index) => (
@@ -172,8 +175,8 @@ export function Shop() {
       </div>
       <div className={cn(PANEL, 'top-[350px] left-[850px] h-[112px] w-[212px]')}>
         <p className="flex items-baseline justify-between text-[12px] text-muted-foreground">
-          Scraper
-          <span className="text-[13px] text-foreground">Denied</span>
+          {t('Scraper')}
+          <span className="text-[13px] text-foreground">{t('Denied')}</span>
         </p>
         <div className="mt-3 space-y-1.5 font-mono text-[11px] leading-4">
           <p className="flex justify-between">
@@ -189,8 +192,8 @@ export function Shop() {
           S
         </span>
         <span className="text-[12px] leading-[17px] text-muted-foreground">
-          <span className="block text-[14px] leading-5 text-foreground">Ready to merge</span>
-          Add gift wrapping
+          <span className="block text-[14px] leading-5 text-foreground">{t('Ready to merge')}</span>
+          {t('Add gift wrapping')}
         </span>
       </div>
     </div>

@@ -1,5 +1,7 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { createClientOnlyFn } from '@tanstack/react-start'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { useT } from '@/lib/i18n/translate'
 import { useInitPresenceActivity } from '@/lib/init/init-presence-context'
 import { buildInitExploringGlobeActivity } from '@/lib/init/init-presence-activity'
 import { INIT_GLOBE_SECTION_ID } from '@/lib/init/init-section-ids'
@@ -28,6 +30,7 @@ function InitGlobePresenceStats({
   isLive: boolean
   className?: string
 }) {
+  const t = useT()
   const countryCount = countries.length
   const developers =
     developerCount > 0
@@ -52,10 +55,10 @@ function InitGlobePresenceStats({
       <p className="text-[12px] tabular-nums text-foreground">
         {countryCount > 0 ? (
           <>
-            <span className="font-semibold">{countryCount.toLocaleString()}</span>
+            <span className="font-semibold"><Digits>{countryCount.toLocaleString('en-US')}</Digits></span>
             <span className="text-muted-foreground">
               {' '}
-              {countryCount === 1 ? 'country' : 'countries'}
+              {countryCount === 1 ? t('country') : t('countries')}
             </span>
           </>
         ) : null}
@@ -67,11 +70,11 @@ function InitGlobePresenceStats({
             <span className="font-semibold">
               {formatInitCappedCount(developers, developerCountCapped)}
             </span>
-            <span className="text-muted-foreground"> online</span>
+            <span className="text-muted-foreground"> {t('online')}</span>
           </>
         ) : null}
       </p>
-      {isLive ? <span className="sr-only">Live presence</span> : null}
+      {isLive ? <span className="sr-only">{t('Live presence')}</span> : null}
     </div>
   )
 }
@@ -134,6 +137,7 @@ export function InitGlobalCommunitySection({
   isLive,
   isAuthenticated,
 }: InitGlobalCommunitySectionProps) {
+  const t = useT()
   const { setTransientActivity } = useInitPresenceActivity()
   const globeActivity = buildInitExploringGlobeActivity()
 
@@ -157,18 +161,16 @@ export function InitGlobalCommunitySection({
           <div className="relative z-10 mx-auto flex w-full max-w-2xl flex-col items-center space-y-3 text-center">
             <div className="space-y-2">
               <h3 className="text-[15px] font-semibold text-foreground">
-                Developers joining from every corner of the world
+                {t('Developers joining from every corner of the world')}
               </h3>
               <p className="mx-auto max-w-xl text-[13px] leading-relaxed text-muted-foreground">
-                Init brings developers together to connect through a shared passion for
-                code and open source. Watch the globe light up as builders tune in live
-                from around the globe.
+                {t('Init brings developers together to connect through a shared passion for code and open source. Watch the globe light up as builders tune in live from around the globe.')}
               </p>
             </div>
 
             {!isAuthenticated ? (
               <p className="text-[12px] text-muted-foreground">
-                Sign in to share your location and appear on the globe.
+                {t('Sign in to share your location and appear on the globe.')}
               </p>
             ) : null}
           </div>

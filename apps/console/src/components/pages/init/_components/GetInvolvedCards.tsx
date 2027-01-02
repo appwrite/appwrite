@@ -1,4 +1,5 @@
 import type { Models } from '@appwrite.io/console'
+import { useT } from '@/lib/i18n/translate'
 import type { InitDisplayEvent } from '@/lib/init/types'
 import { useInitPresenceActivity } from '@/lib/init/init-presence-context'
 import { buildInitExploringActivity } from '@/lib/init/init-presence-activity'
@@ -31,6 +32,7 @@ function GetInvolvedCard({
 }: {
   item: InitDisplayEvent['getInvolved'][number]
 }) {
+  const t = useT()
   const { setTransientActivity } = useInitPresenceActivity()
   const resolved = useInitHref(item.href)
   const Icon = item.icon
@@ -49,9 +51,9 @@ function GetInvolvedCard({
         ) : null}
       </div>
       <div className="min-w-0 flex-1">
-        <p className="text-[13px] font-medium text-foreground">{item.title}</p>
+        <p className="text-[13px] font-medium text-foreground">{t(item.title)}</p>
         <p className="mt-0.5 text-[12px] text-muted-foreground">
-          {item.description}
+          {t(item.description)}
         </p>
       </div>
       {resolved ? (
@@ -97,6 +99,7 @@ function GetInvolvedCard({
 }
 
 export function GetInvolvedCards({ event, account }: GetInvolvedCardsProps) {
+  const t = useT()
   const isAuthenticated = Boolean(account)
   const items = event.getInvolved.map((item) =>
     resolveInvolvementItem(item, isAuthenticated),
@@ -112,7 +115,7 @@ export function GetInvolvedCards({ event, account }: GetInvolvedCardsProps) {
 
   return (
     <section id={INIT_GET_INVOLVED_SECTION_ID} className="space-y-4">
-      <h3 className="text-[15px] font-semibold text-foreground">{sectionTitle}</h3>
+      <h3 className="text-[15px] font-semibold text-foreground">{t(sectionTitle)}</h3>
 
       <div
         className={cn(

@@ -21,6 +21,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import type { RuntimeLogStream } from '@/lib/react-query/hooks/runtime-logs'
 import { normalizeRuntimeLogLevels } from '@/lib/runtime-log-filters'
@@ -183,7 +184,7 @@ export function RuntimeLogsToolbar({
               >
                 <span className="flex-1">{t(option.label)}</span>
                 <span className="text-[12px] text-muted-foreground tabular-nums">
-                  {levelCounts[option.value].toLocaleString()}
+                  {levelCounts[option.value].toLocaleString(getIntlLocale())}
                 </span>
               </DropdownMenuCheckboxItem>
             ))}

@@ -1,4 +1,5 @@
 import { useAuth } from '@/components/global/auth/RequireAuth'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -424,8 +425,8 @@ export function SchemaTablesSidebar({
                 )}
                 {selectedSchema && tablesTotal > visibleTables.length ? (
                   <p className="px-2 py-2 text-[11px] tabular-nums text-muted-foreground">
-                    Showing {visibleTables.length.toLocaleString()} of{' '}
-                    {tablesTotal.toLocaleString()} tables
+                    {t('Showing')} {visibleTables.length.toLocaleString(getIntlLocale())} {t('of')}{' '}
+                    {tablesTotal.toLocaleString(getIntlLocale())} {t('tables')}
                   </p>
                 ) : null}
               </div>

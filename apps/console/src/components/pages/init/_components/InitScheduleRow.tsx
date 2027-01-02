@@ -95,7 +95,7 @@ export function InitScheduleRow({
             inlineWhenWide ? 'sm:truncate' : 'truncate',
           )}
         >
-          {item.title}
+          {t(item.title)}
         </p>
         {showLive ? (
           <Badge variant="error" className="text-[10px] shrink-0">

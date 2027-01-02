@@ -30,6 +30,7 @@ import {
   RUNTIME_LOGS_TAIL_INTERVAL_MS,
   useRuntimeLogsFeed,
 } from '@/hooks/use-runtime-logs-feed'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import { useLocalizedDateFormat } from '@/lib/i18n/use-localized-date-format'
 import { useT } from '@/lib/i18n/translate'
@@ -724,13 +725,13 @@ export function RuntimeLogsView({
       ? null
       : filtering
         ? t('{shown} of {loaded} loaded lines')
-            .replace('{shown}', visible.length.toLocaleString())
-            .replace('{loaded}', loaded.toLocaleString())
+            .replace('{shown}', visible.length.toLocaleString(getIntlLocale()))
+            .replace('{loaded}', loaded.toLocaleString(getIntlLocale()))
         : loaded === 1
           ? t('1 line loaded')
           : t('{count} lines loaded').replace(
               '{count}',
-              loaded.toLocaleString(),
+              loaded.toLocaleString(getIntlLocale()),
             )
 
   return (

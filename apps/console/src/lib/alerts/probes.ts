@@ -4,6 +4,7 @@
  * how it reads their targets and results back.
  */
 
+import { localizeDigits } from '@/lib/i18n/currency'
 import { expectedValues } from '@/lib/appwrite/monitors'
 import type {
   Alert,
@@ -225,7 +226,7 @@ export function probeTarget(
 export function formatLatency(milliseconds: number): string {
   return milliseconds < 1000
     ? `${Math.round(milliseconds)} ms`
-    : `${parseFloat((milliseconds / 1000).toFixed(2))} s`
+    : localizeDigits(`${parseFloat((milliseconds / 1000).toFixed(2))} s`)
 }
 
 /** Header lines as `Name: value`, one per line, the way they are typed into the form. */

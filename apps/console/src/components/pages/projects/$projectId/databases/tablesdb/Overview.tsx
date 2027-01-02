@@ -846,7 +846,7 @@ export function Overview({
                           >
                             {t('Enable it in the Settings tab')}
                           </Link>{' '}
-                          to make it available to end users.
+                          {t('to make it available to end users.')}
                         </span>
                       </AlertDescription>
                     </Alert>

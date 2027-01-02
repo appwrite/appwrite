@@ -33,6 +33,7 @@ import { MCP_SERVER_NAME, MCP_SERVER_URL } from '@/lib/config/mcp'
 import { APPWRITE_AGENT_SKILLS_INSTALL } from '@/lib/seo/agent-discovery'
 import { cn } from '@/lib/utils'
 import { useI18n } from '@/lib/i18n'
+import { useT } from '@/lib/i18n/translate'
 
 type ProductToolsSectionProps = {
   productId: ProductId
@@ -241,6 +242,7 @@ function DeferredProductCodeExample({
 }
 
 export function ProductToolsSection({ productId }: ProductToolsSectionProps) {
+  const t = useT()
   const { catalog } = useI18n()
   const toolsCopy = catalog.website.products.tools
   const toolsContent = getProductToolsContent(productId)
@@ -272,7 +274,7 @@ export function ProductToolsSection({ productId }: ProductToolsSectionProps) {
                   {toolsCopy.developerExperienceTitle}
                 </p>
                 <p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">
-                  {codeExample.caption ?? toolsCopy.developerExperienceFallbackCaption}
+                  {codeExample.caption ? t(codeExample.caption) : toolsCopy.developerExperienceFallbackCaption}
                 </p>
               </div>
               <DeferredProductCodeExample

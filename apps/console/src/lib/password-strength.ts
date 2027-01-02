@@ -1,3 +1,4 @@
+import { translate } from '@/lib/i18n/translate'
 /**
  * Client-side helpers for project password strength policy (mirrors API validation).
  */
@@ -34,7 +35,11 @@ export function validatePasswordAgainstPolicy(
 
   if (password.length < policy.min) {
     failures.push(
-      `Password must be at least ${policy.min} characters (current: ${password.length})`,
+      translate(
+        'Password must be at least {min} characters (current: {length})',
+      )
+        .replace('{min}', String(policy.min))
+        .replace('{length}', String(password.length)),
     )
   }
   if (policy.uppercase && !/[A-Z]/.test(password)) {
@@ -93,7 +98,9 @@ export function checkStandardCompliance(
 
   if (policy.min < req.min) {
     reasons.push(
-      `Minimum length is ${req.min} characters; your policy sets ${policy.min}`,
+      translate('Minimum length is {min} characters; your policy sets {current}')
+        .replace('{min}', String(req.min))
+        .replace('{current}', String(policy.min)),
     )
   }
   if (req.uppercase && !policy.uppercase) {
@@ -112,7 +119,11 @@ export function checkStandardCompliance(
     const classCount = countCharacterClasses(policy)
     if (classCount < req.minCharacterClasses) {
       reasons.push(
-        `Standard requires at least ${req.minCharacterClasses} character types; your policy requires ${classCount}`,
+        translate(
+          'Standard requires at least {min} character types; your policy requires {current}',
+        )
+          .replace('{min}', String(req.minCharacterClasses))
+          .replace('{current}', String(classCount)),
       )
     }
   }

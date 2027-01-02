@@ -19,6 +19,7 @@ import {
   type UsageChartPoint,
 } from '@/lib/usage/usage-events-common'
 import { DEFAULT_USAGE_CHART_INTERVAL } from '@/lib/usage/chart-interval'
+import { localizeDigits } from '@/lib/i18n/currency'
 import {
   buildUsageResourceFilterQueries,
   DEDICATED_DATABASE_USAGE_RESOURCE_TYPE,
@@ -32,11 +33,11 @@ export {
 }
 
 export function formatDedicatedDatabasePercentTotal(value: number): string {
-  return `${value.toFixed(1)}%`
+  return `${localizeDigits(value.toFixed(1))}%`
 }
 
 export function formatDedicatedDatabasePercentValue(value: number): string {
-  return `${value.toFixed(1)}%`
+  return `${localizeDigits(value.toFixed(1))}%`
 }
 
 /** Instance storage used by a dedicated database (bytes). */

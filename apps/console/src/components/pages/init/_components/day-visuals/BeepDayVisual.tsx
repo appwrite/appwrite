@@ -1,4 +1,5 @@
 import { BellRing } from 'lucide-react'
+import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { InitDayCover } from './InitDayCover'
 
@@ -27,6 +28,7 @@ const PUSHES = [
  * brings every kind of project update, a monitor firing is only one of them.
  */
 export function BeepDayVisual() {
+  const t = useT()
   return (
     <InitDayCover
       headline="Your projects, in your pocket"
@@ -37,7 +39,7 @@ export function BeepDayVisual() {
         <div className="relative overflow-hidden rounded-[1.95em] bg-[radial-gradient(120%_70%_at_50%_0%,rgb(124_103_254/0.35),transparent_60%),linear-gradient(#1d1b26,#141317)] px-[0.7em] pb-[8em] pt-[0.9em]">
           <div className="mx-auto h-[1.1em] w-[4.6em] rounded-full bg-black" />
           <p className="mt-[1.2em] text-center text-[0.85em] text-white/60">
-            Thursday, December 3
+            {t('Thursday, December 3')}
           </p>
           <p className="text-center font-aeonik-pro text-[3.4em] leading-none tracking-tight text-white">
             9:41
@@ -58,13 +60,13 @@ export function BeepDayVisual() {
                   </span>
                   Beep
                   <span className="ms-auto normal-case tracking-normal">
-                    {push.time}
+                    {t(push.time)}
                   </span>
                 </p>
                 <p className="mt-[0.3em] text-[0.95em] font-medium text-white">
-                  {push.title}
+                  {t(push.title)}
                 </p>
-                <p className="text-[0.82em] text-white/60">{push.detail}</p>
+                <p className="text-[0.82em] text-white/60">{t(push.detail)}</p>
               </div>
             ))}
           </div>

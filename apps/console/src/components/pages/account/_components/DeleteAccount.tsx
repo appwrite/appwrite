@@ -22,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { TypeToConfirm } from '@/components/global/shared/TypeToConfirm'
 import { TeamAvatar } from '@/components/global/shared/Avatar'
 import { DeletionFeedback } from '@/components/global/shared/DeletionFeedback'
 import { WarningAlert } from '@/components/global/shared/WarningAlert'
@@ -393,11 +394,7 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
                 htmlFor="delete-account-confirmation"
                 className="text-[13px] text-muted-foreground"
               >
-                {t('Type')}{' '}
-                <span className="rounded bg-muted px-1.5 py-0.5 font-mono font-medium text-foreground">
-                  {confirmationValue}
-                </span>{' '}
-                {t('to confirm')}
+                <TypeToConfirm value={confirmationValue} />
               </label>
               <Input
                 id="delete-account-confirmation"

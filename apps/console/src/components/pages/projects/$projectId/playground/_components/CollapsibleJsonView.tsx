@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
 import { cn } from '@/lib/utils'
-import { useT } from '@/lib/i18n/translate'
+import { translate, useT } from '@/lib/i18n/translate'
 
 type JsonValue =
   | null
@@ -26,10 +26,10 @@ function tryParseJson(payload: string): JsonValue | null {
 
 function collapsedPreview(value: JsonValue[] | Record<string, JsonValue>): string {
   if (Array.isArray(value)) {
-    return `[${value.length} item${value.length === 1 ? '' : 's'}]`
+    return `[${value.length} ${translate(value.length === 1 ? 'item' : 'items')}]`
   }
   const keys = Object.keys(value)
-  return `{${keys.length} key${keys.length === 1 ? '' : 's'}}`
+  return `{${keys.length} ${translate(keys.length === 1 ? 'key' : 'keys')}}`
 }
 
 function primitiveClassName(value: JsonValue): string {

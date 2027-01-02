@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Upload, Loader2, FileArchive } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { closeDialogBeforeOverlayUnmount } from '@/lib/utils/overlay-lock'
 import { cn } from '@/lib/utils'
@@ -265,7 +266,7 @@ export function CreateManualDeploymentModal({
                   {file.name}
                 </span>
                 <span className="text-muted-foreground">
-                  ({(file.size / 1024).toFixed(1)} KB)
+                  ({localizeDigits((file.size / 1024).toFixed(1))} KB)
                 </span>
               </span>
             ) : (

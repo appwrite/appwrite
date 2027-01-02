@@ -14,7 +14,7 @@ export function ComingSoonView({ title, comingSoon }: ComingSoonViewProps) {
           <span className="text-xl">🚧</span>
         </div>
         <h2 className="mb-1.5 text-[15px] font-medium text-foreground">
-          {title}
+          {t(title)}
         </h2>
         <p className="text-[13px] text-muted-foreground">
           {comingSoon

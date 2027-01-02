@@ -1,6 +1,7 @@
 import { DatabaseType } from '@/lib/databases/database-type'
 import { stringifySpreadsheetCellValue } from '@/lib/spreadsheet-cell-formatting'
 import { isTableColumnStatusPending } from '@/lib/utils/database-columns'
+import { translate } from '@/lib/i18n/translate'
 
 export type RowCellValue = string | number | bigint | boolean | unknown[] | null
 
@@ -262,10 +263,10 @@ function validateNumericRange(
   if (type === 'bigint') return null
   const num = typeof value === 'bigint' ? Number(value) : value
   if (columnInfo.min !== undefined && num < columnInfo.min) {
-    return `Value must be at least ${columnInfo.min}`
+    return `${translate('Value must be at least')} ${columnInfo.min}`
   }
   if (columnInfo.max !== undefined && num > columnInfo.max) {
-    return `Value must be at most ${columnInfo.max}`
+    return `${translate('Value must be at most')} ${columnInfo.max}`
   }
   return null
 }
@@ -282,7 +283,7 @@ export function parseAndValidateInlineCellInput(
 
   if (isTextInlineFieldType(type) ? trimmed === '' : isEmptyDraft(raw)) {
     if (isRequired) {
-      return { ok: false, error: 'This field is required' }
+      return { ok: false, error: translate('This field is required') }
     }
     return { ok: true, value: null }
   }
@@ -294,7 +295,7 @@ export function parseAndValidateInlineCellInput(
   if (type === 'enum') {
     const options = getEnumOptions(columnInfo)
     if (options.length > 0 && !options.includes(trimmed)) {
-      return { ok: false, error: 'Select a valid option' }
+      return { ok: false, error: translate('Select a valid option') }
     }
     return { ok: true, value: trimmed }
   }
@@ -302,7 +303,7 @@ export function parseAndValidateInlineCellInput(
   if (type === 'integer' || type === 'int') {
     const n = parseInt(trimmed, 10)
     if (!Number.isFinite(n) || !/^-?\d+$/.test(trimmed)) {
-      return { ok: false, error: 'Enter a valid integer' }
+      return { ok: false, error: translate('Enter a valid integer') }
     }
     const rangeError = validateNumericRange(n, col, type)
     if (rangeError) return { ok: false, error: rangeError }
@@ -314,14 +315,14 @@ export function parseAndValidateInlineCellInput(
       const n = BigInt(trimmed)
       return { ok: true, value: n }
     } catch {
-      return { ok: false, error: 'Enter a valid bigint' }
+      return { ok: false, error: translate('Enter a valid bigint') }
     }
   }
 
   if (type === 'double' || type === 'float' || type === 'number') {
     const n = parseFloat(trimmed)
     if (!Number.isFinite(n)) {
-      return { ok: false, error: 'Enter a valid number' }
+      return { ok: false, error: translate('Enter a valid number') }
     }
     const rangeError = validateNumericRange(n, col, type)
     if (rangeError) return { ok: false, error: rangeError }
@@ -331,14 +332,14 @@ export function parseAndValidateInlineCellInput(
   if (isDateTimeInlineFieldType(type)) {
     const d = new Date(trimmed)
     if (Number.isNaN(d.getTime())) {
-      return { ok: false, error: 'Enter a valid date and time' }
+      return { ok: false, error: translate('Enter a valid date and time') }
     }
     return { ok: true, value: d.toISOString() }
   }
 
   if (type === 'email') {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      return { ok: false, error: 'Enter a valid email address' }
+      return { ok: false, error: translate('Enter a valid email address') }
     }
     return { ok: true, value: trimmed }
   }
@@ -348,7 +349,7 @@ export function parseAndValidateInlineCellInput(
       new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`)
       return { ok: true, value: trimmed }
     } catch {
-      return { ok: false, error: 'Enter a valid URL' }
+      return { ok: false, error: translate('Enter a valid URL') }
     }
   }
 
@@ -360,7 +361,7 @@ export function parseAndValidateInlineCellInput(
   ) {
     return {
       ok: false,
-      error: `Maximum length is ${col.size} characters`,
+      error: translate('Maximum length is {count} characters').replace('{count}', String(col.size)),
     }
   }
 
@@ -382,7 +383,7 @@ export function parseAndValidateInlineCellValue(
   if (isDateTimeInlineFieldType(type) && typeof value === 'string') {
     const d = new Date(value)
     if (Number.isNaN(d.getTime())) {
-      return { ok: false, error: 'Enter a valid date and time' }
+      return { ok: false, error: translate('Enter a valid date and time') }
     }
     return { ok: true, value: d.toISOString() }
   }

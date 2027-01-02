@@ -215,7 +215,7 @@ function SettingsLayoutShellContent({
           <SettingsSearchInput
             value={query}
             onChange={setQuery}
-            placeholder={searchPlaceholder}
+            placeholder={t(searchPlaceholder)}
           />
           <Select
             value={activeSectionId}
@@ -262,7 +262,7 @@ function SettingsLayoutShellContent({
           <SettingsSearchInput
             value={query}
             onChange={setQuery}
-            placeholder={searchPlaceholder}
+            placeholder={t(searchPlaceholder)}
           />
           {navItems.map((item, index) => {
             const Icon = item.icon
@@ -285,7 +285,7 @@ function SettingsLayoutShellContent({
                     onClick={() => onNavigateToSection(item.id)}
                   >
                     <Icon className="h-4 w-4 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate">
+                    <span className="line-clamp-2 min-w-0 flex-1 leading-tight">
                       {t(item.label)}
                     </span>
                     {item.endAdornment}
@@ -302,7 +302,7 @@ function SettingsLayoutShellContent({
                   className={className}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
-                  <span className="min-w-0 flex-1 truncate">{t(item.label)}</span>
+                  <span className="line-clamp-2 min-w-0 flex-1 leading-tight">{t(item.label)}</span>
                   {item.endAdornment}
                 </Link>
               </Fragment>

@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -70,7 +71,7 @@ function formatRange(
     return from === to ? from : `${from} → ${to}`
   }
   const format = (value: number) =>
-    value.toLocaleString(undefined, { maximumFractionDigits: 2 })
+    value.toLocaleString(getIntlLocale(), { maximumFractionDigits: 2 })
   const range =
     stats.min === stats.max
       ? format(stats.min)
@@ -113,7 +114,7 @@ function TypeDetails({ stats }: { stats: MongoSchemaTypeStats }) {
         stats.type !== 'array' &&
         stats.distinct > 0 ? (
           <span className="text-muted-foreground tabular-nums">
-            · {stats.distinct.toLocaleString()}
+            · {stats.distinct.toLocaleString(getIntlLocale())}
             {stats.distinctCapped ? '+' : ''}{' '}
             {stats.distinct === 1 ? t('distinct value') : t('distinct values')}
           </span>
@@ -122,12 +123,12 @@ function TypeDetails({ stats }: { stats: MongoSchemaTypeStats }) {
           <span className="text-muted-foreground tabular-nums">
             ·{' '}
             {stats.lengths.min === stats.lengths.max ? (
-              `${stats.lengths.min.toLocaleString()} ${t('items')}`
+              `${stats.lengths.min.toLocaleString(getIntlLocale())} ${t('items')}`
             ) : (
               <>
                 <bdi dir="ltr">
-                  {stats.lengths.min.toLocaleString()} →{' '}
-                  {stats.lengths.max.toLocaleString()}
+                  {stats.lengths.min.toLocaleString(getIntlLocale())} →{' '}
+                  {stats.lengths.max.toLocaleString(getIntlLocale())}
                 </bdi>{' '}
                 {t('items')}
               </>
@@ -151,7 +152,7 @@ function TypeDetails({ stats }: { stats: MongoSchemaTypeStats }) {
               {value.label}
               {value.count > 1 ? (
                 <span className="ms-1 text-muted-foreground">
-                  ×{value.count.toLocaleString()}
+                  ×{value.count.toLocaleString(getIntlLocale())}
                 </span>
               ) : null}
             </code>
@@ -357,7 +358,7 @@ export function MongoSchemaView({
               >
                 {t('Sample {count} documents').replace(
                   '{count}',
-                  item.toLocaleString(),
+                  item.toLocaleString(getIntlLocale()),
                 )}
               </SelectItem>
             ))}
@@ -430,12 +431,12 @@ export function MongoSchemaView({
             <p className="text-[12px] text-muted-foreground tabular-nums">
               {t('Analyzed {count} sampled documents').replace(
                 '{count}',
-                schema.data.sampled.toLocaleString(),
+                schema.data.sampled.toLocaleString(getIntlLocale()),
               )}{' '}
               ·{' '}
               {t('{count} top-level fields').replace(
                 '{count}',
-                schema.data.fields.length.toLocaleString(),
+                schema.data.fields.length.toLocaleString(getIntlLocale()),
               )}
             </p>
             <div className="overflow-hidden rounded-lg border border-border bg-card/50">

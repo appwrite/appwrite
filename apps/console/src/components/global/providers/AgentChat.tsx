@@ -90,6 +90,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { cn, truncateMiddle } from '@/lib/utils'
 import {
@@ -517,7 +519,7 @@ function formatAttachmentSize(size?: number): string | null {
     unitIndex += 1
   }
   const fractionDigits = value >= 10 || unitIndex === 0 ? 0 : 1
-  return `${value.toFixed(fractionDigits)} ${units[unitIndex]}`
+  return `${localizeDigits(value.toFixed(fractionDigits))} ${units[unitIndex]}`
 }
 
 /** Keep the extension visible when trimming long attachment names. */
@@ -1995,7 +1997,7 @@ function AssistantBubbleDebugControls({
               </p>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] tabular-nums text-purple-600 dark:text-purple-400">
-                  {particleSliderValue.toLocaleString()}
+                  {particleSliderValue.toLocaleString(getIntlLocale())}
                   {particleCountOverride == null ? ' (auto)' : ''}
                 </span>
                 <Button

@@ -44,7 +44,7 @@ export function FixWithAgentDropdown({
     const deeplink = generateAIChatDeeplink(ide, prompt)
     if (deeplink) {
       openAIChatDeeplink(deeplink)
-      toast.success(`Opening ${ide.name}...`)
+      toast.success(t('Opening {name}...').replace('{name}', ide.name))
     }
   }
 

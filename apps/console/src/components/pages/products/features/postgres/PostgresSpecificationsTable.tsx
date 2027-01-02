@@ -45,7 +45,7 @@ export function PostgresSpecificationsTable() {
                 className="border-b border-border hover:bg-transparent last:border-b-0"
               >
                 <TableCell className="px-4 py-3 text-[13px] font-medium text-foreground sm:px-6">
-                  {t(tier.label)}
+                  {tier.label}
                 </TableCell>
                 <TableCell className="px-4 py-3 text-[13px] text-muted-foreground sm:px-6">
                   {t(tier.cpu)}

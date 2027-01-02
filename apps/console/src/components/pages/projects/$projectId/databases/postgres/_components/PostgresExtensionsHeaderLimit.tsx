@@ -1,3 +1,4 @@
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useOrganizationPlan, usePostgresDatabaseExtensions } from '@/lib/react-query/hooks'
 import { useProject } from '@/lib/react-query/hooks/projects'
 import { cn } from '@/lib/utils'
@@ -7,6 +8,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { useT } from '@/lib/i18n/translate'
 
 type PostgresExtensionsHeaderLimitProps = {
   projectId: string
@@ -17,6 +19,7 @@ export function PostgresExtensionsHeaderLimit({
   projectId,
   databaseId,
 }: PostgresExtensionsHeaderLimitProps) {
+  const t = useT()
   const { project } = useProject(projectId)
   const { plan } = useOrganizationPlan(project?.teamId)
   const { installed, isLoading } = usePostgresDatabaseExtensions(
@@ -34,10 +37,10 @@ export function PostgresExtensionsHeaderLimit({
     usagePercent >= 90 ? 'critical' : usagePercent >= 75 ? 'warning' : 'normal'
 
   const tooltipText = isLoading
-    ? `This plan allows up to ${maxExtensions} database extensions.`
-    : `${installedCount} of ${maxExtensions} extensions are installed on this database.`
+    ? t('This plan allows up to {count} database extensions.').replace('{count}', String(maxExtensions))
+    : t('{used} of {limit} extensions are installed on this database.').replace('{used}', String(installedCount)).replace('{limit}', String(maxExtensions))
 
-  const inlineLabel = `${installedCount.toLocaleString()} / ${maxExtensions.toLocaleString()}`
+  const inlineLabel = `${installedCount.toLocaleString(getIntlLocale())} / ${maxExtensions.toLocaleString(getIntlLocale())}`
 
   return (
     <TooltipProvider delayDuration={200}>

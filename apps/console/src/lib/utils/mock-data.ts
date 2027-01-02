@@ -3,6 +3,7 @@ import type { Models } from '@appwrite.io/console'
 
 import { formatDecimalBytes } from '@/lib/utils/byte-display-unit'
 import type { CanonicalPlanId } from '@/lib/utils/plan-filter'
+import { localizeDigits } from '@/lib/i18n/currency'
 
 export interface Organization {
   $id: string
@@ -1087,10 +1088,10 @@ export function formatBytes(bytes: number | bigint): string {
 
 export function formatNumber(num: number): string {
   if (num >= 1000000) {
-    return (num / 1000000).toFixed(1) + 'M'
+    return localizeDigits((num / 1000000).toFixed(1)) + 'M'
   }
   if (num >= 1000) {
-    return (num / 1000).toFixed(1) + 'K'
+    return localizeDigits((num / 1000).toFixed(1)) + 'K'
   }
   return num.toString()
 }

@@ -342,8 +342,10 @@ export function PaymentMethods({
                         </p>
                         {pm.expiryMonth && pm.expiryYear && (
                           <p className="text-[12px] text-muted-foreground truncate">
-                            {t('Expires')}{' '}
-                            {formatCardExpiry(pm.expiryMonth, pm.expiryYear)}
+                            {t('Expires {date}').replace(
+                              '{date}',
+                              formatCardExpiry(pm.expiryMonth, pm.expiryYear),
+                            )}
                           </p>
                         )}
                       </div>
@@ -610,7 +612,7 @@ function PaymentMethodCard({
             </p>
             {isPrimary && (
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
-                {t('Primary')}
+                {t('Primary card')}
               </span>
             )}
             {isExpiringSoon && (
@@ -626,7 +628,10 @@ function PaymentMethodCard({
           </div>
           {method.expiryMonth && method.expiryYear && (
             <p className="mt-1.5 text-[12px] leading-4 text-muted-foreground">
-              {t('Expires')} {formatCardExpiry(method.expiryMonth, method.expiryYear)}
+              {t('Expires {date}').replace(
+                '{date}',
+                formatCardExpiry(method.expiryMonth, method.expiryYear),
+              )}
             </p>
           )}
           {errorMessage && (
@@ -693,7 +698,7 @@ function PaymentMethodCard({
               className="text-[13px]"
               onClick={() => onSetPrimary(method.$id)}
             >
-              <MenuItemContent icon={Star}>{t('Primary')}</MenuItemContent>
+              <MenuItemContent icon={Star}>{t('Primary card')}</MenuItemContent>
             </DropdownMenuItem>
           )}
           {((isPrimary && onReplacePrimary) ||

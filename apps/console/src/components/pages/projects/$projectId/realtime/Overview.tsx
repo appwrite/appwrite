@@ -9,6 +9,7 @@ import {
 import { RealtimeConcurrencyChart } from './charts/ConcurrencyChart'
 import { RealtimeMessagesChart } from './charts/MessagesChart'
 import { RealtimeChannelsChart } from './charts/ChannelsChart'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useRealtimeStats } from '@/lib/react-query/hooks/realtime'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
@@ -56,19 +57,19 @@ export function RealtimeOverviewKPIs({ projectId }: RealtimeOverviewProps) {
     return [
       {
         title: 'Connections',
-        value: stats.currentConnections.toLocaleString(),
+        value: stats.currentConnections.toLocaleString(getIntlLocale()),
         change: stats.connectionsChange,
         description: 'Concurrent connections',
       },
       {
         title: 'Messages',
-        value: `${stats.messagesPerMinute.toLocaleString()}/min`,
+        value: `${stats.messagesPerMinute.toLocaleString(getIntlLocale())}/min`,
         change: stats.messagesChange,
         description: 'Messages per minute',
       },
       {
         title: 'Channels',
-        value: stats.activeChannels.toLocaleString(),
+        value: stats.activeChannels.toLocaleString(getIntlLocale()),
         change: stats.channelsChange,
         description: 'Currently listened',
       },

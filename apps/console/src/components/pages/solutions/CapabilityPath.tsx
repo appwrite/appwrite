@@ -87,7 +87,7 @@ function DemoWindow({ group }: { group: SolutionCapabilityGroup }) {
         trailing={
           <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <ArtLiveDot className="size-1.5" />
-            {t('Live')}
+            {t('Online')}
           </span>
         }
       >

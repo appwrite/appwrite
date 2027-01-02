@@ -393,9 +393,9 @@ function ProductDatabasesSectionContent({
                                   className="gap-1.5 text-[11px] font-medium"
                                 >
                                   {db.backupPolicyCount && db.backupPolicyCount > 0
-                                    ? `${db.backupPolicyCount} ${db.backupPolicyCount === 1 ? 'policy' : 'policies'}`
+                                    ? `${db.backupPolicyCount} ${db.backupPolicyCount === 1 ? t('policy') : t('policies')}`
                                     : (db.backupPolicy as { name?: string } | null)
-                                        ?.name || 'Backup enabled'}
+                                        ?.name || t('Backup enabled')}
                                 </Badge>
                               ) : (
                                 <Badge

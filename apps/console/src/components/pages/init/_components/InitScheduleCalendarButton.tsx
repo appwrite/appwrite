@@ -13,6 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useT } from '@/lib/i18n/translate'
 import { CalendarPlus, Download } from 'lucide-react'
 
 export function InitScheduleCalendarButton({
@@ -22,13 +23,14 @@ export function InitScheduleCalendarButton({
   event: InitDisplayEvent
   item: LaunchEventScheduleItem
 }) {
+  const t = useT()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
           className="flex shrink-0 cursor-pointer items-center text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-          aria-label={`Add ${item.title} to calendar`}
+          aria-label={t('Add {title} to calendar').replace('{title}', t(item.title))}
         >
           <CalendarPlus className="size-3.5" aria-hidden />
         </button>

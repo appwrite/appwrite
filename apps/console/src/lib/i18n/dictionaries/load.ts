@@ -20,10 +20,14 @@ const loaders: Partial<
     import('@/lib/i18n/dictionaries/he').then((module) => module.heDictionary),
   ja: () =>
     import('@/lib/i18n/dictionaries/ja').then((module) => module.jaDictionary),
+  'pt-br': () =>
+    import('@/lib/i18n/dictionaries/pt-br').then(
+      (module) => module.ptBrDictionary,
+    ),
 }
 
 /**
- * he/ja dictionaries are ~3MB of source. Keep them out of the English
+ * Each dictionary is 1.5MB or more of source. Keep them out of the English
  * first-load graph so public pages do not parse unused translations (INP/LCP).
  */
 export function subscribeLanguageDictionaries(onStoreChange: () => void) {

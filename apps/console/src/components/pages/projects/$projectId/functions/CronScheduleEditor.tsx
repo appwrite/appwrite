@@ -25,7 +25,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { useT } from '@/lib/i18n/translate'
+import { translate, useT } from '@/lib/i18n/translate'
 
 type SchedulePreset =
   | 'disabled'
@@ -252,7 +252,10 @@ function validateCronExpression(cron: string): {
     if (parts[i] !== '*' && !patterns[i].test(parts[i])) {
       return {
         valid: false,
-        error: `Invalid value in ${['minute', 'hour', 'day', 'month', 'weekday'][i]} field`,
+        error: translate('Invalid value in {field} field').replace(
+          '{field}',
+          translate(['minute', 'hour', 'day', 'month', 'weekday'][i]),
+        ),
       }
     }
   }
@@ -288,28 +291,28 @@ export function formatCronExpression(cron: string): string {
 
   // Time
   if (hour === '*' && minute === '*') {
-    description = 'Every minute'
+    description = translate('Every minute')
   } else if (minuteInterval) {
     // Handle minute intervals (e.g., */5, */15, */30)
     const interval = minuteInterval[1]
-    description = `Every ${interval} minute${interval !== '1' ? 's' : ''}`
+    description = translate(interval !== '1' ? 'Every {count} minutes' : 'Every {count} minute').replace('{count}', interval)
   } else if (hourInterval) {
     // Handle hour intervals (e.g., */6, */12)
     const interval = hourInterval[1]
-    description = `Every ${interval} hour${interval !== '1' ? 's' : ''}`
+    description = translate(interval !== '1' ? 'Every {count} hours' : 'Every {count} hour').replace('{count}', interval)
   } else if (hour === '*' && minute !== '*') {
     const minuteNum = parseInt(minute, 10)
     if (!isNaN(minuteNum)) {
-      description = `Every hour at minute ${minuteNum}`
+      description = `${translate('Every hour at minute')} ${minuteNum}`
     } else {
-      description = `Every hour at minute ${minute}`
+      description = `${translate('Every hour at minute')} ${minute}`
     }
   } else if (hour !== '*' && minute === '*') {
     const hourNum = parseInt(hour, 10)
     if (!isNaN(hourNum)) {
-      description = `Every minute of hour ${hourNum}`
+      description = `${translate('Every minute of hour')} ${hourNum}`
     } else {
-      description = `Every minute of hour ${hour}`
+      description = `${translate('Every minute of hour')} ${hour}`
     }
   } else if (hour !== '*' && minute !== '*') {
     const hourNum = parseInt(hour, 10)
@@ -318,21 +321,21 @@ export function formatCronExpression(cron: string): string {
       const period = hourNum >= 12 ? 'PM' : 'AM'
       const displayHour =
         hourNum === 0 ? 12 : hourNum > 12 ? hourNum - 12 : hourNum
-      description = `At ${displayHour}:${minuteNum.toString().padStart(2, '0')} ${period}`
+      description = `${translate('At')} ${displayHour}:${minuteNum.toString().padStart(2, '0')} ${period}`
     } else {
       // Fallback for complex expressions
-      description = `At ${hour}:${minute}`
+      description = `${translate('At')} ${hour}:${minute}`
     }
   }
 
   // Day
   if (day !== '*') {
-    description += ` on day ${day}`
+    description += ` ${translate('on day')} ${day}`
   }
 
   // Month
   if (month !== '*') {
-    description += ` of month ${month}`
+    description += ` ${translate('of month')} ${month}`
   }
 
   // Weekday
@@ -348,7 +351,7 @@ export function formatCronExpression(cron: string): string {
     ]
     const dayIndex = parseInt(weekday, 10)
     if (dayIndex >= 0 && dayIndex < 7) {
-      description += ` on ${dayNames[dayIndex]}`
+      description += ` ${translate(`on ${dayNames[dayIndex]}`)}`
     }
   }
 

@@ -13,7 +13,7 @@ import {
 } from '@/components/global/shared/ChartXAxis'
 import { ChartSeriesDot } from '@/components/global/shared/ChartSeriesDot'
 import { Skeleton } from '@/components/ui/skeleton'
-import { formatLocalizedDate } from '@/lib/i18n/date-format'
+import { formatLocalizedDate, getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
@@ -189,7 +189,7 @@ function TooltipRow({
         {label}
       </span>
       <span className="text-foreground tabular-nums">
-        {value.toLocaleString()}
+        {value.toLocaleString(getIntlLocale())}
       </span>
     </div>
   )

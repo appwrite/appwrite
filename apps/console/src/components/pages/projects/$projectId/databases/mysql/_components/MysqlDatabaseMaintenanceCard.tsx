@@ -175,8 +175,9 @@ function MaintenanceScheduleSummary({
             {t('In UTC')}
           </p>
           <p className="mt-1 text-[14px] font-medium text-foreground">
-            {t('Scheduled every')} {preview.utcDayLabel} {t('starting at')}{' '}
-            {preview.utcTimeLabel}
+            {t('Scheduled every {day} starting at {time}')
+              .replace('{day}', preview.utcDayLabel)
+              .replace('{time}', preview.utcTimeLabel)}
           </p>
         </div>
 
@@ -185,8 +186,9 @@ function MaintenanceScheduleSummary({
             {t('In your local time')} ({preview.timeZoneLabel})
           </p>
           <p className="mt-1 text-[14px] font-medium text-foreground">
-            {t('Scheduled every')} {preview.localDayLabel} {t('starting at')}{' '}
-            {preview.localTimeLabel}
+            {t('Scheduled every {day} starting at {time}')
+              .replace('{day}', preview.localDayLabel)
+              .replace('{time}', preview.localTimeLabel)}
           </p>
         </div>
       </div>

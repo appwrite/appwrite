@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
+import { useT } from '@/lib/i18n/translate'
 
 const PublicVideoPlayer = lazy(() => import('./PublicVideoPlayer'))
 
@@ -26,7 +27,8 @@ export function VideoPlayerDialog({
   onOpenChange,
   video,
 }: VideoPlayerDialogProps) {
-  const dialogTitle = video?.title.trim() || 'Video'
+  const t = useT()
+  const dialogTitle = video?.title.trim() || t('Video')
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

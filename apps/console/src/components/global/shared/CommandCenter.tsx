@@ -959,7 +959,7 @@ export function CommandCenter({
         items.push({
           id: `db-${dbId}`,
           label: (db as { name: string }).name,
-          description: `Database · ${dbId}`,
+          description: `${t('Database')} · ${dbId}`,
           icon: Database,
           kind: 'action',
           select: () => {
@@ -974,8 +974,8 @@ export function CommandCenter({
       projectUsers.forEach((user) => {
         items.push({
           id: `user-${user.$id}`,
-          label: user.name || user.email || 'Unknown',
-          description: `User · ${user.email || 'No email'}`,
+          label: user.name || user.email || t('Unknown'),
+          description: `${t('User')} · ${user.email || t('No email')}`,
           icon: Users,
           kind: 'action',
           select: () => {
@@ -992,7 +992,7 @@ export function CommandCenter({
         items.push({
           id: `team-${team.id}`,
           label: team.name,
-          description: `Team · ${team.id}`,
+          description: `${t('Team')} · ${team.id}`,
           icon: Building2,
           kind: 'action',
           select: () => {
@@ -1009,7 +1009,7 @@ export function CommandCenter({
         items.push({
           id: `bucket-${bucket.$id}`,
           label: bucket.name,
-          description: `Bucket · ${bucket.$id}`,
+          description: `${t('Bucket')} · ${bucket.$id}`,
           icon: Folder,
           kind: 'action',
           select: () => {
@@ -1026,7 +1026,7 @@ export function CommandCenter({
         items.push({
           id: `fn-${fn.$id}`,
           label: fn.name,
-          description: `Function · ${fn.runtime || 'unknown'}`,
+          description: `${t('Function')} · ${fn.runtime || t('unknown')}`,
           icon: Zap,
           kind: 'action',
           select: () => {
@@ -1153,7 +1153,7 @@ export function CommandCenter({
           id: `project-${project.$id}`,
           label: formatProjectNameForDisplay(project.name),
           description: features.multiRegion
-            ? `Project · ${project.region || 'unknown'}`
+            ? `${t('Project')} · ${project.region || t('unknown')}`
             : 'Project',
           icon: FolderOpen,
           kind: 'action',
@@ -1194,6 +1194,7 @@ export function CommandCenter({
     onNavigate,
     onNavigateToResource,
     onOpenChange,
+    t,
   ])
 
   useEffect(() => {
@@ -1761,7 +1762,7 @@ export function CommandCenter({
                       <div className="flex-1">
                         <p className="text-[13px] font-medium">{fn.name}</p>
                         <p className="text-[11px] text-muted-foreground group-data-[selected=true]:text-foreground/80">
-                          {fn.runtime || 'unknown'}
+                          {fn.runtime || t('unknown')}
                         </p>
                       </div>
                       <span
@@ -1856,7 +1857,7 @@ export function CommandCenter({
                           </p>
                           <p className="text-[11px] text-muted-foreground group-data-[selected=true]:text-foreground/80">
                             {tabIndex >= 0
-                              ? `${t('Tab')} ${tabIndex + 1}`
+                              ? t('Tab {number}').replace('{number}', String(tabIndex + 1))
                               : t('Query tab')}
                           </p>
                         </div>

@@ -7,6 +7,7 @@ import {
   Tooltip,
 } from 'recharts'
 import { useParams } from '@tanstack/react-router'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import type { OverviewChartTabId } from '@/lib/overview-chart-tabs'
@@ -216,7 +217,7 @@ const CustomTooltip = ({
   const t = useT()
   if (active && payload && payload.length) {
     const data = payload[0].payload
-    const format = formatValue ?? ((value: number) => value.toLocaleString())
+    const format = formatValue ?? ((value: number) => value.toLocaleString(getIntlLocale()))
 
     if (
       metric === 'bandwidth' &&

@@ -197,7 +197,9 @@ export function CLISection({
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              {option.label}
+              {option.label === 'Install script'
+                ? t('Install script')
+                : option.label}
             </button>
           ))}
         </div>

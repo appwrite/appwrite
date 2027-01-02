@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { WafRuleAction } from '@appwrite.io/console'
 import { Area, AreaChart, ResponsiveContainer, Tooltip, YAxis } from 'recharts'
 import { Button } from '@/components/ui/button'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   DEFAULT_USAGE_CHART_INTERVAL,
   useFirewallRules,
@@ -189,7 +190,7 @@ export function ResourceFirewallCard({
   const rulesLabel =
     rulesTotal === 1
       ? t('1 rule')
-      : t('{count} rules').replace('{count}', rulesTotal.toLocaleString())
+      : t('{count} rules').replace('{count}', rulesTotal.toLocaleString(getIntlLocale()))
 
   return (
     <div className="relative overflow-hidden rounded-xl border border-border bg-card/50">
@@ -249,7 +250,7 @@ export function ResourceFirewallCard({
             />
             <MiniStat
               label={t('Rules')}
-              value={rulesLoading ? null : rulesTotal.toLocaleString()}
+              value={rulesLoading ? null : rulesTotal.toLocaleString(getIntlLocale())}
             />
           </div>
         </div>

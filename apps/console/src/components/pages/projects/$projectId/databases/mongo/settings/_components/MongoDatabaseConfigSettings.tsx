@@ -49,6 +49,7 @@ import { getDedicatedDatabaseGaugeHeadline } from '@/lib/usage/dedicated-databas
 import { formatCompactBytes } from '@/lib/usage/format-metric'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { cn } from '@/lib/utils'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import {
   DatabaseClusterPreview,
@@ -1189,7 +1190,7 @@ export function MongoDatabaseStorageCard({
                 formatCompactBytes(storageLimitBytes),
               )}
               {storageUsagePercent != null
-                ? ` · ${storageUsagePercent.toFixed(1)}%`
+                ? ` · ${localizeDigits(storageUsagePercent.toFixed(1))}%`
                 : null}
             </span>
           ) : null}

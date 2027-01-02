@@ -32,6 +32,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import {
@@ -158,7 +159,7 @@ export function SubtitleCuePanel({
             onCheckedChange={setIssuesOnly}
             aria-label={t('Only cues with issues')}
           />
-          {t('Issues')}
+          {t('Subtitle issues')}
           <span className="tabular-nums">({issueCount})</span>
         </label>
         <Tooltip>
@@ -367,7 +368,7 @@ function CueInspector({
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.75fr)] gap-2">
         <TimestampInput
           id={`${idPrefix}subtitle-cue-start`}
-          label={t('Start')}
+          label={t('Start time')}
           value={cue.start}
           invalid={invalidTiming}
           onChange={(start) => onChange({ start }, `start:${cue.id}`)}
@@ -376,7 +377,7 @@ function CueInspector({
         />
         <TimestampInput
           id={`${idPrefix}subtitle-cue-end`}
-          label={t('End')}
+          label={t('End time')}
           value={cue.end}
           invalid={invalidTiming}
           onChange={(end) => onChange({ end }, `end:${cue.id}`)}
@@ -418,7 +419,7 @@ function CueInspector({
               'text-amber-600 dark:text-amber-400',
           )}
         >
-          {t('{value} chars/sec').replace('{value}', cps.toFixed(1))}
+          {t('{value} chars/sec').replace('{value}', localizeDigits(cps.toFixed(1)))}
         </span>
         <span
           className={cn(

@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ChartSeriesDot } from '@/components/global/shared/ChartSeriesDot'
-import { formatLocalizedDate } from '@/lib/i18n/date-format'
+import { formatLocalizedDate, getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
 import { getUsageCategoryLinkProps } from '@/lib/usage/usage-breakdown-links'
@@ -102,7 +102,7 @@ export function MessageDeliveriesCard({
             {expiredDays
               ? t(
                   'This message was sent more than {days} days ago, longer than your plan keeps usage.',
-                ).replace('{days}', expiredDays.toLocaleString())
+                ).replace('{days}', expiredDays.toLocaleString(getIntlLocale()))
               : t("Couldn't load deliveries")}
           </p>
         </div>

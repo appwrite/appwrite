@@ -5,6 +5,8 @@
 
 import type { LucideIcon } from 'lucide-react'
 import { AlertTriangle, Wrench } from 'lucide-react'
+import { getReaderLocale } from '@/lib/i18n/date-format'
+import { translate } from '@/lib/i18n/translate'
 
 export type CloudStatusState = 'degraded' | 'downtime' | 'maintenance'
 
@@ -75,17 +77,19 @@ export function formatLocalMaintenanceWindow(
   const hasValidEndDate =
     endDate !== undefined && !Number.isNaN(endDate.getTime())
 
-  const dateFormatter = new Intl.DateTimeFormat(undefined, {
+  const dateFormatter = new Intl.DateTimeFormat(getReaderLocale(), {
     month: 'short',
     day: 'numeric',
   })
-  const timeFormatter = new Intl.DateTimeFormat(undefined, {
+  const timeFormatter = new Intl.DateTimeFormat(getReaderLocale(), {
     hour: 'numeric',
     minute: '2-digit',
   })
 
   if (!hasValidEndDate) {
-    return `Starts ${dateFormatter.format(startDate)} at ${timeFormatter.format(startDate)} local time.`
+    return `${translate('Starts {date} at {time} local time')
+      .replace('{date}', dateFormatter.format(startDate))
+      .replace('{time}', timeFormatter.format(startDate))}.`
   }
 
   const isSameDay =
@@ -94,10 +98,10 @@ export function formatLocalMaintenanceWindow(
     startDate.getDate() === endDate.getDate()
 
   if (isSameDay) {
-    return `${dateFormatter.format(startDate)}, ${timeFormatter.format(startDate)} - ${timeFormatter.format(endDate)} local time.`
+    return `${dateFormatter.format(startDate)}, ${timeFormatter.format(startDate)} - ${timeFormatter.format(endDate)} ${translate('local time')}.`
   }
 
-  return `${dateFormatter.format(startDate)}, ${timeFormatter.format(startDate)} - ${dateFormatter.format(endDate)}, ${timeFormatter.format(endDate)} local time.`
+  return `${dateFormatter.format(startDate)}, ${timeFormatter.format(startDate)} - ${dateFormatter.format(endDate)}, ${timeFormatter.format(endDate)} ${translate('local time')}.`
 }
 
 /**
@@ -108,16 +112,16 @@ export function formatStatusAffectedRegionsLine(
   regionCodes: string[],
 ): string | undefined {
   if (allRegionsAffected) {
-    return 'All regions are affected.'
+    return translate('All regions are affected.')
   }
   const codes = regionCodes.filter(Boolean)
   if (codes.length === 0) {
     return undefined
   }
   if (codes.length === 1) {
-    return `Affected region: ${codes[0]}.`
+    return `${translate('Affected region:')} ${codes[0]}.`
   }
-  return `Affected regions: ${codes.join(', ')}.`
+  return `${translate('Affected regions:')} ${codes.join(', ')}.`
 }
 
 export interface StatusBannerCopyOptions {

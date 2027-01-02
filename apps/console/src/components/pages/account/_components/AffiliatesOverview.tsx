@@ -32,6 +32,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { formatLocalizedDate } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
@@ -78,7 +79,7 @@ function formatRate(numerator: number, denominator: number): string | null {
   if (denominator <= 0) return null
   const rate = (numerator / denominator) * 100
   if (!Number.isFinite(rate)) return null
-  return `${rate.toFixed(rate >= 10 ? 0 : 1)}%`
+  return `${localizeDigits(rate.toFixed(rate >= 10 ? 0 : 1))}%`
 }
 
 function sumMetric(

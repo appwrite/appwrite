@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { FileText, Lock } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
@@ -60,7 +61,7 @@ export function StorageEncryptionVisual() {
                 {file.name}
               </span>
               <span dir="ltr" className="ms-auto shrink-0 font-mono text-[10px] text-muted-foreground">
-                {file.size}
+                <Digits>{file.size}</Digits>
               </span>
             </ArtPanel>
           ))}

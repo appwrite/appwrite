@@ -149,8 +149,12 @@ export function OAuth2AppKeysCard({
               </h3>
               {!isLoading && sorted.length > 0 ? (
                 <Badge variant="info" className="text-[10px] shrink-0">
-                  {sorted.length}
-                  {hasMore ? '+' : ''} {t('active')}
+                  {sorted.length === 1 && !hasMore
+                    ? t('1 active key')
+                    : t('{count} active keys').replace(
+                        '{count}',
+                        `${sorted.length}${hasMore ? '+' : ''}`,
+                      )}
                 </Badge>
               ) : null}
             </div>

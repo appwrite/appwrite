@@ -48,6 +48,7 @@ import { useUsageFilters } from './usage-filters-context'
 import { useUsageChartBrushSelect } from '@/hooks/use-usage-chart-brush'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useProjectPremiumGeo } from '@/hooks/use-project-premium-geo'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { splitUsageBreakdownEntries } from '@/lib/usage/usage-resources-breakdown'
 import { UsageBreakdownDrawer } from './_components/UsageBreakdownDrawer'
@@ -184,9 +185,9 @@ function RequestsChartCard({
   const formattedTotal = formatRequestsTotal(total)
   const changeLabel =
     changePercent > 0
-      ? `+${changePercent}%`
+      ? `+${localizeDigits(String(changePercent))}%`
       : changePercent < 0
-        ? `${changePercent}%`
+        ? `${localizeDigits(String(changePercent))}%`
         : '0%'
   const threshold = useUsageChartThreshold({
     metric: 'network.requests',

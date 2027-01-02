@@ -12,6 +12,7 @@ import { IdInput } from '@/components/ui/id-input'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Upload, X, AlertTriangle } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import type { Models } from '@appwrite.io/console'
 import { formatDecimalBytes, toByteCount } from '@/lib/utils/byte-display-unit'
@@ -92,10 +93,10 @@ export function UploadFileDialog({
       bucket?.maximumFileSize &&
       fileToValidate.size > toByteCount(bucket.maximumFileSize)
     ) {
-      const maxSizeMB = (
+      const maxSizeMB = localizeDigits((
         toByteCount(bucket.maximumFileSize) /
         (1000 * 1000)
-      ).toFixed(2)
+      ).toFixed(2))
       return `${t('File size exceeds maximum of')} ${maxSizeMB} MB`
     }
 

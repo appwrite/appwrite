@@ -79,7 +79,7 @@ function MagicUrlPage() {
       setErrorMessage(
         error instanceof AppwriteException
           ? error.message
-          : t('The magic URL is invalid or has expired.'),
+          : 'The magic URL is invalid or has expired.',
       )
     },
   })
@@ -110,7 +110,7 @@ function MagicUrlPage() {
     if (hasTriggeredConfirm.current || isLoading) return
     if (!params) {
       hasTriggeredConfirm.current = true
-      setErrorMessage(t('The magic URL is missing required parameters.'))
+      setErrorMessage('The magic URL is missing required parameters.')
       return
     }
     // A real account is never replaced without asking.
@@ -138,7 +138,14 @@ function MagicUrlPage() {
   return (
     <MagicUrlLoginCard
       // The prompt shows its own sign-out error; an automatic switch has none.
-      errorMessage={errorMessage ?? (needsSwitchConfirm ? null : switchError)}
+      errorMessage={
+        // Set before the dictionary loads, so translate it here
+        errorMessage
+          ? t(errorMessage)
+          : needsSwitchConfirm
+            ? null
+            : switchError
+      }
       switchAccount={
         needsSwitchConfirm && account
           ? {

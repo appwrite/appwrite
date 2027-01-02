@@ -1251,4 +1251,8 @@ export const heVideosDictionary: Record<string, string> = {
     'מבקרים יקבלו כאן שגיאה. אתם יכולים לצפות כי אתם חברי הפרויקט.',
   'Open access settings': 'פתיחת הגדרות הגישה',
   'Failed to download thumbnails': 'הורדת התמונות הממוזערות נכשלה',
+  'Subtitle language':
+    'שפת הכתוביות',
+  'Subtitle issues':
+    'בעיות בכתוביות',
 }

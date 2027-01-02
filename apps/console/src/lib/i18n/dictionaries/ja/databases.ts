@@ -2332,4 +2332,13 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Operations per second handled by this database instance.': 'このデータベースインスタンスが処理する1秒あたりの操作数。',
   'No operation metrics for this date range': 'この期間の操作メトリクスはありません',
   'You can have up to {count} tabs open. Close one to open another.': 'タブは最大 {count} 個まで開けます。別のタブを開くには、いずれかを閉じてください。',
+  'Format query': 'クエリをフォーマット',
+  'Tab {number}': 'タブ {number}',
+  'Scheduled every {day} starting at {time}': '毎週{day} {time} 開始',
+  '{name} policy has been created':
+    '{name} ポリシーを作成しました',
+  '{algorithm} indexes take longer to build than B-tree.':
+    '{algorithm} インデックスは B-tree よりビルドに時間がかかります。',
+  'Actual time':
+    '実測時間',
 }

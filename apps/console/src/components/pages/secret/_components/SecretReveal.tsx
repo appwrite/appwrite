@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { AppwriteWordmark } from '@/components/global/shared/AppwriteWordmark'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import {
@@ -74,7 +75,7 @@ export function SecretReveal({ content }: { content: SecretVariantContent }) {
           >
             <dt className="text-[13px] text-muted-foreground">{t(stat.label)}</dt>
             <dd className="font-aeonik-pro text-[40px] leading-none tracking-tight text-foreground tabular-nums sm:text-[52px]">
-              <bdi>{stat.value}</bdi>
+              <bdi><Digits>{stat.value}</Digits></bdi>
             </dd>
           </div>
         ))}

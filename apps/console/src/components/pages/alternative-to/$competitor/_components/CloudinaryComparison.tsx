@@ -22,6 +22,7 @@ import {
 import { IntegrationHubSection } from './IntegrationHub'
 import { OpenSourceSection } from './OpenSource'
 import { PlatformBreadthSection } from './PlatformBreadth'
+import { Dollars } from '@/components/global/shared/Dollars'
 
 const SOURCE_IMAGE = '/images/blog/introducing-autogravity/original.avif'
 /** Where the subject sits in the source image, used to mimic gravity=auto. */
@@ -345,7 +346,7 @@ function PriceTags() {
           {t('Cloudinary Plus')}
         </p>
         <p className="mt-4 font-aeonik-pro text-[40px] leading-none text-foreground/80" dir="ltr">
-          $89<span className="text-[14px] text-muted-foreground">/mo</span>
+          <Dollars amount={89} /><span className="text-[14px] text-muted-foreground">{t('/mo')}</span>
         </p>
         <p className="mt-1.5 text-[12px] text-muted-foreground">{t('Billed yearly, $99 month to month')}</p>
         <ul className="mt-6 space-y-3 border-t border-border pt-5 text-[13px]">
@@ -372,7 +373,7 @@ function PriceTags() {
           {t('Appwrite Pro')}
         </p>
         <p className="mt-4 font-aeonik-pro text-[40px] leading-none text-foreground" dir="ltr">
-          $25<span className="text-[14px] text-muted-foreground">/mo</span>
+          <Dollars amount={25} /><span className="text-[14px] text-muted-foreground">{t('/mo')}</span>
         </p>
         <p className="mt-1.5 text-[12px] text-muted-foreground">{t('Starting price, pay as you go above it')}</p>
         <ul className="mt-6 space-y-3 border-t border-border pt-5 text-[13px]">

@@ -172,10 +172,11 @@ function CostLine({
   /** Shown instead of an amount when the line cost is zero (e.g. None, Off). */
   zeroLabel?: string
 }) {
+  const t = useT()
   const isUnset = amount <= 0 && zeroLabel !== undefined
   const display = isUnset
     ? zeroLabel
-    : `${formatCurrency(amount, currency)}/mo`
+    : `${formatCurrency(amount, currency)}${t('/mo')}`
 
   return (
     <div
@@ -364,7 +365,9 @@ export function CreateDatabaseSummary({
             ) : backupPoliciesLabel ? (
               <span className="font-medium">{backupPoliciesLabel}</span>
             ) : (
-              <span className="text-muted-foreground">{t('None')}</span>
+              <span className="text-muted-foreground">
+                {t('No policies')}
+              </span>
             )}
           </InlineRow>
         )}

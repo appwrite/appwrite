@@ -22,6 +22,7 @@ import {
   breakdownLeadingIconFrameClass,
 } from '../../usage/_components/UsageBreakdownRows'
 import { formatNumber } from './format'
+import { useT } from '@/lib/i18n/translate'
 
 const ROW_LINK_CLASS =
   'flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100'
@@ -81,6 +82,7 @@ export function BreakdownRow({
   /** Render the label in a monospace face (paths, hostnames). */
   mono?: boolean
 }) {
+  const t = useT()
   return (
     // Fixed height (BREAKDOWN_ROW_HEIGHT_PX) so panels can reserve an exact
     // body height and never shift when tabs or data change.
@@ -155,7 +157,7 @@ export function BreakdownRow({
             onClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => event.stopPropagation()}
             title={hrefTitle ?? href}
-            aria-label={`Open ${href} in a new window`}
+            aria-label={t('Open {url} in a new window').replace('{url}', href)}
             className={ROW_LINK_CLASS}
           >
             <ExternalLink className="h-3 w-3" />

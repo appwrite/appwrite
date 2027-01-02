@@ -20,6 +20,11 @@ type ChatMessage = {
   content: ReactNode
 }
 
+function ChatText({ children }: { children: string }) {
+  const t = useT()
+  return <>{t(children)}</>
+}
+
 const CHAT_MESSAGES: ChatMessage[] = [
   {
     id: 'walter-1',
@@ -39,7 +44,7 @@ const CHAT_MESSAGES: ChatMessage[] = [
     isReply: true,
     content: (
       <>
-        Hey Walter! Is this the message you get{' '}
+        <ChatText>Hey Walter! Is this the message you get</ChatText>{' '}
         <BlogPageAnchor
           href="/blog/post/cors-error"
           className={CHAT_LINK_CLASS}
@@ -67,11 +72,11 @@ const CHAT_MESSAGES: ChatMessage[] = [
     isReply: true,
     content: (
       <>
-        You should be able to debug this with a few steps. Just follow this blog:{' '}
+        <ChatText>You should be able to debug this with a few steps. Just follow this blog:</ChatText>{' '}
         <BlogPageAnchor href="/blog/post/cors-error" className={CHAT_LINK_CLASS}>
           /blog/post/cors-error
         </BlogPageAnchor>
-        . Let me know if this helps 🙂
+        <ChatText>. Let me know if this helps 🙂</ChatText>
       </>
     ),
   },
@@ -111,7 +116,7 @@ function ChatBubble({ message }: { message: ChatMessage }) {
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span className={INCOMING_NAME_CLASS}>{message.name}</span>
-              <time className={INCOMING_TIME_CLASS}>{message.time}</time>
+              <time className={INCOMING_TIME_CLASS}>{t(message.time)}</time>
             </div>
             <p className={INCOMING_BODY_CLASS}>
               {typeof message.content === 'string' ? t(message.content) : message.content}

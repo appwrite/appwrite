@@ -183,7 +183,7 @@ export function MysqlConnectionDrawer({
       open={open}
       onOpenChange={onOpenChange}
       title={t('Connection details')}
-      description={`Details for connection PID ${connection.pid}`}
+      description={`${t('Details for connection PID')} ${connection.pid}`}
       maxWidth="sm:max-w-xl"
       side="right"
       contentClassName="overflow-hidden"

@@ -9,6 +9,7 @@ import {
   Volume2,
 } from 'lucide-react'
 import { ArtChip, ArtPanel, riseStyle } from '@/components/pages/products/_components/ArtParts'
+import { Digits } from '@/components/global/shared/Dollars'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
@@ -74,7 +75,7 @@ function QualityPanel() {
               </span>
             ) : null}
           </span>
-          <bdi className="shrink-0 text-[12px] tabular-nums text-white/45">{level.bitrate}</bdi>
+          <bdi className="shrink-0 text-[12px] tabular-nums text-white/45"><Digits>{level.bitrate}</Digits></bdi>
         </div>
       ))}
     </div>

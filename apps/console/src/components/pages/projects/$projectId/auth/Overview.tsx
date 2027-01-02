@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   useOrganizationScopes,
   useProject,
@@ -36,8 +37,8 @@ const LIST_TOTAL_LIMIT = 5000
 
 function formatListTotal(total: number) {
   return total >= LIST_TOTAL_LIMIT
-    ? `${LIST_TOTAL_LIMIT.toLocaleString()}+`
-    : total.toLocaleString()
+    ? `${LIST_TOTAL_LIMIT.toLocaleString(getIntlLocale())}+`
+    : total.toLocaleString(getIntlLocale())
 }
 
 export function Overview({
@@ -115,14 +116,14 @@ export function Overview({
           {
             label: t('Auth methods'),
             value: t('{enabled} of {total}')
-              .replace('{enabled}', enabledMethods.length.toLocaleString())
-              .replace('{total}', authMethods.length.toLocaleString()),
+              .replace('{enabled}', enabledMethods.length.toLocaleString(getIntlLocale()))
+              .replace('{total}', authMethods.length.toLocaleString(getIntlLocale())),
             hint: providerIds
               ? providerIds.length === 1
                 ? t('1 social provider')
                 : t('{count} social providers').replace(
                     '{count}',
-                    providerIds.length.toLocaleString(),
+                    providerIds.length.toLocaleString(getIntlLocale()),
                   )
               : undefined,
           },

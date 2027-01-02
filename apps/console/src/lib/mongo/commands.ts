@@ -15,6 +15,7 @@ import {
   type EJson,
   type EJsonObject,
 } from './ejson'
+import { translate } from '@/lib/i18n/translate'
 
 export type MongoCommand = Record<string, unknown>
 
@@ -110,21 +111,27 @@ export function assertMongoExecutionCommand(command: MongoCommand): void {
   if (!isMongoExecutionCommand(name)) {
     throw new MongoCommandUnavailableError(
       name,
-      `The Console can't run \`${name}\`. Connect to the database directly to run it.`,
+      translate(
+        "The Console can't run {name}. Connect to the database directly to run it.",
+      ).replace('{name}', `\`${name}\``),
     )
   }
   const reserved = Object.keys(command).find((key) => key.startsWith('$'))
   if (reserved) {
     throw new MongoCommandUnavailableError(
       name,
-      `Commands run against this database only, so \`${reserved}\` can't be set.`,
+      translate(
+        "Commands run against this database only, so {name} can't be set.",
+      ).replace('{name}', () => `\`${reserved}\``),
     )
   }
   const stage = refusedStage(command.pipeline)
   if (stage) {
     throw new MongoCommandUnavailableError(
       name,
-      `The Console can't run the \`${stage}\` stage. Connect to the database directly to run it.`,
+      translate(
+        "The Console can't run the {name} stage. Connect to the database directly to run it.",
+      ).replace('{name}', () => `\`${stage}\``),
     )
   }
 }
@@ -1010,7 +1017,9 @@ export function explainCommand(command: MongoCommand): MongoCommand {
     default:
       throw new MongoCommandUnavailableError(
         name,
-        `Only find, aggregate, count and distinct can be explained from the Console, not \`${name}\`.`,
+        translate(
+          'Only find, aggregate, count and distinct can be explained from the Console, not {name}.',
+        ).replace('{name}', `\`${name}\``),
       )
   }
 }

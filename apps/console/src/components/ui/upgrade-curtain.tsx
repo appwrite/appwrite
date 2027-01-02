@@ -134,7 +134,7 @@ export function UpgradeCurtain({
                 {resolvedTitle}
               </h4>
               <p className="text-[10px] @[200px]:text-[11px] @[250px]:text-[12px] @[300px]:text-[13px] text-muted-foreground line-clamp-1 @[300px]:line-clamp-2 leading-tight">
-                {message}
+                {t(message)}
               </p>
             </div>
 

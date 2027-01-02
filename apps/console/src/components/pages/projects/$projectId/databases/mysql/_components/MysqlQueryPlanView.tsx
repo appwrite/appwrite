@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import type { DedicatedDatabaseQueryExplanation } from '@/lib/databases/dedicated-engine'
 import { Loader2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -60,6 +61,7 @@ function PlanNodeRow({
   node: MysqlQueryPlanNode
   depth?: number
 }) {
+  const t = useT()
   const isDetail = node.variant === 'detail'
 
   if (isDetail) {
@@ -109,7 +111,7 @@ function PlanNodeRow({
                   className="inline-flex items-center gap-1.5 rounded-md bg-muted/40 px-2 py-1 text-[11px] text-muted-foreground"
                 >
                   <span className="font-medium uppercase tracking-wide">
-                    {metric.label}
+                    {t(metric.label)}
                   </span>
                   <span className="tabular-nums text-foreground/90">
                     {metric.value}
@@ -182,9 +184,9 @@ export function MysqlQueryPlanView({
             <SqlQueryPlanModeDescription mode={planMode} />
             <p className="mt-2 text-[12px] text-muted-foreground">
               <span className="tabular-nums text-foreground/90">
-                {nodeCount.toLocaleString()}
+                {nodeCount.toLocaleString(getIntlLocale())}
               </span>{' '}
-              step{nodeCount === 1 ? '' : 's'}
+              {nodeCount === 1 ? t('step') : t('steps')}
             </p>
           </div>
           <ToggleGroup

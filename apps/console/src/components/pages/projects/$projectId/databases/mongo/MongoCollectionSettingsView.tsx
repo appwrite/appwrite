@@ -27,6 +27,8 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { ConfirmNameDialog } from '@/components/global/shared/ConfirmNameDialog'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { formatBinaryBytes } from '@/lib/utils/byte-display-unit'
@@ -146,12 +148,12 @@ function operations(
   t: (text: string) => string,
 ): string {
   const ops = stat?.ops ?? 0
-  const count = `${ops.toLocaleString()} ${ops === 1 ? t('operation') : t('operations')}`
+  const count = `${ops.toLocaleString(getIntlLocale())} ${ops === 1 ? t('operation') : t('operations')}`
   if (!stat || ops === 0) return count
   const micros = stat.latencyMicros / ops
   const latency =
     micros >= 1000
-      ? `${(micros / 1000).toFixed(1)} ms`
+      ? `${localizeDigits((micros / 1000).toFixed(1))} ms`
       : `${Math.round(micros)} µs`
   return `${count} · ${t('{latency} average').replace('{latency}', latency)}`
 }
@@ -160,7 +162,7 @@ function typeLabel(
   info: MongoCollectionInfo,
   t: (text: string) => string,
 ): string {
-  if (info.type === 'view') return t('View')
+  if (info.type === 'view') return 'View'
   if (info.type === 'timeseries') return t('Time series')
   if (info.options.capped === true) return t('Capped collection')
   if (isEJsonObject(info.options.clusteredIndex))
@@ -196,8 +198,8 @@ function ValidateResult({ reply }: { reply: EJsonObject }) {
           </span>
         )}
         <span className="text-muted-foreground tabular-nums">
-          {(numberValue(reply.nrecords) ?? 0).toLocaleString()} {t('documents')}{' '}
-          · {(numberValue(reply.nIndexes) ?? 0).toLocaleString()}{' '}
+          {(numberValue(reply.nrecords) ?? 0).toLocaleString(getIntlLocale())} {t('documents')}{' '}
+          · {(numberValue(reply.nIndexes) ?? 0).toLocaleString(getIntlLocale())}{' '}
           {t('indexes checked')}
         </span>
       </div>
@@ -448,7 +450,7 @@ export function MongoCollectionSettingsView({
                     value={
                       statsData?.count === null || !statsData
                         ? '-'
-                        : statsData.count.toLocaleString()
+                        : statsData.count.toLocaleString(getIntlLocale())
                     }
                   />
                   <Detail
@@ -473,7 +475,7 @@ export function MongoCollectionSettingsView({
                     value={
                       statsData?.nindexes === null || !statsData
                         ? '-'
-                        : statsData.nindexes.toLocaleString()
+                        : statsData.nindexes.toLocaleString(getIntlLocale())
                     }
                   />
                   <Detail
@@ -555,7 +557,7 @@ export function MongoCollectionSettingsView({
                   value={
                     statsData.collectionScans === null
                       ? '-'
-                      : statsData.collectionScans.toLocaleString()
+                      : statsData.collectionScans.toLocaleString(getIntlLocale())
                   }
                 />
               </div>

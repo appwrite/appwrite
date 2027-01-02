@@ -16,6 +16,7 @@ import {
   type UsageChartInterval,
 } from '@/lib/usage/chart-interval'
 import { AlertCircle } from 'lucide-react'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -24,7 +25,10 @@ import {
   OVERVIEW_CHART_HEIGHT,
   overviewChartPanelErrorClass,
 } from '../../overview/chart-panel'
-import { USAGE_CHART_RESPONSIVE_CONTAINER_PROPS } from '@/lib/usage/chart-layout'
+import {
+  USAGE_CHART_RESPONSIVE_CONTAINER_PROPS,
+  USAGE_CHART_Y_AXIS_WIDTH,
+} from '@/lib/usage/chart-layout'
 import {
   UsageChartXAxis,
   UsageChartYAxis,
@@ -226,9 +230,9 @@ export function UsageTimeSeriesChartCard({
   const formattedTotal = formatTotal(total)
   const changeLabel =
     changePercent > 0
-      ? `+${changePercent}%`
+      ? `+${localizeDigits(String(changePercent))}%`
       : changePercent < 0
-        ? `${changePercent}%`
+        ? `${localizeDigits(String(changePercent))}%`
         : '0%'
   const threshold = useUsageChartThreshold({
     metric: monitorMetric,
@@ -384,6 +388,11 @@ export function UsageTimeSeriesChartCard({
                       chartInterval={chartInterval}
                     />
                     <UsageChartYAxis
+                      // Amounts such as `$0.00040` need more than the default.
+                      width={Math.max(
+                        USAGE_CHART_Y_AXIS_WIDTH,
+                        yAxisTickFormatter(axisMax).length * 6 + 8,
+                      )}
                       tickFormatter={yAxisTickFormatter}
                       {...threshold.yAxis}
                     />

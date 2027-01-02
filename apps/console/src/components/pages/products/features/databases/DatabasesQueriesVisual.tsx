@@ -7,6 +7,7 @@ import {
   ArtToken as T,
   riseStyle,
 } from '@/components/pages/products/_components/ArtParts'
+import { Digits } from '@/components/global/shared/Dollars'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
@@ -200,7 +201,7 @@ export function DatabasesQueriesVisual() {
           <div>
             <p className="text-[11px] font-medium text-foreground">{t('Bulk operations')}</p>
             <p dir="ltr" className="font-mono text-[10px] text-muted-foreground">
-              upsertRows · 1,000
+              upsertRows · <Digits>1,000</Digits>
             </p>
           </div>
         </ArtPanel>

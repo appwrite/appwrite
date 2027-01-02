@@ -37,6 +37,7 @@ import {
   PROJECT_ENVIRONMENT_DOT_CLASS,
   projectEnvironmentId,
 } from '@/lib/project-environments'
+import { TypeToConfirm } from '@/components/global/shared/TypeToConfirm'
 import { ConfirmNameDialog } from '@/components/global/shared/ConfirmNameDialog'
 import { closeDialogBeforeOverlayUnmount } from '@/lib/utils/overlay-lock'
 import { MCPSection } from '@/components/pages/projects/$projectId/shared/MCPSection'
@@ -462,7 +463,10 @@ export function ProjectSettingsOverview({
       const serviceLabel =
         PROJECT_SERVICES.find((item) => item.id === service)?.label ?? service
       toast.success(
-        `${t(serviceLabel)} ${status ? t('service has been enabled') : t('service has been disabled')}`,
+        (status
+          ? t('{name} service has been enabled')
+          : t('{name} service has been disabled')
+        ).replace('{name}', t(serviceLabel)),
       )
 
       setServicesFromProjectResponse(response)
@@ -540,11 +544,10 @@ export function ProjectSettingsOverview({
       }
 
       toast.success(
-        `${protocolConfig?.label || t('Protocol')} ${
-          variables.status
-            ? t('protocol has been enabled')
-            : t('protocol has been disabled')
-        }`,
+        (variables.status
+          ? t('{name} protocol has been enabled')
+          : t('{name} protocol has been disabled')
+        ).replace('{name}', protocolConfig?.label || t('Protocol')),
       )
     },
     onError: (error: Error, variables) => {
@@ -1454,13 +1457,7 @@ function DeleteProjectSection({
                   )}
                 </div>
                 <label className="text-[13px] text-muted-foreground">
-                  {t('Type')}{' '}
-                  {project && (
-                    <span className="font-mono font-medium text-foreground bg-muted px-1.5 py-0.5 rounded">
-                      {project.name}
-                    </span>
-                  )}{' '}
-                  {t('to confirm')}
+                  <TypeToConfirm value={project?.name} />
                 </label>
                 <Input
                   value={deleteConfirmation}

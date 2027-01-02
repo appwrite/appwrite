@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Check, Gauge } from 'lucide-react'
 import {
   ArtPanel,
@@ -76,7 +77,7 @@ export function MonitorsAlertVisual() {
                     : 'text-foreground',
                 )}
               >
-                {tile.value}
+                <Digits>{tile.value}</Digits>
               </p>
               <p className="text-[10px] text-muted-foreground">
                 {t(tile.note)}
@@ -149,7 +150,7 @@ export function MonitorsAlertVisual() {
                   </span>
                   {step.time ? (
                     <span dir="ltr" className="shrink-0 text-muted-foreground">
-                      {step.time}
+                      {t(step.time)}
                     </span>
                   ) : null}
                 </span>

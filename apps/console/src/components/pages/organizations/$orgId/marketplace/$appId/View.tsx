@@ -9,6 +9,7 @@ import { MarkdownContent } from '@/components/global/shared/MarkdownContent'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { ConsoleLayout } from '@/components/global/layout/ConsoleLayout'
 import { OrganizationBillingHeaderBanners } from '@/components/global/shared/OrganizationBillingHeaderBanners'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { resolveAppLogoDisplayUrl } from '@/lib/appwrite/apps-logo'
 import { mapAppToMarketplaceApp } from '@/lib/marketplace/map-app'
 import {
@@ -195,7 +196,7 @@ export function View({ initialData }: ViewProps = {}) {
                             ? t('1 install')
                             : t('{count} installs').replace(
                                 '{count}',
-                                mapped.installs.toLocaleString(),
+                                mapped.installs.toLocaleString(getIntlLocale()),
                               )}
                         </span>
                       </>

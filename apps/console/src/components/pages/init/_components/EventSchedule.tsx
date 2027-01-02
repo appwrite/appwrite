@@ -4,6 +4,7 @@ import { isLaunchEventDayLocked } from '@/lib/init/types'
 import { scrollToInitDayCard } from '@/lib/init/scroll-to-day-card'
 import { useInitPresenceActivity } from '@/lib/init/init-presence-context'
 import { buildInitDayPreviewActivity } from '@/lib/init/init-presence-day-activity'
+import { useT, type Translator } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { InitDayCountdown } from './InitDayCountdown'
@@ -17,11 +18,15 @@ const CARD_SHELL =
  * the full month would wrap beside the Live badge. A named day ("One more
  * thing") is its name alone.
  */
-function scheduleDayHeading(day: LaunchEventDayView, compact: boolean): string {
-  if (day.label) return day.label
-  if (!compact) return `Day ${day.day} · ${day.dateLabel}`
+function scheduleDayHeading(
+  day: LaunchEventDayView,
+  compact: boolean,
+  t: Translator,
+): string {
+  if (day.label) return t(day.label)
+  if (!compact) return `${t(`Day ${day.day}`)} · ${t(day.dateLabel)}`
   const [month = '', date = ''] = day.dateLabel.split(' ')
-  return `Day ${day.day} · ${month.slice(0, 3)} ${date}`
+  return `${t(`Day ${day.day}`)} · ${t(`${month.slice(0, 3)} ${date}`)}`
 }
 
 /** One column per day: five for a launch week, six with "One more thing". */
@@ -48,6 +53,7 @@ function LockedScheduleDayCard({
   fullWidth?: boolean
   compact?: boolean
 }) {
+  const t = useT()
   const { setTransientActivity } = useInitPresenceActivity()
 
   return (
@@ -66,11 +72,11 @@ function LockedScheduleDayCard({
     >
       <div className="flex items-start justify-between gap-2">
         <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          {scheduleDayHeading(day, compact)}
+          {scheduleDayHeading(day, compact, t)}
         </p>
         <Lock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </div>
-      <p className="mt-3 text-[13px] font-medium text-muted-foreground">Coming soon</p>
+      <p className="mt-3 text-[13px] font-medium text-muted-foreground">{t('Coming soon')}</p>
       <InitDayCountdown
         event={event}
         dayNumber={day.day}
@@ -79,7 +85,7 @@ function LockedScheduleDayCard({
       />
       {day.surprise ? null : (
         <p className="mt-2 text-[12px] leading-normal text-muted-foreground/80">
-          Unlocks on {day.dateLabel}
+          {t('Unlocks on {date}').replace('{date}', t(day.dateLabel))}
         </p>
       )}
     </button>
@@ -99,6 +105,7 @@ function ScheduleDayCard({
   fullWidth?: boolean
   compact?: boolean
 }) {
+  const t = useT()
   const { setTransientActivity } = useInitPresenceActivity()
 
   return (
@@ -123,11 +130,11 @@ function ScheduleDayCard({
     >
       <div className="flex items-start justify-between gap-2">
         <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          {scheduleDayHeading(day, compact)}
+          {scheduleDayHeading(day, compact, t)}
         </p>
         {!isRecapMode && day.isLive ? (
           <Badge variant="error" className="text-[10px] shrink-0">
-            Live
+            {t('Live')}
           </Badge>
         ) : null}
       </div>
@@ -137,17 +144,17 @@ function ScheduleDayCard({
       <h4 className="mt-3 min-h-[2lh] text-[15px] font-semibold leading-tight text-foreground">
         {day.title.startsWith('Introducing ') ? (
           <>
-            <span className="block">Introducing</span>
+            <span className="block">{t('Introducing')}</span>
             <span className="block">
-              {day.title.slice('Introducing '.length)}
+              {t(day.title.slice('Introducing '.length))}
             </span>
           </>
         ) : (
-          day.title
+          t(day.title)
         )}
       </h4>
       <p className="mt-3 min-h-[2lh] line-clamp-2 text-[12px] leading-normal text-muted-foreground">
-        {day.description}
+        {t(day.description)}
       </p>
     </button>
   )
@@ -192,12 +199,13 @@ function DayPickerCard({
 }
 
 export function EventSchedule({ event, fullWidth = false }: EventScheduleProps) {
+  const t = useT()
   if (event.days.length === 0) {
     return (
       <div className={CARD_SHELL}>
         <div className="px-6 py-8 text-center">
           <p className="text-[13px] text-muted-foreground">
-            The schedule will be announced closer to the event.
+            {t('The schedule will be announced closer to the event.')}
           </p>
         </div>
       </div>

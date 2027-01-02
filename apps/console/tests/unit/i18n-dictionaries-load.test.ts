@@ -18,4 +18,13 @@ describe('language dictionaries', () => {
     expect(translateText('Error', 'he')).toBe('שגיאה')
     expect(translateText('Error', 'en')).toBe('Error')
   })
+
+  test('brazilian portuguese translates after the dictionary chunk loads', async () => {
+    const dictionary = await ensureLanguageDictionary('pt-br')
+    expect(dictionary?.Error).toBe('Erro')
+    expect(translateText('Error', 'pt-br')).toBe('Erro')
+    expect(translateText('Not a known string', 'pt-br')).toBe(
+      'Not a known string',
+    )
+  })
 })

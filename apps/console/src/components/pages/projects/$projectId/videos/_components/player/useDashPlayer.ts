@@ -1,3 +1,4 @@
+import { translate } from '@/lib/i18n/translate'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import shaka from 'shaka-player'
 import { playbackFatalMessage } from '@/lib/videos/embed-player-errors'
@@ -249,7 +250,7 @@ function buildAudioTracks(
 ): StreamTrackInfo[] {
   return tracks.map((track, id) => ({
     id,
-    name: track.label || track.originalLanguage || `Track ${id}`,
+    name: track.label || track.originalLanguage || `${translate('Track')} ${id}`,
     lang: track.originalLanguage ?? undefined,
     default: track.primary,
   }))

@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { format } from 'date-fns'
 import { WafRuleAction } from '@appwrite.io/console'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   FIREWALL_PASSED_CHART_COLOR,
   FIREWALL_RATE_LIMIT_STRATEGIES,
@@ -33,7 +34,7 @@ const AXIS_Y = 34
 const MAX_DOTS_SHOWN = 6
 
 function formatCount(value: number): string {
-  return Math.max(0, Math.round(value)).toLocaleString()
+  return Math.max(0, Math.round(value)).toLocaleString(getIntlLocale())
 }
 
 /** Deterministic PRNG so a render's scatter is stable across re-renders. */

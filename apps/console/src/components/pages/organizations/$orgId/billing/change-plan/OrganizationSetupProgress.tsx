@@ -1,6 +1,6 @@
 import { Check, Loader2 } from '@/lib/icons'
 import { cn } from '@/lib/utils'
-import { useT } from '@/lib/i18n/translate'
+import { translate, useT } from '@/lib/i18n/translate'
 import type { DowngradeDeletionStep } from '@/lib/billing/downgrade-deletion-steps'
 
 export type OrganizationSetupPhase =
@@ -86,7 +86,7 @@ function buildSteps(state: OrganizationSetupProgressState): SetupStep[] {
       steps.push({
         phase: 'updating-plan',
         label: 'Updating plan',
-        description: `Applying your ${planLabel} plan changes.`,
+        description: translate('Applying your {plan} plan changes.').replace('{plan}', planLabel),
       })
     }
 
@@ -114,9 +114,9 @@ function buildSteps(state: OrganizationSetupProgressState): SetupStep[] {
       description:
         mode === 'create'
           ? organizationName
-            ? `Setting up ${organizationName} and your billing profile.`
+            ? translate('Setting up {name} and your billing profile.').replace('{name}', organizationName)
             : 'Setting up your workspace and billing profile.'
-          : `Applying your ${planLabel} plan changes.`,
+          : translate('Applying your {plan} plan changes.').replace('{plan}', planLabel),
     },
   ]
 
@@ -156,7 +156,7 @@ function buildSteps(state: OrganizationSetupProgressState): SetupStep[] {
     steps.push({
       phase: 'activating',
       label: 'Activating plan',
-      description: `Enabling ${planLabel} features for your organization.`,
+      description: translate('Enabling {plan} features for your organization.').replace('{plan}', planLabel),
     })
   }
 

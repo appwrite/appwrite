@@ -31,6 +31,7 @@ import {
 import { IntegrationHubSection } from './IntegrationHub'
 import { OpenSourceSection } from './OpenSource'
 import { PlatformBreadthSection } from './PlatformBreadth'
+import { Digits } from '@/components/global/shared/Dollars'
 
 /* -------------------------------------------------------------------------------------------------
  * Example ladder (illustrative bitrates, not Appwrite defaults)
@@ -96,7 +97,7 @@ function LadderVisual() {
                 />
               </span>
               <span dir="ltr" className="text-end font-mono text-[10px] tabular-nums text-muted-foreground">
-                {(profile.kbps / 1000).toFixed(1)} Mbps
+                <Digits>{(profile.kbps / 1000).toFixed(1)}</Digits> Mbps
               </span>
             </li>
           ))}
@@ -249,7 +250,7 @@ function LadderPlayground() {
                   />
                 </span>
                 <span dir="ltr" className="text-end font-mono text-[11px] tabular-nums text-muted-foreground">
-                  {(profile.kbps / 1000).toFixed(1)} Mbps
+                  <Digits>{(profile.kbps / 1000).toFixed(1)}</Digits> Mbps
                 </span>
               </button>
             )

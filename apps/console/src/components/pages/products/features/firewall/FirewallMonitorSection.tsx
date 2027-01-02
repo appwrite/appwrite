@@ -3,6 +3,7 @@
 import { useMemo } from 'react'
 import { subHours } from 'date-fns'
 import { ArrowUpRight } from 'lucide-react'
+import { Digits } from '@/components/global/shared/Dollars'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { FirewallTrafficChart } from '@/components/pages/projects/$projectId/firewall/_components/FirewallTrafficChart'
 import { OVERVIEW_CHART_HEIGHT } from '@/components/pages/projects/$projectId/overview/chart-panel'
@@ -13,6 +14,7 @@ import {
   sortFirewallTrafficSeriesByValueAsc,
   type FirewallTrafficSeriesKey,
 } from '@/lib/firewall/traffic-series'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { formatLocalizedDate } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import type { FirewallTrafficPoint } from '@/lib/usage/firewall-events'
@@ -93,7 +95,9 @@ function MetricTile({
       </p>
       <div className="mt-1 flex items-baseline gap-x-2">
         <span dir="ltr" className="font-aeonik-pro text-[22px] leading-none tracking-tight tabular-nums text-foreground">
-          {typeof value === 'number' ? value.toLocaleString() : value}
+          <Digits>
+            {typeof value === 'number' ? value.toLocaleString('en-US') : value}
+          </Digits>
         </span>
         {change !== undefined ? (
           <span
@@ -143,7 +147,7 @@ export function FirewallMonitorSection() {
 
   const blockRate =
     totalRequests > 0
-      ? (((totals.denied + totals.rateLimited) / totalRequests) * 100).toFixed(1)
+      ? localizeDigits((((totals.denied + totals.rateLimited) / totalRequests) * 100).toFixed(1))
       : '0.0'
 
   const metrics = [
@@ -164,7 +168,7 @@ export function FirewallMonitorSection() {
         >
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <span dir="ltr" className="font-aeonik-pro text-[32px] leading-none tracking-tight tabular-nums text-foreground">
-              {totalRequests.toLocaleString()}
+              <Digits>{totalRequests.toLocaleString('en-US')}</Digits>
             </span>
             <span className="text-[13px] text-muted-foreground">{t('requests')}</span>
             <span className="text-[12px] font-medium tabular-nums text-emerald-600 dark:text-emerald-400">

@@ -470,7 +470,9 @@ export function TemplateConfigView({
               {t('Variables')}
             </span>
             <span className="text-[12px] text-foreground">
-              {variables.length} {t('configured')}
+              {variables.length === 1
+                ? t('1 configured')
+                : t('{count} configured').replace('{count}', String(variables.length))}
               {template.variables?.length
                 ? ` · ${template.variables.length} ${t('in template')}`
                 : ''}

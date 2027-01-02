@@ -8,6 +8,7 @@ import {
   type ProductEmptyStateStep,
 } from '@/components/global/shared/ProductEmptyState'
 import { Button } from '@/components/ui/button'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { VideoTermHint } from './VideoTermHint'
@@ -77,7 +78,7 @@ function RenditionsVisual() {
                   />
                 </div>
                 <span className="flex items-center gap-1.5 text-muted-foreground">
-                  {rendition.bitrate}
+                  {localizeDigits(rendition.bitrate)}
                   {ready ? (
                     <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                   ) : (

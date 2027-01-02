@@ -1,3 +1,4 @@
+import { translate } from '@/lib/i18n/translate'
 import type { Models } from '@appwrite.io/console'
 import type { DateRange } from 'react-day-picker'
 import {
@@ -129,9 +130,9 @@ export function formatActivityLogRetentionLabel(days: number): string {
   const hoursExact = days * 24
   if (hoursExact < 24) {
     const hours = Math.max(1, Math.round(hoursExact))
-    return hours === 1 ? '1 hour' : `${hours} hours`
+    return hours === 1 ? '1 hour' : translate('{count} hours').replace('{count}', String(hours))
   }
 
   const wholeDays = Math.max(1, Math.round(days))
-  return wholeDays === 1 ? '1 day' : `${wholeDays} days`
+  return wholeDays === 1 ? '1 day' : translate('{count} days').replace('{count}', String(wholeDays))
 }

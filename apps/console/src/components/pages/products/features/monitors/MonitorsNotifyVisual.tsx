@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Bell, Check } from 'lucide-react'
 import { AppwriteMark } from '@/components/pages/alternative-to/$competitor/_components/ComparisonParts'
 import {
@@ -28,10 +29,10 @@ export function MonitorsNotifyVisual() {
               dir="ltr"
               className="block truncate text-[11.5px] font-semibold text-foreground"
             >
-              [Firing] Egress spike · storefront-prod
+              {t('[Firing] Egress spike · storefront-prod')}
             </span>
             <span className="block text-[10px] text-muted-foreground">
-              Appwrite · 9:23 AM
+              {t('Appwrite · 9:23 AM')}
             </span>
           </span>
         </div>
@@ -51,7 +52,7 @@ export function MonitorsNotifyVisual() {
                 dir="ltr"
                 className="text-[15px] font-semibold text-rose-600 dark:text-rose-400"
               >
-                6.2 GB
+                <Digits>6.2 GB</Digits>
               </p>
               <p className="text-[9.5px] text-muted-foreground">
                 {t('Summed over 1 hour')}
@@ -114,11 +115,11 @@ export function MonitorsNotifyVisual() {
         className="product-hero-rise w-full border-border bg-background shadow-[0_16px_40px_-20px_rgb(0_0_0/0.35)] sm:ms-[6%] sm:w-[80%] dark:bg-card"
         style={riseStyle(640)}
         title={
-          <span dir="ltr">[Critical] Egress spike on storefront-prod</span>
+          <span dir="ltr">{t('[Critical] Egress spike on storefront-prod')}</span>
         }
         body={
           <span dir="ltr">
-            6.2 GB &gt; 5 GB · storefront-prod · Acme Inc · Frankfurt
+            <Digits>6.2 GB &gt; 5 GB · storefront-prod · Acme Inc · Frankfurt</Digits>
           </span>
         }
         time="just now"

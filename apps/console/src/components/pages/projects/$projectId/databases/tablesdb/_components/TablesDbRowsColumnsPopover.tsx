@@ -557,7 +557,7 @@ export function TablesDbRowsColumnsPopover({
                         isHidden ? 'bg-background' : 'bg-muted/20',
                         isDragging && 'opacity-40',
                       )}
-                      aria-label={`${label}, drag to reorder`}
+                      aria-label={`${label}, ${t('drag to reorder')}`}
                     >
                     <GripVertical
                       className={cn(
@@ -588,7 +588,7 @@ export function TablesDbRowsColumnsPopover({
                       }}
                       disabled={!isHidden && visibleCount <= 1}
                       className="shrink-0"
-                      aria-label={isHidden ? `Show ${label}` : `Hide ${label}`}
+                      aria-label={isHidden ? `${t('Show')} ${label}` : `${t('Hide')} ${label}`}
                       onClick={(ev) => ev.stopPropagation()}
                     />
                     </div>

@@ -122,7 +122,7 @@ export function CollectionAttributesSpreadsheet({
                     {type}
                   </TableCell>
                   <TableCell className="px-4 py-3 text-[13px] text-muted-foreground">
-                    {required ? 'Yes' : 'No'}
+                    {required ? t('Yes') : t('No')}
                   </TableCell>
                   <TableCell className="px-4 py-3">
                     <Badge

@@ -3,6 +3,7 @@ import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { FrameworkIcon } from '@/components/global/shared/FrameworkIcon'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useT } from '@/lib/i18n/translate'
 import type { InitTicketPrefs } from '@/lib/init/ticket-prefs'
 import {
   INIT_TICKET_MAX_STACK,
@@ -29,6 +30,7 @@ export function InitTicketCustomizeDrawer({
   account,
   defaultHolderTitle,
 }: InitTicketCustomizeDrawerProps) {
+  const t = useT()
   const accountName =
     account?.name?.trim() || account?.email?.split('@')[0] || undefined
 
@@ -39,7 +41,12 @@ export function InitTicketCustomizeDrawer({
       return
     }
     if (current.length >= INIT_TICKET_MAX_STACK) {
-      toast.error(`Choose up to ${INIT_TICKET_MAX_STACK} technologies and AI tools`)
+      toast.error(
+        t('Choose up to {count} technologies and AI tools').replace(
+          '{count}',
+          String(INIT_TICKET_MAX_STACK),
+        ),
+      )
       return
     }
     updatePrefs({ stack: [...current, id] })
@@ -57,12 +64,12 @@ export function InitTicketCustomizeDrawer({
       <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
         <div className="space-y-2">
           <Label htmlFor="init-ticket-display-name" className="text-[13px]">
-            Name on ticket
+            {t('Name on ticket')}
           </Label>
           <Input
             id="init-ticket-display-name"
             value={prefs.displayName ?? accountName ?? ''}
-            placeholder={accountName ?? 'Your name'}
+            placeholder={accountName ?? t('Your name')}
             onChange={(e) => updatePrefs({ displayName: e.target.value })}
             className="h-9 text-[13px]"
           />
@@ -70,7 +77,7 @@ export function InitTicketCustomizeDrawer({
 
         <div className="space-y-2">
           <Label htmlFor="init-ticket-holder-title" className="text-[13px]">
-            Title on ticket
+            {t('Title on ticket')}
           </Label>
           <Input
             id="init-ticket-holder-title"
@@ -86,10 +93,11 @@ export function InitTicketCustomizeDrawer({
 
         <div className="space-y-3">
           <div className="space-y-1">
-            <p className="text-[13px] font-medium text-foreground">Your stack</p>
+            <p className="text-[13px] font-medium text-foreground">{t('Your stack')}</p>
             <p className="text-[12px] text-muted-foreground">
-              Pick up to {INIT_TICKET_MAX_STACK} technologies and AI tools you
-              build with. Icons appear on your ticket.
+              {t(
+                'Pick up to {count} technologies and AI tools you build with. Icons appear on your ticket.',
+              ).replace('{count}', String(INIT_TICKET_MAX_STACK))}
             </p>
           </div>
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">

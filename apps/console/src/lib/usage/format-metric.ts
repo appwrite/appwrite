@@ -1,3 +1,6 @@
+import { getIntlLocale } from '@/lib/i18n/date-format'
+import { formatDollars, localizeDigits } from '@/lib/i18n/currency'
+
 const BYTE_BASE = 1000
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const
 
@@ -57,7 +60,7 @@ export function formatCompactBytes(
     amount = trimTrailingZeros(scaled.toFixed(decimals))
   }
 
-  return `${amount}${separator}${unit}`
+  return localizeDigits(`${amount}${separator}${unit}`)
 }
 
 const BYTE_AXIS_SHORT_UNITS: Record<ByteUnit, string> = {
@@ -95,14 +98,14 @@ export function createCompactBytesAxisTickFormatter(referenceBytes: number) {
       return `${Math.round(scaled)}${shortUnit}`
     }
 
-    return `${trimTrailingZeros(scaled.toFixed(1))}${shortUnit}`
+    return localizeDigits(`${trimTrailingZeros(scaled.toFixed(1))}${shortUnit}`)
   }
 }
 
 /** Short Y-axis labels: `12.5MB`, `1.2GB`, `800KB`. */
 export function formatCompactBytesAxis(bytes: number): string {
   const label = formatCompactBytes(bytes, { compact: true })
-  return label.replace(/(\d)\.0(?=[KMGTP]B$)/, '$1')
+  return label.replace(/(\d)[.,]0(?=[KMGTP]B$)/, '$1')
 }
 
 export interface FormatCompactCountOptions {
@@ -130,7 +133,7 @@ export function formatCompactCount(
     const amount =
       scaled >= 100
         ? Math.round(scaled).toString()
-        : trimTrailingZeros(scaled.toFixed(decimals))
+        : localizeDigits(trimTrailingZeros(scaled.toFixed(decimals)))
     return compact ? `${amount}B` : `${amount} B`
   }
 
@@ -139,7 +142,7 @@ export function formatCompactCount(
     const amount =
       scaled >= 100
         ? Math.round(scaled).toString()
-        : trimTrailingZeros(scaled.toFixed(decimals))
+        : localizeDigits(trimTrailingZeros(scaled.toFixed(decimals)))
     return compact ? `${amount}M` : `${amount} M`
   }
 
@@ -148,17 +151,17 @@ export function formatCompactCount(
     const amount =
       scaled >= 100
         ? Math.round(scaled).toString()
-        : trimTrailingZeros(scaled.toFixed(decimals))
+        : localizeDigits(trimTrailingZeros(scaled.toFixed(decimals)))
     return compact ? `${amount}K` : `${amount} K`
   }
 
   if (num >= 1_000) {
     return compact
-      ? `${trimTrailingZeros((num / 1_000).toFixed(decimals))}K`
-      : `${trimTrailingZeros((num / 1_000).toFixed(decimals))} K`
+      ? localizeDigits(`${trimTrailingZeros((num / 1_000).toFixed(decimals))}K`)
+      : localizeDigits(`${trimTrailingZeros((num / 1_000).toFixed(decimals))} K`)
   }
 
-  return Math.round(num).toLocaleString()
+  return Math.round(num).toLocaleString(getIntlLocale())
 }
 
 /** Axis-friendly count labels. */
@@ -197,7 +200,7 @@ export function createCompactCountAxisTickFormatter(referenceCount: number) {
     }
 
     if (unit === 'plain') {
-      return Math.round(num).toLocaleString()
+      return Math.round(num).toLocaleString(getIntlLocale())
     }
 
     const scaled = num / divisor
@@ -206,7 +209,7 @@ export function createCompactCountAxisTickFormatter(referenceCount: number) {
       return `${Math.round(scaled)}${suffix}`
     }
 
-    return `${trimTrailingZeros(scaled.toFixed(1))}${suffix}`
+    return localizeDigits(`${trimTrailingZeros(scaled.toFixed(1))}${suffix}`)
   }
 }
 
@@ -237,32 +240,43 @@ export function createGbHoursAxisTickFormatter(referenceGbHours: number) {
  * small amount never reads as nothing: `$1,234.50`, `$0.0123`, `$0.000412`.
  */
 export function formatUsd(usd: number): string {
-  if (!Number.isFinite(usd) || usd <= 0) return '$0'
+  if (!Number.isFinite(usd) || usd <= 0) return formatDollars(0)
   if (usd >= 0.995) {
-    return `$${usd.toLocaleString('en-US', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })}`
+    return formatDollars(
+      usd.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+    )
   }
   // A billionth is the least the API counts.
-  if (usd < 1e-9) return '<$0.000000001'
+  if (usd < 1e-9) return `<${formatDollars('0.000000001')}`
   const decimals = Math.min(9, 2 - Math.floor(Math.log10(usd)))
   const amount = trimTrailingZeros(usd.toFixed(decimals))
   // Cents are written whole: `$0.50`, never `$0.5`.
-  return `$${/\.\d$/.test(amount) ? `${amount}0` : amount}`
+  return formatDollars(/\.\d$/.test(amount) ? `${amount}0` : amount)
 }
 
-/** Y-axis ticks in dollars, with the same decimals on each. */
+/**
+ * Y-axis ticks in dollars, with the same decimals on each. The chart breaks a
+ * label at a space, so the one in `US$ 16` does not break.
+ */
 export function createUsdAxisTickFormatter(referenceUsd: number) {
+  const dollars = (amount: number | string) =>
+    formatDollars(amount).replace(' ', '\u00a0')
   if (referenceUsd >= 1_000) {
     const format = createCompactCountAxisTickFormatter(referenceUsd)
-    return (usd: number): string => (usd > 0 ? `$${format(usd)}` : '$0')
+    // The count is already in the reader's digits: add only the symbol.
+    const symbol = dollars('')
+    return (usd: number): string =>
+      usd > 0 ? `${symbol}${format(usd)}` : dollars(0)
   }
   const decimals =
     !(referenceUsd > 0) || referenceUsd >= 10
       ? 0
       : Math.min(9, Math.max(2, 1 - Math.floor(Math.log10(referenceUsd))))
-  return (usd: number): string => (usd > 0 ? `$${usd.toFixed(decimals)}` : '$0')
+  return (usd: number): string =>
+    dollars(usd > 0 ? usd.toFixed(decimals) : 0)
 }
 
 export type UsageChartAxisFormat = 'count' | 'bytes' | 'gbhours' | 'usd'
@@ -302,11 +316,15 @@ export function mbSecondsToGbHours(mbSeconds: number): number {
 }
 
 function trimGbHoursValue(gbHours: number): string {
-  if (gbHours >= 100) return Math.round(gbHours).toLocaleString()
-  if (gbHours >= 10) return gbHours.toFixed(1).replace(/\.0$/, '')
-  if (gbHours >= 1) return gbHours.toFixed(1)
-  if (gbHours >= 0.01) return gbHours.toFixed(2)
-  return gbHours.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')
+  if (gbHours >= 100) return Math.round(gbHours).toLocaleString(getIntlLocale())
+  if (gbHours >= 10) {
+    return localizeDigits(gbHours.toFixed(1).replace(/\.0$/, ''))
+  }
+  if (gbHours >= 1) return localizeDigits(gbHours.toFixed(1))
+  if (gbHours >= 0.01) return localizeDigits(gbHours.toFixed(2))
+  return localizeDigits(
+    gbHours.toFixed(3).replace(/0+$/, '').replace(/\.$/, ''),
+  )
 }
 
 export const GB_HOURS_UNIT_SHORT = 'GBH'

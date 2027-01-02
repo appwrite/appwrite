@@ -8,6 +8,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 
 export type MysqlMetricsBentoTile = {
@@ -110,7 +111,7 @@ function MysqlMetricBentoTile({
           <p className="text-[11px] text-muted-foreground">
             {progressCaption
               ? t(progressCaption)
-              : `${progress.toFixed(1)}% ${t('of limit')}`}
+              : `${localizeDigits(progress.toFixed(1))}% ${t('of limit')}`}
           </p>
         </div>
       ) : null}

@@ -503,7 +503,7 @@ export function InviteMembersDialog({
 
                   {/* Per-project access sets the role on each project row. */}
                   {!useProjectAccess && (
-                    <div className="w-36 shrink-0 grow sm:grow-0">
+                    <div className="w-40 shrink-0 grow sm:grow-0">
                       <Select
                         value={invite.role}
                         onValueChange={(

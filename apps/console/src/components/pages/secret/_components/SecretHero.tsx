@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { ArrowDown } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import {
@@ -216,7 +217,7 @@ export function SecretHero({ id, content }: { id: string; content: SecretVariant
             className="inline-flex items-center gap-1.5 transition-colors hover:text-foreground"
           >
             <GitHubSolidIcon className="size-3.5" />
-            <bdi>{MARKETING_SOCIAL_STATS.github.stat}</bdi> {t('GitHub stars')}
+            <bdi><Digits>{MARKETING_SOCIAL_STATS.github.stat}</Digits></bdi> {t('GitHub stars')}
           </a>
           <span className="text-border" aria-hidden>
             ·

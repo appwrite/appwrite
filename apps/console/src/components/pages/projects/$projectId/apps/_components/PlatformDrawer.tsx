@@ -248,7 +248,7 @@ export function PlatformDrawer({
                         </Label>
                         <Input
                           id="platform-hostname"
-                          placeholder="e.g. localhost or myapp.example.com"
+                          placeholder={t('e.g. localhost or myapp.example.com')}
                           value={hostname}
                           onChange={(e) => setHostname(e.target.value)}
                           disabled={isPending}

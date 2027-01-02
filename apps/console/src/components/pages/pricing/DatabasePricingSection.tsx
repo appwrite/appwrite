@@ -166,7 +166,7 @@ export function DatabasePricingSection() {
                     className="hover:bg-transparent border-b border-border last:border-b-0"
                   >
                     <TableCell className="px-4 py-3 text-[13px] font-medium text-foreground sm:px-6">
-                      {t(tier.label)}
+                      {tier.label}
                     </TableCell>
                     <TableCell className="px-4 py-3 text-[13px] text-muted-foreground sm:px-6">
                       {t(tier.cpu)}

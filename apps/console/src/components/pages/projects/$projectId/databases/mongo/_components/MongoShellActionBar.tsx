@@ -182,7 +182,7 @@ export function MongoShellActionBar({
               disabled={!hasScript}
             >
               <Braces className="h-3.5 w-3.5 shrink-0" />
-              {t('Format')}
+              {t('Format query')}
             </Button>
           </ShortcutTooltip>
           <ActionDivider />

@@ -110,8 +110,8 @@ export function BeepHeroArt() {
                   key={push.title}
                   className="product-hero-rise"
                   style={riseStyle(420 + index * 200)}
-                  title={<span dir="ltr">{push.title}</span>}
-                  body={<span dir="ltr">{push.body}</span>}
+                  title={<span dir="ltr">{t(push.title)}</span>}
+                  body={<span dir="ltr">{t(push.body)}</span>}
                   time={push.time}
                 />
               ))}

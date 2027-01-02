@@ -7,7 +7,8 @@
 import { useMemo, useRef, useState, useEffect, memo } from 'react'
 import { X, Download, Loader2, CheckCircle2, AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { useT } from '@/lib/i18n/translate'
+import { getIntlLocale } from '@/lib/i18n/date-format'
+import { translate, useT } from '@/lib/i18n/translate'
 import { useCsvExportMigrations } from '@/lib/react-query/hooks'
 import { useSessionMigrations } from '@/components/global/providers/SessionMigrationsContext'
 import type { Models } from '@appwrite.io/console'
@@ -23,7 +24,7 @@ const statusToLabel = (status: string): string => {
     case 'failed':
       return 'Export failed'
     default:
-      return `Export (${status})`
+      return `${translate('Export')} (${status})`
   }
 }
 
@@ -138,7 +139,7 @@ export function CsvExportBox({ projectId }: CsvExportBoxProps) {
             : (displayedCounts[m.$id] ?? liveCount)
         const statusLine =
           rowCount !== null && rowCount > 0
-            ? `${rowCount.toLocaleString()} ${t('rows exported')}`
+            ? `${rowCount.toLocaleString(getIntlLocale())} ${t('rows exported')}`
             : m.status === 'pending'
               ? t('Preparing export...')
               : m.status === 'processing'

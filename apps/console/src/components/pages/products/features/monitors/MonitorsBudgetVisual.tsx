@@ -116,8 +116,8 @@ export function MonitorsBudgetVisual() {
       <BeepPush
         className="product-hero-rise w-full border-border bg-background shadow-[0_16px_40px_-20px_rgb(0_0_0/0.35)] sm:w-[80%] dark:bg-card"
         style={riseStyle(760)}
-        title={<span dir="ltr">[Warning] Budget at 75% on Acme Inc</span>}
-        body={<span dir="ltr">82% &gt; 75% · Organization budget</span>}
+        title={<span dir="ltr">{t('[Warning] Budget at 75% on Acme Inc')}</span>}
+        body={<span dir="ltr">{t('82% > 75% · Organization budget')}</span>}
         time="just now"
       />
     </div>

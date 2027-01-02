@@ -8,6 +8,7 @@ import { AnimatedCounter } from '@/components/global/shared/AnimatedCounter'
 import { Button } from '@/components/ui/button'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { GitHubBrandIcon } from '@/lib/community/GitHubBrandIcon'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
 import { starHistoryGrowthSince } from '@/lib/marketing/github-stars-history'
@@ -277,8 +278,8 @@ export function GithubStarWizardContent({
   const t = useT()
   const skipButtonRef = useRef<HTMLButtonElement | null>(null)
   const [starCount, setStarCount] = useState(0)
-  const [forkStat, setForkStat] = useState<string>(
-    MARKETING_SOCIAL_STATS.github.forks,
+  const [forkStat, setForkStat] = useState<string>(() =>
+    localizeDigits(MARKETING_SOCIAL_STATS.github.forks),
   )
 
   // Count up from zero once the takeover is on screen, then settle on the

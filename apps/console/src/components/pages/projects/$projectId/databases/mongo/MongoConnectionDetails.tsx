@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/tooltip'
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
 import { EmptyState } from '@/components/global/shared/EmptyState'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   mapDedicatedDatabaseSpecifications,
   parseDatabaseMaxConnections,
@@ -158,8 +159,8 @@ function ConnectionsLimit({
                   : 'text-muted-foreground',
             )}
           >
-            {isLoading ? '-' : clientCount.toLocaleString()} /{' '}
-            {maxConnections.toLocaleString()}
+            {isLoading ? '-' : clientCount.toLocaleString(getIntlLocale())} /{' '}
+            {maxConnections.toLocaleString(getIntlLocale())}
           </span>
         </TooltipTrigger>
         <TooltipContent side="bottom" className="max-w-xs text-[12px]">

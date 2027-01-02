@@ -86,7 +86,7 @@ function AdapterOptionCard({
         <span className="block text-[15px] font-semibold tracking-tight text-foreground">
           {t(label)}
         </span>
-        <AdapterOptionDescription desc={desc} code={code} />
+        <AdapterOptionDescription desc={t(desc)} code={code} />
         {url && (
           <a
             href={url}

@@ -41,6 +41,7 @@ import {
   comparisonHeroGridClassName,
 } from './ComparisonParts'
 import { OpenSourceSection } from './OpenSource'
+import { Dollars } from '@/components/global/shared/Dollars'
 
 /* -------------------------------------------------------------------------------------------------
  * Hero: a deployed site with its backend attached
@@ -186,8 +187,8 @@ function SeatCalculator() {
               {t('Vercel Pro seats')}
             </span>
             <span className="font-mono text-[15px] tabular-nums text-foreground" dir="ltr">
-              ${vercel}
-              <span className="text-[11px] text-muted-foreground">/mo</span>
+              <Dollars amount={vercel} />
+              <span className="text-[11px] text-muted-foreground">{t('/mo')}</span>
             </span>
           </div>
           <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-muted/50">
@@ -204,8 +205,8 @@ function SeatCalculator() {
               {t('Appwrite Pro, unlimited members')}
             </span>
             <span className="font-mono text-[15px] tabular-nums text-foreground" dir="ltr">
-              ${appwrite}
-              <span className="text-[11px] text-muted-foreground">/mo</span>
+              <Dollars amount={appwrite} />
+              <span className="text-[11px] text-muted-foreground">{t('/mo')}</span>
             </span>
           </div>
           <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-muted/50">
@@ -225,7 +226,7 @@ function SeatCalculator() {
             : t('Vercel costs less per year for a solo developer')}
         </span>
         <span className="font-aeonik-pro text-[40px] leading-none tabular-nums text-foreground" dir="ltr">
-          ${yearlyDifference.toLocaleString('en-US')}
+          <Dollars amount={yearlyDifference} />
         </span>
       </div>
       <p className="mt-3 text-[11px] leading-4 text-muted-foreground">

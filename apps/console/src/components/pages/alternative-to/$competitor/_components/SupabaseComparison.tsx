@@ -23,6 +23,7 @@ import { DatabaseModelsSection } from './DatabaseModels'
 import { OpenSourceSection } from './OpenSource'
 import { RuntimeWall } from './RuntimeWall'
 import { SupabaseHeroArt } from './SupabaseHeroArt'
+import { Digits } from '@/components/global/shared/Dollars'
 
 function PermissionsCompare() {
   const t = useT()
@@ -171,7 +172,7 @@ function ProPlanBars() {
                       style={fillStyle((metric.appwrite / max) * 100, 200 + index * 120)}
                     />
                   </div>
-                  <span className="w-14 text-end font-mono text-[12px] tabular-nums text-foreground">{metric.appwriteLabel}</span>
+                  <span className="w-14 text-end font-mono text-[12px] tabular-nums text-foreground"><Digits>{metric.appwriteLabel}</Digits></span>
                 </div>
                 <div className="flex items-center gap-3">
                   <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-muted/40">
@@ -181,7 +182,7 @@ function ProPlanBars() {
                     />
                   </div>
                   <span className="w-14 text-end font-mono text-[12px] tabular-nums text-muted-foreground">
-                    {metric.supabaseLabel}
+                    <Digits>{metric.supabaseLabel}</Digits>
                   </span>
                 </div>
               </div>

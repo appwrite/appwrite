@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { FrameworkIcon } from '@/components/global/shared/FrameworkIcon'
 import { useRecentResourcesSafe } from '@/components/global/providers/RecentResourcesProvider'
 import { useConfirmDialog } from '@/hooks/use-confirm-dialog'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { DEBUG_MENU_DIALOG_LAYER } from '@/lib/debug-menu-position'
 import { DatabaseTypeIcon } from '@/components/pages/projects/$projectId/databases/_components/DatabaseTypeIcon'
 import {
@@ -20,7 +21,7 @@ import {
 } from '@/lib/command-center/recent-resources'
 
 function formatViewedAt(viewedAt: number): string {
-  return new Date(viewedAt).toLocaleString()
+  return new Date(viewedAt).toLocaleString(getIntlLocale())
 }
 
 function RecentResourceDebugIcon({ entry }: { entry: RecentResource }) {

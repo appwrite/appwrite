@@ -12,6 +12,7 @@ import {
   markChangelogSeen,
 } from '@/lib/changelog/nav-badge'
 import { useAppwriteCloudStatus } from '@/lib/react-query/hooks/status'
+import { getReaderLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { NotificationIcon, UnreadDot } from './NotificationCenterPopover'
 
@@ -19,12 +20,14 @@ const entries = getAllChangelogEntries().slice(0, 6)
 
 const STATUS_PAGE_URL = 'https://appwrite.online'
 
-const dateFormat = new Intl.DateTimeFormat(undefined, {
-  month: 'short',
-  day: 'numeric',
-  // Entry dates are calendar days, not instants.
-  timeZone: 'UTC',
-})
+function formatEntryDate(date: string): string {
+  return new Date(date).toLocaleDateString(getReaderLocale(), {
+    month: 'short',
+    day: 'numeric',
+    // Entry dates are calendar days, not instants.
+    timeZone: 'UTC',
+  })
+}
 
 /** Ongoing Cloud incidents and maintenance, as the status page reports them. */
 function CloudIncident() {
@@ -108,7 +111,7 @@ export function NotificationUpdates({
       <div className="divide-y divide-border/70">
         {entries.map((entry, index) => {
           const meta = [
-            entry.date ? dateFormat.format(new Date(entry.date)) : null,
+            entry.date ? formatEntryDate(entry.date) : null,
             ...entry.parsedTags.slice(0, 2).map((tag) => TAG_LABELS[tag]),
           ].filter(Boolean)
           return (

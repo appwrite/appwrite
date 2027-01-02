@@ -296,7 +296,7 @@ export function PostgresRowsEditSessionProvider({
       {pendingEdits.size > 0 ? (
         <div className="fixed bottom-4 start-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-background px-4 py-3 shadow-lg">
           <Badge variant="warning" className="text-[11px] shrink-0">
-            {pendingEdits.size} unsaved change{pendingEdits.size === 1 ? '' : 's'}
+            {pendingEdits.size} {pendingEdits.size === 1 ? t('unsaved change') : t('unsaved changes')}
           </Badge>
           <Button
             variant="outline"

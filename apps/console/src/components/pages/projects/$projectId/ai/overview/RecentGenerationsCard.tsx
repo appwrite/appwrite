@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/table'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import type { AIGeneration } from '@/lib/ai/generations'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
@@ -95,7 +96,7 @@ export function RecentGenerationsCard({
               ) : (
                 t('{count} generations').replace(
                   '{count}',
-                  total.toLocaleString(),
+                  total.toLocaleString(getIntlLocale()),
                 )
               )
             ) : (

@@ -12,6 +12,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import { copyToClipboard } from '@/lib/utils/context-menu'
 import type { MongoCurrentOp } from '@/lib/mongo/commands'
@@ -308,7 +309,7 @@ export function MongoConnectionDrawer({
                     </DetailField>
                     <DetailField label={t('Yields')}>
                       <DetailText
-                        value={yields != null ? yields.toLocaleString() : null}
+                        value={yields != null ? yields.toLocaleString(getIntlLocale()) : null}
                       />
                     </DetailField>
                   </div>

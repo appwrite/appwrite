@@ -749,7 +749,7 @@ function RelationNodeCard({
               </span>
               {isView ? (
                 <Badge variant="info" className="ms-auto text-[10px] shrink-0">
-                  {t('View')}
+                  View
                 </Badge>
               ) : null}
               {node.isExternal ? (
@@ -816,7 +816,7 @@ function RelationNodeCard({
                       ) : (
                         <>
                           <ChevronDown className="h-3 w-3" />
-                          Show {node.columns.length - MAX_VISIBLE_COLUMNS} more
+                          {t('Show')} {node.columns.length - MAX_VISIBLE_COLUMNS} {t('more')}
                         </>
                       )}
                     </button>
@@ -864,7 +864,7 @@ function EmptySchemaState({ schema }: { schema: string }) {
           <Table2 className="h-6 w-6 text-foreground" />
         </div>
         <h3 className="mb-2 text-base font-semibold text-foreground">
-          No tables or views in {schema}
+          {t('No tables or views in {schema}').replace('{schema}', schema)}
         </h3>
         <p className="text-sm leading-relaxed text-muted-foreground">
           {t('This schema has no user tables or views to visualize yet.')}

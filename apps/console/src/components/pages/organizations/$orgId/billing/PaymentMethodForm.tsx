@@ -803,8 +803,10 @@ export function PaymentMethodForm({
               {addedCardPreview.expMonth > 0 &&
                 addedCardPreview.expYear > 0 && (
                   <p className="text-[12px] text-muted-foreground mt-0.5">
-                    {t('Expires')} {String(addedCardPreview.expMonth).padStart(2, '0')}
-                    /{String(addedCardPreview.expYear).slice(-2)}
+                    {t('Expires {date}').replace(
+                      '{date}',
+                      `${String(addedCardPreview.expMonth).padStart(2, '0')}/${String(addedCardPreview.expYear).slice(-2)}`,
+                    )}
                   </p>
                 )}
             </div>
@@ -868,7 +870,7 @@ export function PaymentMethodForm({
                 id="cardholder-name-recover"
                 value={cardholderName}
                 onChange={(e) => setCardholderName(e.target.value)}
-                placeholder="John Doe"
+                placeholder={t('John Doe')}
                 className="h-9 text-[13px]"
                 disabled={isLoading}
               />

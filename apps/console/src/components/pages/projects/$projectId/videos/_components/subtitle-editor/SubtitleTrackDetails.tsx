@@ -60,12 +60,12 @@ export function SubtitleTrackDetails({
     () =>
       VIDEO_SUBTITLE_LANGUAGES.map((language) => ({
         value: language.code,
-        label: `${language.name} (${language.code})`,
-        searchText: `${language.name} ${language.nativeName} ${language.code}`,
+        label: `${t(language.name)} (${language.code})`,
+        searchText: `${language.name} ${t(language.name)} ${language.nativeName} ${language.code}`,
         description: language.nativeName,
         inlineDescription: true,
       })),
-    [],
+    [t],
   )
 
   const handleLanguageChange = (code: string) => {
@@ -84,7 +84,7 @@ export function SubtitleTrackDetails({
   return (
     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
       <div className="space-y-2">
-        <Label className="text-[13px]">{t('Language')}</Label>
+        <Label className="text-[13px]">{t('Subtitle language')}</Label>
         <SearchableSelect
           value={draft.code}
           onValueChange={handleLanguageChange}

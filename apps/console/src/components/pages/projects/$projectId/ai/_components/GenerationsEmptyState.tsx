@@ -14,6 +14,7 @@ import {
   AI_GENERATION_TYPES,
 } from '@/lib/ai/generations'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
+import { Digits } from '@/components/global/shared/Dollars'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
@@ -51,7 +52,9 @@ function GenerationVisual() {
           className="flex items-center gap-4 border-t border-border px-4 py-2.5 font-mono text-[10px] tabular-nums text-muted-foreground"
         >
           <span>42 → 18 tokens</span>
-          <span>0.84s</span>
+          <span>
+            <Digits>0.84s</Digits>
+          </span>
         </div>
       </div>
 

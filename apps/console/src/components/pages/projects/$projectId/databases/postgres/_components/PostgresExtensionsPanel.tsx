@@ -169,7 +169,7 @@ function ExtensionCard({
           </p>
           {row.category ? (
             <p className="truncate text-[11px] text-muted-foreground">
-              {row.category}
+              {t(row.category)}
             </p>
           ) : null}
         </div>
@@ -497,7 +497,7 @@ export function PostgresExtensionsPanel({
             value={filter}
             onValueChange={setFilter}
             options={filterOptions}
-            ariaLabel="Extension filters"
+            ariaLabel={t('Extension filters')}
             variant="inline"
           />
           {categories.length > 0 ? (
@@ -544,7 +544,7 @@ export function PostgresExtensionsPanel({
                               toggleCategory(category, value === true)
                             }
                           />
-                          <span className="min-w-0 truncate">{category}</span>
+                          <span className="min-w-0 truncate">{t(category)}</span>
                         </label>
                       )
                     })}

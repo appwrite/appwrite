@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 
 type AnimatedCounterProps = {
@@ -22,13 +23,13 @@ function formatCounterValue(
   if (formatDisplay) return formatDisplay(value)
 
   if (decimals !== undefined) {
-    return value.toLocaleString(undefined, {
+    return value.toLocaleString(getIntlLocale(), {
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals,
     })
   }
 
-  return Math.round(value).toLocaleString()
+  return Math.round(value).toLocaleString(getIntlLocale())
 }
 
 export function AnimatedCounter({

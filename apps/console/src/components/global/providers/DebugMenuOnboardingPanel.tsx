@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   changeAccountPrefs,
   syncConsoleAccountAfterMutation,
@@ -76,7 +77,7 @@ const VARIANT_OPTIONS: {
 
 function formatDate(value: string): string {
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(getIntlLocale())
 }
 
 function describeProgress(prefs: OnboardingPrefs): string {

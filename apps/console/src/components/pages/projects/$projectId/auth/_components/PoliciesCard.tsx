@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { UpgradePlanLink } from '@/components/global/shared/UpgradePlanLink'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useOrganizationPlan, useProject } from '@/lib/react-query/hooks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { getPlanNameFromTier } from '@/lib/utils/plan-filter'
@@ -44,7 +45,7 @@ export function PoliciesCard({ projectId }: { projectId: string }) {
       ? sessionLength.unit.slice(0, -1)
       : sessionLength.unit
   const limitLabel = (limit: number) =>
-    limit > 0 ? limit.toLocaleString() : t('Unlimited')
+    limit > 0 ? limit.toLocaleString(getIntlLocale()) : t('Unlimited')
   const toggleLabel = (enabled: boolean) => (enabled ? t('On') : t('Off'))
 
   return (
@@ -63,7 +64,7 @@ export function PoliciesCard({ projectId }: { projectId: string }) {
       <div className="grid flex-1 grid-cols-2 content-start gap-2 px-6 py-5">
         <PolicyStat
           label={t('Session length')}
-          value={`${sessionLength.value.toLocaleString()} ${t(sessionLengthUnit)}`}
+          value={`${sessionLength.value.toLocaleString(getIntlLocale())} ${t(sessionLengthUnit)}`}
         />
         <PolicyStat
           label={t('Sessions limit')}
@@ -77,7 +78,7 @@ export function PoliciesCard({ projectId }: { projectId: string }) {
           label={t('Password history')}
           value={
             security.authPasswordHistory > 0
-              ? security.authPasswordHistory.toLocaleString()
+              ? security.authPasswordHistory.toLocaleString(getIntlLocale())
               : t('Off')
           }
         />
@@ -93,7 +94,7 @@ export function PoliciesCard({ projectId }: { projectId: string }) {
           <p className="col-span-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2.5 text-[12px] text-muted-foreground">
             {t('The Free plan includes {count} monthly active users.').replace(
               '{count}',
-              freePlanUsers.toLocaleString(),
+              freePlanUsers.toLocaleString(getIntlLocale()),
             )}{' '}
             <UpgradePlanLink
               orgId={project?.teamId}

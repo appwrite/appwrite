@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Bot, Check, Plug, Wrench } from 'lucide-react'
 import {
   ArtChip,
@@ -94,7 +95,7 @@ export function MonitorsAgentsVisual() {
               dir="ltr"
               className="block truncate font-mono text-[10px] text-muted-foreground"
             >
-              storefront-prod · 6.2 GB &gt; 5 GB
+              <Digits>storefront-prod · 6.2 GB &gt; 5 GB</Digits>
             </span>
           </span>
           <MonitorsSeverityPill severity="critical" />

@@ -1,3 +1,4 @@
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import type { TableColumn } from '@/lib/utils/database-columns'
 // Table spreadsheet UI (rows, columns, indexes, security, settings) for this database product.
 import { cn } from '@/lib/utils'
@@ -1997,7 +1998,7 @@ function RowEditDrawer({
                               {fieldType === 'array' && (
                                 <span className="inline-flex items-center gap-1 rounded border border-border bg-muted/50 px-1.5 py-px text-[10px] font-medium text-muted-foreground">
                                   <Brackets className="h-3.5 w-3.5 shrink-0 opacity-70" />
-                                  Array
+                                  {t('Array')}
                                   {arrayLength > 0 && (
                                     <span className="tabular-nums">
                                       · {arrayLength}
@@ -2295,7 +2296,7 @@ function RowEditDrawer({
                                                         ? 'any'
                                                         : 1
                                                     }
-                                                    placeholder={`Item ${index + 1}`}
+                                                    placeholder={`${t('Item')} ${index + 1}`}
                                                     className="h-9 rounded-none border-0 bg-transparent px-3 text-[13px] focus-visible:ring-0 focus-visible:ring-offset-0"
                                                   />
                                                 ) : isBoolType ? (
@@ -2390,7 +2391,7 @@ function RowEditDrawer({
                                                     onFocus={focusGuard}
                                                     disabled={isNull}
                                                     clearable={!isRequired}
-                                                    placeholder={`Item ${index + 1}`}
+                                                    placeholder={`${t('Item')} ${index + 1}`}
                                                     className="h-9 rounded-none border-0 bg-transparent px-3 text-[13px] hover:bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0"
                                                     timeZoneMode="preferred"
                                                   />
@@ -2413,7 +2414,7 @@ function RowEditDrawer({
                                                     maxLength={
                                                       hasLimit ? size : undefined
                                                     }
-                                                    placeholder={`Item ${index + 1}`}
+                                                    placeholder={`${t('Item')} ${index + 1}`}
                                                     isNull={isNull}
                                                     showNullCheckbox={showNullCheckbox}
                                                     nullCheckboxId={`${key}-${index}-null`}
@@ -2433,7 +2434,7 @@ function RowEditDrawer({
                                             </div>
                                             <button
                                               type="button"
-                                              aria-label={`Remove item ${index + 1}`}
+                                              aria-label={`${t('Remove item')} ${index + 1}`}
                                               className="flex w-9 shrink-0 cursor-pointer items-center justify-center border-s border-foreground/10 text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
                                               onClick={() =>
                                                 handleRemoveArrayItem(
@@ -2960,7 +2961,7 @@ export function DocumentsRowCreateBridge({
     onError: (error: Error, variables) => {
       toast.error(
         error.message ||
-          (variables.rowId ? 'Failed to update row' : 'Failed to create row'),
+          t(variables.rowId ? 'Failed to update row' : 'Failed to create row'),
       )
     },
   })
@@ -4097,7 +4098,7 @@ export function RowsSpreadsheet({
         queryKey: ['tables', 'project', projectId, databaseId],
       })
       toast.success(
-        `Sample data added successfully. ${result.created} row${result.created !== 1 ? 's' : ''} created.`,
+        `${t('Sample data added successfully.')} ${t(result.created !== 1 ? '{count} rows created.' : '{count} row created.').replace('{count}', String(result.created))}`,
       )
       setSampleDataModalOpen(false)
     },
@@ -4724,7 +4725,7 @@ export function RowsSpreadsheet({
                       <ColumnIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       <button
                         type="button"
-                        aria-label={`Copy column name: ${col}`}
+                        aria-label={`${t('Copy column name:')} ${col}`}
                         onClick={() => void copyColumnHeaderName(col)}
                         className="group inline-flex max-w-full min-w-0 shrink items-center gap-1 overflow-hidden rounded px-0.5 -mx-0.5 py-0 text-start text-[12px] font-medium text-foreground cursor-pointer transition-colors hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                       >
@@ -5038,7 +5039,7 @@ export function RowsSpreadsheet({
                     {row.$createdAt ? (
                       useInlineDocumentPane ? (
                         <span className="text-[12px] text-muted-foreground">
-                          {new Date(row.$createdAt).toLocaleString(undefined, {
+                          {new Date(row.$createdAt).toLocaleString(getIntlLocale(), {
                             dateStyle: 'short',
                             timeStyle: 'short',
                           })}
@@ -5062,7 +5063,7 @@ export function RowsSpreadsheet({
                     {row.$updatedAt ? (
                       useInlineDocumentPane ? (
                         <span className="text-[12px] text-muted-foreground">
-                          {new Date(row.$updatedAt).toLocaleString(undefined, {
+                          {new Date(row.$updatedAt).toLocaleString(getIntlLocale(), {
                             dateStyle: 'short',
                             timeStyle: 'short',
                           })}
@@ -5527,7 +5528,7 @@ export function TableSecurity({ table }: SpreadsheetProps) {
               {t('Permissions')}
             </h3>
             <p className="text-[13px] text-muted-foreground mt-2">
-              Choose who can access your tables and rows.{' '}
+              {t('Choose who can access your tables and rows.')}{' '}
               <DocsRouteLink className="link-neutral" href="/docs/products/databases/permissions">
                 {t('Learn more')}
               </DocsRouteLink>
@@ -5931,13 +5932,13 @@ export function TableSettings({
                   onCheckedChange={(checked) => setEnabled(checked)}
                 />
                 <Label htmlFor="toggle" className="text-[13px] text-foreground">
-                  {enabled ? 'Enabled' : 'Disabled'}
+                  {enabled ? t('Enabled') : t('Disabled')}
                 </Label>
               </div>
             </div>
             <div className="mt-4 space-y-1">
               <p className="text-[13px] text-muted-foreground">
-                Created:{' '}
+                {t('Created:')}{' '}
                 <DateTooltip
                   date={tableData.$createdAt}
                   showFormattedDate
@@ -5945,7 +5946,7 @@ export function TableSettings({
                 />
               </p>
               <p className="text-[13px] text-muted-foreground">
-                Last updated:{' '}
+                {t('Last updated:')}{' '}
                 <DateTooltip
                   date={tableData.$updatedAt}
                   showFormattedDate
@@ -6144,7 +6145,7 @@ export function TableSettings({
                   {tableData.name}
                 </p>
                 <p className="text-[12px] text-muted-foreground">
-                  Last updated:{' '}
+                  {t('Last updated:')}{' '}
                   <DateTooltip
                     date={tableData.$updatedAt}
                     showFormattedDate
@@ -6169,9 +6170,9 @@ export function TableSettings({
                 <DialogHeader className="px-6 pt-6 text-start">
                   <DialogTitle>{t('Delete table')}</DialogTitle>
                   <DialogDescription className="text-[13px] mt-2">
-                    Are you sure you want to delete{' '}
-                    <strong>{tableData.name}</strong>? This action cannot be
-                    undone.
+                    {t('Are you sure you want to delete')}{' '}
+                    <strong>{tableData.name}</strong>?{' '}
+                    {t('This action cannot be undone.')}
                   </DialogDescription>
                 </DialogHeader>
                 {deleteError && (

@@ -18,6 +18,7 @@ import {
   ProjectAuthMethodId,
   Query,
 } from '@appwrite.io/console' // pragma: allowlist secret
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   applyConsoleImpersonateUserId,
   clearConsoleImpersonateUser,
@@ -476,7 +477,7 @@ function assertAuthPolicyTotal(
 ) {
   if (!Number.isInteger(limit) || limit < min || limit > max) {
     throw new Error(
-      `${label} must be between ${min} and ${max.toLocaleString()}`,
+      `${label} must be between ${min} and ${max.toLocaleString(getIntlLocale())}`,
     )
   }
 }

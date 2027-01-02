@@ -170,6 +170,8 @@ const THEME_SCRIPT = `(function(){
         dir = 'rtl';
       } else if (langPref === 'ja') {
         resolvedLang = 'ja';
+      } else if (langPref === 'pt-br') {
+        resolvedLang = 'pt-br';
       } else {
         var pd = localStorage.getItem('debug:pageDirection');
         if (pd === 'rtl') dir = 'rtl';

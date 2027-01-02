@@ -73,7 +73,7 @@ export function IntegrationCard({
         <div className="mt-4 flex flex-wrap gap-2">
           <IntegrationPill>{t(getIntegrationCategoryHeading(integration.category))}</IntegrationPill>
           {integration.platform.map((platform) => (
-            <IntegrationPill key={platform}>{platform}</IntegrationPill>
+            <IntegrationPill key={platform}>{t(platform)}</IntegrationPill>
           ))}
         </div>
       </div>

@@ -119,7 +119,7 @@ export function ConfigurationPanel({
                 <Input
                   value={channelDraft}
                   onChange={(event) => setChannelDraft(event.target.value)}
-                  placeholder="e.g. account"
+                  placeholder={`${t('e.g.')} account`}
                   className="h-9 min-w-0 flex-1 font-mono text-[13px]"
                   spellCheck={false}
                 />

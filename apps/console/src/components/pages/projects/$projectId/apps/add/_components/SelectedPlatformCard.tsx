@@ -53,7 +53,7 @@ export function SelectedPlatformCard({
                 <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-muted-foreground [&_img]:!h-3.5 [&_img]:!w-3.5 [&_svg]:!h-3.5 [&_svg]:!w-3.5">
                   {secondary.icon}
                 </span>
-                {secondary.label}
+                {t(secondary.label)}
               </span>
             </>
           ) : null}

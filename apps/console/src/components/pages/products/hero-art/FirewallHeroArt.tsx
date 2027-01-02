@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { ArrowRightLeft, Ban, Globe, Server, Shield, ShieldOff, Timer, type LucideIcon } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { ArtChip, ArtLiveDot, ArtPanel, riseStyle } from '@/components/pages/products/_components/ArtParts'
@@ -167,21 +168,21 @@ export function FirewallHeroArt() {
       <ArtChip className="start-[4%] top-[2%] hidden sm:block" delayMs={700} floatDelayMs={0}>
         <div className="flex items-center gap-2">
           <ArtLiveDot />
-          <span dir="ltr" className="font-aeonik-pro text-[15px] tracking-tight text-foreground">1.24M</span>
+          <span dir="ltr" className="font-aeonik-pro text-[15px] tracking-tight text-foreground"><Digits>1.24M</Digits></span>
           <span className="text-[11px] text-muted-foreground">{t('Requests')}</span>
         </div>
       </ArtChip>
       <ArtChip className="bottom-[2%] start-[8%] sm:start-[12%]" delayMs={850} floatDelayMs={700}>
         <div className="flex items-center gap-2">
           <Ban className="size-3.5 text-red-600 dark:text-red-400" aria-hidden />
-          <span dir="ltr" className="font-aeonik-pro text-[15px] tracking-tight text-foreground">18.4K</span>
+          <span dir="ltr" className="font-aeonik-pro text-[15px] tracking-tight text-foreground"><Digits>18.4K</Digits></span>
           <span className="text-[11px] text-muted-foreground">{t('Blocked')}</span>
         </div>
       </ArtChip>
       <ArtChip className="bottom-[8%] end-[4%] hidden sm:block" delayMs={1000} floatDelayMs={1400}>
         <div className="flex items-center gap-2">
           <Timer className="size-3.5 text-amber-600 dark:text-amber-400" aria-hidden />
-          <span dir="ltr" className="font-aeonik-pro text-[15px] tracking-tight text-foreground">2.1K</span>
+          <span dir="ltr" className="font-aeonik-pro text-[15px] tracking-tight text-foreground"><Digits>2.1K</Digits></span>
           <span className="text-[11px] text-muted-foreground">{t('Rate limited')}</span>
         </div>
       </ArtChip>

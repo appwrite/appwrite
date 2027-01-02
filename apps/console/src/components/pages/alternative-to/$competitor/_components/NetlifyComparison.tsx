@@ -28,6 +28,7 @@ import {
 } from './ComparisonParts'
 import { IntegrationHubSection } from './IntegrationHub'
 import { OpenSourceSection } from './OpenSource'
+import { Digits, Dollars } from '@/components/global/shared/Dollars'
 
 /* -------------------------------------------------------------------------------------------------
  * Usage calculator
@@ -99,7 +100,7 @@ function UsageCalculator() {
               {t('Bandwidth')}
             </label>
             <span className="font-mono text-[15px] tabular-nums text-foreground" dir="ltr">
-              {formatGigabytes(gigabytes)}
+              <Digits>{formatGigabytes(gigabytes)}</Digits>
             </span>
           </div>
           <input
@@ -140,8 +141,8 @@ function UsageCalculator() {
             {t('Netlify Pro')}
           </span>
           <p className="mt-3 font-aeonik-pro text-[52px] leading-none tracking-tight text-foreground/70 tabular-nums" dir="ltr">
-            ${netlifyCost}
-            <span className="text-[14px] text-muted-foreground">/mo</span>
+            <Dollars amount={netlifyCost} />
+            <span className="text-[14px] text-muted-foreground">{t('/mo')}</span>
           </p>
           <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-muted/50">
             <div
@@ -153,7 +154,7 @@ function UsageCalculator() {
             />
           </div>
           <p className="mt-2 font-mono text-[11px] tabular-nums text-muted-foreground" dir="ltr">
-            {credits.toLocaleString('en-US')} / {includedCredits.toLocaleString('en-US')} {t('credits')}
+            <Digits>{`${credits.toLocaleString('en-US')} / ${includedCredits.toLocaleString('en-US')}`}</Digits> {t('credits')}
           </p>
           <p className="mt-2 text-[12px] leading-5 text-muted-foreground">
             {overCredits
@@ -168,8 +169,8 @@ function UsageCalculator() {
             {t('Appwrite Pro')}
           </span>
           <p className="mt-3 font-aeonik-pro text-[52px] leading-none tracking-tight text-foreground tabular-nums" dir="ltr">
-            ${appwriteCost}
-            <span className="text-[14px] text-muted-foreground">/mo</span>
+            <Dollars amount={appwriteCost} />
+            <span className="text-[14px] text-muted-foreground">{t('/mo')}</span>
           </p>
           <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-muted/50">
             <div
@@ -178,7 +179,7 @@ function UsageCalculator() {
             />
           </div>
           <p className="mt-2 font-mono text-[11px] tabular-nums text-muted-foreground" dir="ltr">
-            {formatGigabytes(gigabytes)} / 2TB {t('bandwidth')}
+            <Digits>{`${formatGigabytes(gigabytes)} / 2TB`}</Digits> {t('bandwidth')}
           </p>
           <p className="mt-2 text-[12px] leading-5 text-muted-foreground">
             {t('Deploys are not metered, and the backend is included.')}
@@ -289,7 +290,7 @@ function PushPipelineVisual() {
           status={
             <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
               <ArtLiveDot className="size-1.5" />
-              {t('Live')}
+              {t('Online')}
             </span>
           }
           delayMs={600}
@@ -391,7 +392,7 @@ function DeployFeed() {
         <span className="text-end font-mono tabular-nums text-foreground" dir="ltr">
           -90 {t('credits')}
         </span>
-        <span className="text-end font-mono text-[var(--tone-ink)]">$0</span>
+        <span className="text-end font-mono text-[var(--tone-ink)]"><Dollars amount={0} /></span>
       </div>
     </ProductVisualAura>
   )

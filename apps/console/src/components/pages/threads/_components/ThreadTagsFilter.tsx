@@ -6,6 +6,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useT } from '@/lib/i18n/translate'
 import { THREADS_MORE_TAGS, THREADS_PRIMARY_TAGS } from '@/lib/threads/constants'
 import { cn } from '@/lib/utils'
 
@@ -23,6 +24,7 @@ function TagButton({
   selected: boolean
   onToggle: (tag: string) => void
 }) {
+  const t = useT()
   return (
     <Button
       type="button"
@@ -34,7 +36,7 @@ function TagButton({
       )}
       onClick={() => onToggle(tag)}
     >
-      {tag}
+      {t(tag)}
     </Button>
   )
 }
@@ -43,6 +45,7 @@ export function ThreadTagsFilter({
   selectedTags,
   onToggleTag,
 }: ThreadTagsFilterProps) {
+  const t = useT()
   const selectedMoreCount = THREADS_MORE_TAGS.filter((tag) =>
     selectedTags.includes(tag),
   ).length
@@ -70,7 +73,7 @@ export function ThreadTagsFilter({
                 selectedMoreCount > 0 && 'border-foreground/30 bg-muted text-foreground',
               )}
             >
-              More
+              {t('More')}
               {selectedMoreCount > 0 ? ` (${selectedMoreCount})` : null}
               <ChevronDown className="ms-1 h-3.5 w-3.5" />
             </Button>
@@ -82,7 +85,7 @@ export function ThreadTagsFilter({
                 checked={selectedTags.includes(tag)}
                 onCheckedChange={() => onToggleTag(tag)}
               >
-                {tag}
+                {t(tag)}
               </DropdownMenuCheckboxItem>
             ))}
           </DropdownMenuContent>

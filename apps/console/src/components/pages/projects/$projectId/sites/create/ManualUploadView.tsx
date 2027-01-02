@@ -37,6 +37,7 @@ import { BuildSettings } from './BuildSettings'
 import { VariablesSettingsCard } from '@/components/global/shared/VariablesSettingsCard'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { AnalyticsToggle } from './AnalyticsToggle'
@@ -161,8 +162,8 @@ export function ManualUploadView() {
 
   const formatFileSize = (bytes: number) => {
     if (bytes < 1024) return `${bytes} B`
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    if (bytes < 1024 * 1024) return `${localizeDigits((bytes / 1024).toFixed(1))} KB`
+    return `${localizeDigits((bytes / (1024 * 1024)).toFixed(1))} MB`
   }
 
   // Mutations

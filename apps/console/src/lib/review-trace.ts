@@ -7,6 +7,7 @@
  * values from the review (paths, patterns, commands) are shown as they are.
  */
 import type { ReviewEvent } from '@/lib/appwrite/reviews'
+import { localizeDigits } from '@/lib/i18n/currency'
 import type { Translator } from '@/lib/i18n/translate'
 
 export type TraceTone = 'default' | 'ok' | 'warn' | 'error' | 'muted'
@@ -68,7 +69,7 @@ function count(
 export function formatMs(ms: number | undefined) {
   if (ms === undefined) return ''
   if (ms < 1000) return `${ms}ms`
-  if (ms < 59_950) return `${(ms / 1000).toFixed(1)}s`
+  if (ms < 59_950) return `${localizeDigits((ms / 1000).toFixed(1))}s`
   // Round to whole seconds first so 119.6s reads 2m 0s, not 1m 60s.
   const seconds = Math.round(ms / 1000)
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`

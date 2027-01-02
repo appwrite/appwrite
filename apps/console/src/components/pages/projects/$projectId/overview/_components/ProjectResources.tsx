@@ -28,6 +28,7 @@ import {
 } from './OverviewListCard'
 import { ResourceQuickStart } from './ResourceQuickStart'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { getSiteScreenshotFilePreviewUrl } from '@/lib/appwrite/sdk'
 import {
   canCreateBucket,
@@ -892,7 +893,7 @@ function topicItem(
     ),
     meta: (
       <span className="truncate tabular-nums">
-        {subscribers.toLocaleString()}{' '}
+        {subscribers.toLocaleString(getIntlLocale())}{' '}
         {subscribers === 1 ? t('subscriber') : t('subscribers')}
       </span>
     ),

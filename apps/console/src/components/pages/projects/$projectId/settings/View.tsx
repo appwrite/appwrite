@@ -168,7 +168,7 @@ export function View({ initialMigrationsData }: SettingsViewProps = {}) {
         ? t('Search webhooks...')
         : activeTab === 'migrations'
           ? t('Search migrations...')
-          : `Search ${activeTab}...`
+          : t(`Search ${activeTab}...`)
     : undefined
   const createLabel =
     activeTab === 'domains'

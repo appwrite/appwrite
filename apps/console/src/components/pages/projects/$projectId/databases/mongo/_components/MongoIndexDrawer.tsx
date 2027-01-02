@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -793,7 +794,7 @@ function MongoIndexBuildNotice({
   const statParts: string[] = []
   if (estimate.estimatedRows !== null) {
     statParts.push(
-      `${t('Documents')}: ${Math.round(estimate.estimatedRows).toLocaleString()}`,
+      `${t('Documents')}: ${Math.round(estimate.estimatedRows).toLocaleString(getIntlLocale())}`,
     )
   }
   if (estimate.totalBytes !== null) {

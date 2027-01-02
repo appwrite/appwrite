@@ -32,7 +32,7 @@ export function ReviewsSummaryVisual() {
         <p className="text-[13px] font-semibold text-foreground">
           {t('Code review')}
         </p>
-        <div className="mt-2 grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 rounded-lg border border-border px-2.5 py-2 text-[11px]">
+        <div className="mt-2 grid grid-cols-[auto_minmax(0,auto)_auto] items-center gap-x-3 gap-y-1 rounded-lg border border-border px-2.5 py-2 text-[11px]">
           <span className="text-[9.5px] font-semibold uppercase tracking-wider text-muted-foreground">
             {t('Commit')}
           </span>
@@ -52,7 +52,7 @@ export function ReviewsSummaryVisual() {
             <ReviewsGrade grade="A" />
             {t('Mergeable after minor fixes')}
           </span>
-          <span className="truncate text-sky-700 dark:text-sky-300">
+          <span className="text-sky-700 dark:text-sky-300">
             {t('Commented')}
           </span>
         </div>

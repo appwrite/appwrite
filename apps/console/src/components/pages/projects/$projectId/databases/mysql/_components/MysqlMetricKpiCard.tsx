@@ -7,6 +7,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 
 type MysqlMetricKpiCardProps = {
@@ -85,7 +86,7 @@ export function MysqlMetricKpiCard({
             )}
           />
           <p className="text-[11px] text-muted-foreground">
-            {progressCaption ?? `${progress.toFixed(1)}% ${t('of limit')}`}
+            {progressCaption ?? `${localizeDigits(progress.toFixed(1))}% ${t('of limit')}`}
           </p>
         </div>
       ) : null}

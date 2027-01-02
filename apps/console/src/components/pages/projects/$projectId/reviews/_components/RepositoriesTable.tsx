@@ -17,6 +17,8 @@ import {
 } from '@/components/ui/table'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import type {
   ReviewRepository,
   ReviewRepositorySummary,
@@ -130,7 +132,7 @@ export function RepositoriesTable({
               {t('Reviewed since')}
             </TableHead>
             <TableHead className={cn(HEAD_CLASS, 'w-[140px] text-end')}>
-              {t('Strength')}
+              {t('Review strength')}
             </TableHead>
             <TableHead className={cn(HEAD_CLASS, 'w-[72px] text-end')}>
               {t('Review')}
@@ -328,11 +330,11 @@ function RepositoryRow({
           {stat(
             summary ? (
               <>
-                {summary.pulls.toLocaleString()}
+                {summary.pulls.toLocaleString(getIntlLocale())}
                 <span className={SUBLINE_CLASS}>
                   {t('{count} reviews').replace(
                     '{count}',
-                    summary.reviews.toLocaleString(),
+                    summary.reviews.toLocaleString(getIntlLocale()),
                   )}
                 </span>
               </>
@@ -366,7 +368,7 @@ function RepositoryRow({
           {stat(
             summary ? (
               <>
-                {(ratio(summary.findings, summary.pulls) ?? 0).toFixed(1)}
+                {localizeDigits((ratio(summary.findings, summary.pulls) ?? 0).toFixed(1))}
                 <span className={SUBLINE_CLASS}>
                   <span
                     className={cn(
@@ -375,7 +377,7 @@ function RepositoryRow({
                   >
                     {t('{count} critical').replace(
                       '{count}',
-                      summary.critical.toLocaleString(),
+                      summary.critical.toLocaleString(getIntlLocale()),
                     )}
                   </span>
                 </span>

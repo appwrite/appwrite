@@ -231,7 +231,12 @@ export function View({
       await queryClient.refetchQueries({
         queryKey: ['subscribers', 'project', projectId, 'topic', topicId]})
       toast.success(
-        `${targetIds.length} ${targetIds.length !== 1 ? t('subscribers') : t('subscriber')} ${t('added')}`,
+        targetIds.length === 1
+          ? t('1 subscriber added')
+          : t('{count} subscribers added').replace(
+              '{count}',
+              String(targetIds.length),
+            ),
       )
       setAddTargetsOpen(false)
     },

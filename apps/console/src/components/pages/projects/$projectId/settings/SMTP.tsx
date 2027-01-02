@@ -247,7 +247,7 @@ export function SMTP({ projectId }: SMTPProps) {
                           </Label>
                           <Input
                             id="sender-name"
-                            placeholder="John Doe"
+                            placeholder={t('John Doe')}
                             value={senderName}
                             onChange={(e) => setSenderName(e.target.value)}
                             disabled={isSmtpBusy}

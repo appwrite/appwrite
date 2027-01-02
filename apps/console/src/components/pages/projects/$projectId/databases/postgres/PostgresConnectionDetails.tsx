@@ -431,10 +431,10 @@ export function PostgresConnectionDetails({
                   setBackendScope(value)
                   setStateFilter('all')
                 }}
-                ariaLabel="Connection scope"
+                ariaLabel={t('Connection scope')}
                 options={BACKEND_SCOPES.map((scope) => ({
                   value: scope.id,
-                  label: scope.label,
+                  label: t(scope.label),
                 }))}
               />
               {backendScope === 'clients' ? (
@@ -455,7 +455,7 @@ export function PostgresConnectionDetails({
                         className="h-8 text-[12px]"
                         onClick={() => setStateFilter(filter.id)}
                       >
-                        {filter.label}
+                        {t(filter.label)}
                         <span className="ms-1.5 text-muted-foreground">
                           {count}
                         </span>
@@ -569,7 +569,7 @@ export function PostgresConnectionDetails({
                                 ? 'selected'
                                 : undefined
                             }
-                            aria-label={`Open connection details for PID ${connection.pid}`}
+                            aria-label={`${t('Open connection details for PID')} ${connection.pid}`}
                             className={cn(
                               'cursor-pointer',
                               longRunning && 'bg-amber-500/5 hover:bg-amber-500/10',
@@ -747,8 +747,8 @@ export function PostgresConnectionDetails({
                 <div className="flex h-full items-center justify-between gap-3 py-3">
                   <p className="text-[13px] text-muted-foreground">
                     {filteredConnections.length === scopedConnections.length
-                      ? `${scopedConnections.length} connection${scopedConnections.length === 1 ? '' : 's'}`
-                      : `${filteredConnections.length} of ${scopedConnections.length} connections`}
+                      ? `${scopedConnections.length} ${scopedConnections.length === 1 ? t('connection') : t('connections')}`
+                      : `${filteredConnections.length} ${t('of')} ${scopedConnections.length} ${t('connections')}`}
                   </p>
                   <p className="text-[12px] text-muted-foreground">
                     {t('Refreshes every 30 seconds')}

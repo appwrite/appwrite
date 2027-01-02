@@ -2,6 +2,7 @@ import { Headphones, History, Server } from 'lucide-react'
 import { ArtChip, ArtIconBadge, ArtLiveDot, riseStyle } from '@/components/pages/products/_components/ArtParts'
 import { ProductVisualAura } from '@/components/pages/products/_components/ProductTone'
 import { enterpriseComplianceFrameworks, enterpriseHeroActivity } from '@/lib/enterprise/content'
+import { Digits } from '@/components/global/shared/Dollars'
 import { useT } from '@/lib/i18n/translate'
 
 /** Deterministic bar heights so the strip looks organic without random values on each render. */
@@ -29,7 +30,7 @@ export function EnterpriseHeroVisual() {
         <div className="mt-6">
           <div className="flex items-baseline justify-between gap-3">
             <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">{t('Uptime SLA')}</p>
-            <p className="font-aeonik-pro text-[28px] leading-none tracking-tight text-[var(--tone-ink)]">99.99%</p>
+            <p className="font-aeonik-pro text-[28px] leading-none tracking-tight text-[var(--tone-ink)]"><Digits>99.99%</Digits></p>
           </div>
           <div className="mt-3 flex h-10 items-end gap-[3px]" dir="ltr" aria-hidden>
             {UPTIME_BARS.map((height, index) => (

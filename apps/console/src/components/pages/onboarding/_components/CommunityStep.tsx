@@ -20,6 +20,7 @@ import {
   type OnboardingRewardId,
 } from '@/lib/onboarding/rewards'
 import type { OnboardingSimulation } from '@/lib/onboarding/simulation'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { CreditsNote, CreditTag } from './Credits'
 import { ONBOARDING_MONO_LABEL_CLASS, OnboardingShell } from './OnboardingShell'
 import type { OnboardingStepProps } from './types'
@@ -235,7 +236,10 @@ export function CommunityStep({
         {ONBOARDING_COMMUNITY_ACTIONS.map((action) => {
           const done = prefs.community.includes(action.id)
           const description = action.count
-            ? t(action.description).replace('{count}', action.count)
+            ? t(action.description).replace(
+                '{count}',
+                localizeDigits(action.count),
+              )
             : t(action.description)
           return (
             <a

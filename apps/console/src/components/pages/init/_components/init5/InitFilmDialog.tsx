@@ -6,6 +6,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { useT } from '@/lib/i18n/translate'
 import type { LaunchEventDayFilm } from '@/lib/init/types'
 import { publicHlsPlaybackQueryOptions } from '@/lib/react-query/hooks/videos'
 import { cn } from '@/lib/utils'
@@ -51,6 +52,7 @@ export function InitFilmDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const t = useT()
   const [active, setActive] = useState(0)
   const film = films[active] ?? films[0]
 
@@ -77,11 +79,11 @@ export function InitFilmDialog({
         </div>
         <div className="pe-10">
           <DialogTitle className="font-aeonik-pro text-[clamp(20px,2.2vw,28px)] font-normal leading-tight tracking-tight text-white">
-            {title}
+            {t(title)}
             <span aria-hidden="true" className="heading-cursor" />
           </DialogTitle>
           <DialogDescription className="sr-only">
-            The launch film, played with the Appwrite player.
+            {t('The launch film, played with the Appwrite player.')}
           </DialogDescription>
         </div>
         <div
@@ -111,7 +113,7 @@ export function InitFilmDialog({
               <div
                 className="flex max-w-full sm:col-start-2 flex-wrap justify-center gap-1 rounded-3xl border border-white/10 bg-white/5 p-1"
                 role="tablist"
-                aria-label="Launch films"
+                aria-label={t('Launch films')}
               >
                 {films.map((entry, index) => (
                   <button
@@ -139,7 +141,7 @@ export function InitFilmDialog({
                 rel="noopener noreferrer"
                 className="text-[12px] sm:col-start-3 sm:justify-self-end text-white/50 transition-colors hover:text-white"
               >
-                Powered by{' '}
+                {t('Powered by')}{' '}
                 <span className="font-medium text-white/80">
                   Appwrite Videos
                 </span>

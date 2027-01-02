@@ -438,7 +438,7 @@ export function IndexesSpreadsheet({
       // Validate that we still have columns after filtering
       if (validColumns.length === 0) {
         toast.error(
-          'Cannot create index: Array columns are not supported for indexes',
+          t('Cannot create index: Array columns are not supported for indexes'),
         )
         return
       }
@@ -696,7 +696,7 @@ export function IndexesSpreadsheet({
                   const isSuggestion = index.isSuggestion === true
                   return (
                     <tr
-                      key={index.key || 'unnamed'}
+                      key={index.key || t('unnamed')}
                       data-suggestion-row={isSuggestion ? 'true' : undefined}
                       className={cn(
                         'group transition-colors hover:bg-muted/50',
@@ -716,7 +716,7 @@ export function IndexesSpreadsheet({
                                   : 'text-foreground',
                               )}
                             >
-                              {index.key || 'unnamed'}
+                              {index.key || t('unnamed')}
                             </code>
                           </div>
                           {isSuggestion && (
@@ -869,8 +869,8 @@ export function IndexesSpreadsheet({
               </div>
               {suggestedIndexes.length > 0 && (
                 <div className="flex-shrink-0 text-[12px] text-amber-600 dark:text-amber-400">
-                  {suggestedIndexes.length} suggestion
-                  {suggestedIndexes.length !== 1 ? 's' : ''}
+                  {suggestedIndexes.length}{' '}
+                  {suggestedIndexes.length !== 1 ? t('suggestions') : t('suggestion')}
                 </div>
               )}
             </div>
@@ -1007,8 +1007,8 @@ export function IndexesSpreadsheet({
           <div className="flex min-w-[400px] items-center justify-between gap-3 rounded-lg border border-border bg-background px-6 py-3">
             <Badge variant="secondary" className="h-6 px-2.5">
               <Lightbulb className="h-3 w-3 me-1.5" />
-              {suggestedIndexes.length} suggestion
-              {suggestedIndexes.length !== 1 ? 's' : ''}
+              {suggestedIndexes.length}{' '}
+              {suggestedIndexes.length !== 1 ? t('suggestions') : t('suggestion')}
             </Badge>
             <div className="flex items-center gap-2">
               <Button

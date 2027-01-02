@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { useId, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
@@ -132,7 +133,7 @@ export function AnalyticsArtRow({
         {label}
       </span>
       <span dir="ltr" className="relative shrink-0 font-medium tabular-nums text-foreground">
-        {value}
+        <Digits>{value}</Digits>
       </span>
     </div>
   )

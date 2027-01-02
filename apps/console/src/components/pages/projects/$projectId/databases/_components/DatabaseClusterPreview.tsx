@@ -16,6 +16,7 @@ import {
 import { SchemaBlueprintMat } from '@/components/global/shared/SchemaBlueprintMat'
 import { SchemaVisualizerRelationshipEdges } from '@/components/global/shared/SchemaVisualizerRelationshipEdges'
 import { RefreshButton } from '@/components/global/shared/RefreshButton'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import type { SchemaVisualizerRelationshipPath } from '@/lib/schema-visualizer-relationship-paths'
 import { Button } from '@/components/ui/button'
 import {
@@ -571,8 +572,8 @@ function CompactClusterNode({
   const connectionsLabel =
     metrics.kind === 'connections'
       ? `${
-          metrics.current == null ? '-' : metrics.current.toLocaleString()
-        } / ${metrics.max == null ? '-' : metrics.max.toLocaleString()}`
+          metrics.current == null ? '-' : metrics.current.toLocaleString(getIntlLocale())
+        } / ${metrics.max == null ? '-' : metrics.max.toLocaleString(getIntlLocale())}`
       : null
 
   return (

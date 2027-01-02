@@ -1,3 +1,4 @@
+import { localizeDigits } from '@/lib/i18n/currency'
 import { TrendingDown, TrendingUp } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
@@ -138,7 +139,7 @@ export function OverviewTabMetricContent({
               )}
             >
               {isPositive && '+'}
-              {change}%
+              {localizeDigits(String(change))}%
             </span>
           </>
         ) : (

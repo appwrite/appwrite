@@ -108,7 +108,7 @@ export function MysqlInlineTableCell({
   const shownDir = isSpreadsheetRtlText(shownTitle) ? 'rtl' : undefined
   const cellTitle =
     editable
-      ? `${shownTitle} · Double-click to edit inline`
+      ? `${shownTitle} · ${t('Double-click to edit inline')}`
       : shownTitle
 
   const startEditing = useCallback(

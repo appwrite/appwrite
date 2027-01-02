@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { Query } from '@appwrite.io/console'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   useProjectSite,
   useSiteDeployments,
@@ -122,7 +123,7 @@ export function View() {
             },
             {
               label: t('Deployments'),
-              value: deploymentsLoading ? '—' : total.toLocaleString(),
+              value: deploymentsLoading ? '—' : total.toLocaleString(getIntlLocale()),
             },
             {
               label: t('Last deployed'),

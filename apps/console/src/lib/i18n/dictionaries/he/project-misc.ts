@@ -3050,14 +3050,14 @@ export const heProjectMiscDictionary: Record<string, string> = {
   installations: 'התקנות',
   item: 'פריט',
   'key for the API key.': 'בתור מפתח ה-API.',
-  'protocol has been disabled': 'הושבת',
-  'protocol has been enabled': 'הופעל',
+  '{name} protocol has been disabled': '{name} הושבת',
+  '{name} protocol has been enabled': '{name} הופעל',
   recipient: 'נמען',
   recipients: 'נמענים',
   'recipients.': 'נמענים.',
   recorded: 'נרשמו',
-  'service has been disabled': 'הושבת',
-  'service has been enabled': 'הופעל',
+  '{name} service has been disabled': '{name} הושבת',
+  '{name} service has been enabled': '{name} הופעל',
   succeeded: 'הצליחו',
   'this webhook': 'ה-webhook הזה',
   'to confirm': 'לאישור',
@@ -5047,4 +5047,13 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'The operation already finished.': 'הפעולה כבר הסתיימה.',
   'Scan the collection and its indexes for corruption and inconsistencies. The standard check runs in the background without blocking reads and writes. The full check is slower and locks the collection while it runs.':
     'סרקו את האוסף ואת האינדקסים שלו כדי לאתר נתונים פגומים וחוסר עקביות. הבדיקה הרגילה רצה ברקע בלי לחסום קריאות וכתיבות. הבדיקה המלאה איטית יותר ונועלת את האוסף בזמן שהיא רצה.',
+  'Share of total': 'חלק מהסך הכול',
+  '1 subscriber added':
+    'נוסף מנוי אחד',
+  '{count} subscribers added':
+    'נוספו {count} מנויים',
+  'Turn off encryption only on a trusted private network.':
+    'השביתו את ההצפנה רק ברשת פרטית מהימנה.',
+  'No encryption':
+    'ללא הצפנה',
 }

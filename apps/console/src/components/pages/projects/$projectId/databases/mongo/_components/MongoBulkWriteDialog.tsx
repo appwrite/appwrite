@@ -11,6 +11,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
@@ -162,14 +163,14 @@ export function MongoBulkWriteDialog({
           upsert,
         })
         // `n` counts upserted documents too, so matched is what was left.
-        const matchedCount = (result.n - result.upserted).toLocaleString()
-        const modifiedCount = result.nModified.toLocaleString()
+        const matchedCount = (result.n - result.upserted).toLocaleString(getIntlLocale())
+        const modifiedCount = result.nModified.toLocaleString(getIntlLocale())
         toast.success(
           result.upserted
             ? t('Matched {matched}, updated {modified}, inserted {inserted}')
                 .replace('{matched}', matchedCount)
                 .replace('{modified}', modifiedCount)
-                .replace('{inserted}', result.upserted.toLocaleString())
+                .replace('{inserted}', result.upserted.toLocaleString(getIntlLocale()))
             : t('Matched {matched}, updated {modified}')
                 .replace('{matched}', matchedCount)
                 .replace('{modified}', modifiedCount),
@@ -184,7 +185,7 @@ export function MongoBulkWriteDialog({
             ? t('1 document deleted')
             : t('{count} documents deleted').replace(
                 '{count}',
-                result.n.toLocaleString(),
+                result.n.toLocaleString(getIntlLocale()),
               ),
         )
       }
@@ -210,7 +211,7 @@ export function MongoBulkWriteDialog({
         ? t('1 document matches this filter.')
         : t('{count} documents match this filter.').replace(
             '{count}',
-            matched.toLocaleString(),
+            matched.toLocaleString(getIntlLocale()),
           )
 
   return (
@@ -301,7 +302,7 @@ export function MongoBulkWriteDialog({
                 (
                 {t('first {count}').replace(
                   '{count}',
-                  PREVIEW_LIMIT.toLocaleString(),
+                  PREVIEW_LIMIT.toLocaleString(getIntlLocale()),
                 )}
                 )
               </span>

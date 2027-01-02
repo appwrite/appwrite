@@ -14,6 +14,7 @@ import { IdInput } from '@/components/ui/id-input'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Upload, X, AlertTriangle } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import {
   useConsoleVariables,
@@ -114,7 +115,7 @@ export function UploadFile({
 
     // Check file size
     if (maximumFileSize > 0 && fileToValidate.size > maximumFileSize) {
-      const maxSizeMB = (maximumFileSize / (1000 * 1000)).toFixed(2)
+      const maxSizeMB = localizeDigits((maximumFileSize / (1000 * 1000)).toFixed(2))
       return `${t('File size exceeds maximum of')} ${maxSizeMB} MB`
     }
 

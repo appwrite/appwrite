@@ -20,6 +20,7 @@ import {
   overviewChartPanelChartAreaClass,
   overviewChartPanelChartFillClass,
 } from '@/components/pages/projects/$projectId/overview/chart-panel'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   FIREWALL_TRAFFIC_SERIES,
   firewallTrafficPointPeak,
@@ -223,7 +224,7 @@ export function FirewallTrafficChart({
                                   {entry.name}
                                 </span>
                                 <span className="text-[13px] font-medium tabular-nums text-foreground">
-                                  {seriesValue(entry).toLocaleString()}
+                                  {seriesValue(entry).toLocaleString(getIntlLocale())}
                                 </span>
                               </div>
                             )

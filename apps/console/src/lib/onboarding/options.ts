@@ -70,7 +70,7 @@ export const ONBOARDING_COMMUNITY_ACTIONS: OnboardingCommunityAction[] = [
     count: MARKETING_SOCIAL_STATS.discord.stat,
     href: MARKETING_SOCIAL_STATS.discord.link,
     cta: 'Join',
-    done: 'Joined',
+    done: 'Joined Discord',
     icon: DiscordBrandIcon,
   },
   {

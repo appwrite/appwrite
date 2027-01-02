@@ -23,6 +23,7 @@ import {
 import { DatabaseModelsSection } from './DatabaseModels'
 import { OpenSourceSection } from './OpenSource'
 import { RuntimeWall } from './RuntimeWall'
+import { Dollars } from '@/components/global/shared/Dollars'
 
 /* -------------------------------------------------------------------------------------------------
  * Hero: what an Amplify backend deploys
@@ -180,7 +181,7 @@ function MonthlyBill() {
         <div className="mt-5 flex items-baseline justify-between gap-3 border-y border-[var(--tone-ink)] py-4">
           <span className="text-[15px] font-medium text-foreground">{t('Appwrite Pro')}</span>
           <span className="font-aeonik-pro text-[40px] leading-none text-foreground" dir="ltr">
-            $25<span className="text-[14px] text-muted-foreground">/mo</span>
+            <Dollars amount={25} /><span className="text-[14px] text-muted-foreground">{t('/mo')}</span>
           </span>
         </div>
         <ul className="mt-4 space-y-2.5">

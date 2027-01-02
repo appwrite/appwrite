@@ -710,14 +710,14 @@ export function BuildNotificationsProvider({
       const timedOut = update.status === 'timeout'
       const name = lookupResourceName(update.resourceType, update.resourceId)
       const label = update.resourceType === 'site' ? 'Site' : 'Function'
-      const verb =
+      const message =
         update.status === 'ready'
-          ? 'completed successfully'
+          ? '{name} build completed successfully.'
           : update.status === 'failed'
-            ? 'failed'
+            ? '{name} build failed.'
             : timedOut
-              ? 'timed out'
-              : 'was canceled'
+              ? '{name} build timed out.'
+              : '{name} build was canceled.'
       const notifyResultWord =
         update.status === 'ready'
           ? 'ready'
@@ -729,7 +729,7 @@ export function BuildNotificationsProvider({
       if (shouldDeliverBuildAlert()) {
         notify(
           tRef.current(`${label} build ${notifyResultWord}`),
-          `${name} ${tRef.current(`build ${verb}.`)}`,
+          tRef.current(message).replace('{name}', name),
           `appwrite-build-${update.deploymentId}`,
         )
       }

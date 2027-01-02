@@ -66,7 +66,7 @@ export function buildSessionReport(
   }
 }
 
-/** Plain text that reads well when pasted into an issue or chat. */
+/** Plain English text, numbers included, to paste into an issue or chat. */
 export function buildSessionSummary(
   context: SessionContext,
   player: StreamPlayerState,
@@ -84,14 +84,14 @@ export function buildSessionSummary(
     `Format: ${context.output.toUpperCase()} · ${player.engine ?? '-'} ${player.playerVersion ?? ''}`.trim(),
     context.manifestUrl ? `Manifest: ${context.manifestUrl}` : null,
     `Experience score: ${metrics.scores?.overall ?? '-'} / 100`,
-    `Time to first frame: ${formatMs(metrics.startupMs)} (counted from the loaded ${start.toLowerCase()})`,
-    `${start} load: ${formatMs(metrics.manifestMs)}`,
-    `Rebuffering: ${formatPercent(metrics.rebufferRatio)} (${metrics.stallCount} stalls, ${formatMs(metrics.stallMs)})`,
-    `Average bitrate: ${formatBitrate(metrics.averageBitrate)}`,
-    `Current rendition: ${levelDescription(level)}`,
+    `Time to first frame: ${formatMs(metrics.startupMs, 'en')} (counted from the loaded ${start.toLowerCase()})`,
+    `${start} load: ${formatMs(metrics.manifestMs, 'en')}`,
+    `Rebuffering: ${formatPercent(metrics.rebufferRatio, 1, 'en')} (${metrics.stallCount} stalls, ${formatMs(metrics.stallMs, 'en')})`,
+    `Average bitrate: ${formatBitrate(metrics.averageBitrate, 'bps', 'en')}`,
+    `Current rendition: ${levelDescription(level, 'en')}`,
     `Switches: ${metrics.upSwitches} up, ${metrics.downSwitches} down`,
-    `Dropped frames: ${formatPercent(metrics.droppedRatio, 2)}`,
-    `Bandwidth estimate: ${formatBitrate(stats?.bandwidthEstimate)}`,
+    `Dropped frames: ${formatPercent(metrics.droppedRatio, 2, 'en')}`,
+    `Bandwidth estimate: ${formatBitrate(stats?.bandwidthEstimate, 'bps', 'en')}`,
     player.fatalError ? `Fatal error: ${player.fatalError}` : null,
     `Browser: ${navigator.userAgent}`,
   ]

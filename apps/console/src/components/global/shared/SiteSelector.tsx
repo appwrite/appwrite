@@ -81,7 +81,7 @@ export function SiteSelector({
       return [
         {
           id: selectedSite.$id,
-          label: selectedSite.name || 'Unnamed site',
+          label: selectedSite.name || t('Unnamed site'),
           framework: getSiteFramework(
             selectedSite as {
               buildFramework?: string
@@ -94,7 +94,7 @@ export function SiteSelector({
     }
     if (selectedSnapshot?.id === value) return [selectedSnapshot]
     return []
-  }, [selectedSite, selectedSnapshot, value])
+  }, [selectedSite, selectedSnapshot, t, value])
 
   const selectedLabel =
     selectedSite?.name ||

@@ -233,7 +233,7 @@ export function EditPaymentMethodModal({
                     id="expiry-year"
                     className="h-9 w-full text-[13px]"
                   >
-                    <SelectValue placeholder="YYYY" />
+                    <SelectValue placeholder={t('YYYY')} />
                   </SelectTrigger>
                   <SelectContent>
                     {getYears().map((year) => (

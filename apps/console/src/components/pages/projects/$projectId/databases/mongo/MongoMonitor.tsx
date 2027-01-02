@@ -83,7 +83,8 @@ import {
   usageChartPointsToMonitorSeries,
 } from '@/lib/usage/dedicated-databases-usage'
 import { shouldShowUsageChartSkeleton } from '@/lib/usage/usage-chart-loading'
-import { getDateFnsLocale } from '@/lib/i18n/date-format'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getDateFnsLocale, getIntlLocale } from '@/lib/i18n/date-format'
 import { DatabaseMonitorHeaderActions } from '../_components/DatabaseMonitorHeaderActions'
 import { DatabaseMonitorNodeSelect } from '../_components/DatabaseMonitorNodeSelect'
 import { DedicatedDatabaseDebugMetricsSection } from '../_components/DedicatedDatabaseDebugMetricsSection'
@@ -767,7 +768,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                               formatCompactBytes(storageLimitBytes),
                             )}${
                             storageUsagePercent != null
-                              ? ` (${storageUsagePercent.toFixed(1)}%)`
+                              ? ` (${localizeDigits(storageUsagePercent.toFixed(1))}%)`
                               : ''
                           }`
                         : undefined
@@ -882,7 +883,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                   <MysqlMetricKpiCard
                     label={t('CPU')}
                     value={
-                      cpuPoints.length > 0 ? `${cpuPercent.toFixed(1)}%` : '-'
+                      cpuPoints.length > 0 ? `${localizeDigits(cpuPercent.toFixed(1))}%` : '-'
                     }
                     description={t(DEDICATED_DATABASE_CPU_DESCRIPTION)}
                     progress={cpuPoints.length > 0 ? cpuPercent : null}
@@ -894,7 +895,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                     label={t('Memory')}
                     value={
                       memoryPoints.length > 0
-                        ? `${memoryPercent.toFixed(1)}%`
+                        ? `${localizeDigits(memoryPercent.toFixed(1))}%`
                         : '-'
                     }
                     description={t(DEDICATED_DATABASE_MEMORY_DESCRIPTION)}
@@ -905,7 +906,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                   />
                   <MysqlMetricKpiCard
                     label={t('Operations per second')}
-                    value={qpsPoints.length > 0 ? qpsLatest.toFixed(1) : '-'}
+                    value={qpsPoints.length > 0 ? localizeDigits(qpsLatest.toFixed(1)) : '-'}
                     description={t(MONGO_OPS_DESCRIPTION)}
                   />
                   <MysqlMetricKpiCard
@@ -915,7 +916,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                       iopsReadPoints.length === 0 &&
                       iopsWritePoints.length === 0
                         ? '-'
-                        : `${(iopsReadPoints.length > 0 ? iopsReadLatest : 0).toFixed(1)} ${t('read')} · ${(iopsWritePoints.length > 0 ? iopsWriteLatest : 0).toFixed(1)} ${t('write')}`
+                        : `${localizeDigits((iopsReadPoints.length > 0 ? iopsReadLatest : 0).toFixed(1))} ${t('read')} · ${localizeDigits((iopsWritePoints.length > 0 ? iopsWriteLatest : 0).toFixed(1))} ${t('write')}`
                     }
                     description={t(DEDICATED_DATABASE_IOPS_DESCRIPTION)}
                   />
@@ -946,7 +947,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                     description={t(DEDICATED_DATABASE_CPU_DESCRIPTION)}
                     unit=""
                     data={cpuSeries}
-                    formatY={(value) => `${value.toFixed(1)}%`}
+                    formatY={(value) => `${localizeDigits(value.toFixed(1))}%`}
                     usageValue={cpuPoints.length > 0 ? cpuPercent : null}
                     usageQuota={100}
                     usageUnitLabel="utilization"
@@ -967,7 +968,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                     description={t(DEDICATED_DATABASE_MEMORY_DESCRIPTION)}
                     unit=""
                     data={memorySeries}
-                    formatY={(value) => `${value.toFixed(1)}%`}
+                    formatY={(value) => `${localizeDigits(value.toFixed(1))}%`}
                     usageValue={memoryPoints.length > 0 ? memoryPercent : null}
                     usageQuota={100}
                     usageUnitLabel="utilization"
@@ -988,7 +989,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                     description={t(MONGO_OPS_DESCRIPTION)}
                     unit="ops/s"
                     data={qpsSeries}
-                    formatY={(value) => value.toFixed(1)}
+                    formatY={(value) => localizeDigits(value.toFixed(1))}
                     isLoading={false}
                     chartInterval={resolvedInterval}
                     onDateRangeChange={setDateRange}
@@ -1010,8 +1011,8 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                     secondaryLabel="Writes"
                     secondaryUnit="iops"
                     data={iopsSeries}
-                    formatY={(value) => value.toFixed(1)}
-                    formatSecondaryY={(value) => value.toFixed(1)}
+                    formatY={(value) => localizeDigits(value.toFixed(1))}
+                    formatSecondaryY={(value) => localizeDigits(value.toFixed(1))}
                     usageValue={
                       iopsReadPoints.length > 0 || iopsWritePoints.length > 0
                         ? iopsReadPoints.length > 0
@@ -1084,7 +1085,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                     description={t(DEDICATED_DATABASE_CONNECTIONS_DESCRIPTION)}
                     unit="connections"
                     data={dedicatedConnectionsSeries}
-                    formatY={(value) => Math.round(value).toLocaleString()}
+                    formatY={(value) => Math.round(value).toLocaleString(getIntlLocale())}
                     isLoading={false}
                     chartInterval={resolvedInterval}
                     onDateRangeChange={setDateRange}
@@ -1104,7 +1105,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                         )}
                         items={connectionStateBars}
                         formatValue={(value) =>
-                          Math.round(value).toLocaleString()
+                          Math.round(value).toLocaleString(getIntlLocale())
                         }
                         emptyMessage={
                           operationsLoading
@@ -1121,7 +1122,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                         )}
                         items={connectionAppBars}
                         formatValue={(value) =>
-                          Math.round(value).toLocaleString()
+                          Math.round(value).toLocaleString(getIntlLocale())
                         }
                         emptyMessage={
                           operationsLoading
@@ -1269,7 +1270,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                   description={t(DEDICATED_DATABASE_COLD_STARTS_DESCRIPTION)}
                   unit="starts"
                   data={coldStartsSeries}
-                  formatY={(value) => Math.round(value).toLocaleString()}
+                  formatY={(value) => Math.round(value).toLocaleString(getIntlLocale())}
                   usageValue={
                     coldStartsPoints.length > 0 ? coldStartsTotal : null
                   }

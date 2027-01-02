@@ -100,7 +100,7 @@ function ConsoleImpersonationBannerFull({ className }: { className?: string }) {
     account?.email?.trim() ||
     (account?.$id ? `${t('User')} ${account.$id}` : t('Console user'))
 
-  const summary = `Impersonation active. Operating as ${targetLabel}. Operator ${operatorLabel}.`
+  const summary = `${t('Impersonation active. Operating as')} ${targetLabel}. ${t('Operator')} ${operatorLabel}.`
   const targetEmail = account?.email?.trim()
 
   const handleShare = async () => {

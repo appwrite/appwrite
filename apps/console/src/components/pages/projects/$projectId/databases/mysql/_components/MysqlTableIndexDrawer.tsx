@@ -119,7 +119,7 @@ export function MysqlTableIndexDrawer({
   const handleSubmit = async () => {
     const validationError = validateMysqlIndexFormState(formState)
     if (validationError) {
-      toast.error(validationError)
+      toast.error(t(validationError))
       return
     }
 
@@ -176,7 +176,7 @@ export function MysqlTableIndexDrawer({
           <div className="flex-1 overflow-y-auto px-6 pb-4 pt-4 space-y-4">
             <div className="space-y-2">
               <Label htmlFor="index-name" className="text-[12px] font-medium">
-                Name <span className="text-destructive">*</span>
+                {t('Name')} <span className="text-destructive">*</span>
               </Label>
               <Input
                 id="index-name"
@@ -289,7 +289,7 @@ export function MysqlTableIndexDrawer({
                 {t('Condition')}
               </Label>
               <p className="text-[11px] text-muted-foreground">
-                Partial index predicate inside WHERE (...), for example{' '}
+                {t('Partial index predicate inside WHERE (...), for example')}{' '}
                 <code className="font-mono text-[11px]">deleted_at IS NULL</code>.
               </p>
               <Textarea

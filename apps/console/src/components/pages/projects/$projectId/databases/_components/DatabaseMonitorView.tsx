@@ -21,6 +21,7 @@ import {
   getEffectiveDatabaseSpecIdForMonitoring,
   isServerlessDatabaseMonitoring,
 } from '@/lib/database-specs'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { useDebugMode } from '@/components/global/providers/DebugMode'
 import {
@@ -588,8 +589,8 @@ export function DatabaseMonitorView({
                     queryError={dedicatedMetrics.qps.error}
                     errorTitle={MONITOR_USAGE_ERROR.title}
                     errorMessage={MONITOR_USAGE_ERROR.message}
-                    formatTotal={(value) => value.toFixed(1)}
-                    formatValue={(value) => value.toFixed(1)}
+                    formatTotal={(value) => localizeDigits(value.toFixed(1))}
+                    formatValue={(value) => localizeDigits(value.toFixed(1))}
                     onRetry={() => void refetchMonitor()}
                     dateRange={dateRange}
                     chartInterval={resolvedInterval}
@@ -630,9 +631,9 @@ export function DatabaseMonitorView({
                     errorTitle={MONITOR_USAGE_ERROR.title}
                     errorMessage={MONITOR_USAGE_ERROR.message}
                     formatTotal={(value) =>
-                      `${value.toFixed(1)} / ${getDedicatedDatabaseRateHeadline(iopsWritePoints).toFixed(1)} write`
+                      `${localizeDigits(value.toFixed(1))} / ${localizeDigits(getDedicatedDatabaseRateHeadline(iopsWritePoints).toFixed(1))} ${t('write')}`
                     }
-                    formatValue={(value) => value.toFixed(1)}
+                    formatValue={(value) => localizeDigits(value.toFixed(1))}
                     onRetry={() => void refetchMonitor()}
                     dateRange={dateRange}
                     chartInterval={resolvedInterval}
@@ -642,9 +643,9 @@ export function DatabaseMonitorView({
                   {iopsDualPoints.length > 0 ? (
                     <p className="mt-2 text-[12px] text-muted-foreground">
                       {t('Write IOPS latest')}:{' '}
-                      {getDedicatedDatabaseRateHeadline(iopsWritePoints).toFixed(
+                      {localizeDigits(getDedicatedDatabaseRateHeadline(iopsWritePoints).toFixed(
                         1,
-                      )}
+                      ))}
                     </p>
                   ) : null}
                 </MonitorChartAnchor>

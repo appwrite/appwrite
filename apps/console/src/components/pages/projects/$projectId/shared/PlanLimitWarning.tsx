@@ -108,13 +108,13 @@ export function PlanLimitWarning({
                 <span className="inline">
                   {isAtLimit ? (
                     <>
-                      {t('Your plan')} ({planName}) {t('includes up to')}{' '}
+                      {t('Your plan')} ({planName === 'plan' ? t('plan') : planName}) {t('includes up to')}{' '}
                       {limitNumber} {resourceLabel}. {capacityLink}{' '}
                       {t('to unlock more capacity.')}
                     </>
                   ) : (
                     <>
-                      {t('Your plan')} ({planName}) {t('includes up to')}{' '}
+                      {t('Your plan')} ({planName === 'plan' ? t('plan') : planName}) {t('includes up to')}{' '}
                       {limitNumber} {resourceLabel}. {t('Remaining:')}{' '}
                       {remaining}. {capacityLink}{' '}
                       {t('to unlock more capacity.')}

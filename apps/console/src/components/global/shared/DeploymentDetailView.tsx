@@ -642,7 +642,7 @@ export function DeploymentDetailView({
                         href={visitUrl(domain)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        title={`Open ${domain} in new tab`}
+                        title={t('Open {name} in new tab').replace('{name}', domain)}
                         className="link-neutral flex min-w-0 flex-1 items-center gap-1 overflow-hidden font-mono text-[11px]"
                       >
                         <span className="min-w-0 truncate">{domain}</span>
@@ -1162,7 +1162,7 @@ export function DeploymentDetailView({
         const line = Math.min(...selectedLogLines)
         toast.success(`${t('Copied line')} ${line}`)
       } else {
-        toast.success(`Copied ${n} lines`)
+        toast.success(t('Copied {count} lines').replace('{count}', String(n)))
       }
     } catch {
       toast.error(t('Failed to copy logs'))
@@ -2077,7 +2077,7 @@ export function DeploymentDetailView({
                         <TooltipContent>
                           <p>
                             {selectedLogLines.size > 0
-                              ? `Copy ${selectedLogLines.size} selected line${selectedLogLines.size === 1 ? '' : 's'} (⌘C / Ctrl+C)`
+                              ? `${t(selectedLogLines.size === 1 ? 'Copy {count} selected line' : 'Copy {count} selected lines').replace('{count}', String(selectedLogLines.size))} (⌘C / Ctrl+C)`
                               : t('Copy logs')}
                           </p>
                         </TooltipContent>

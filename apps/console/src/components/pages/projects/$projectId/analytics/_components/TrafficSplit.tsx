@@ -16,6 +16,7 @@ import { ContextMenuIcon } from '@/components/global/shared/ContextMenuIcon'
 import { copyToClipboard } from '@/lib/utils/context-menu'
 import type { AnalyticsTrafficKind } from '@/lib/analytics/analytics-filters'
 import { cn } from '@/lib/utils'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
@@ -133,8 +134,8 @@ function share(value: number, total: number): number {
 }
 
 function formatShare(value: number): string {
-  if (value > 0 && value < 0.1) return '<0.1%'
-  return `${value.toFixed(value >= 10 || value === 0 ? 0 : 1)}%`
+  if (value > 0 && value < 0.1) return `<${localizeDigits('0.1%')}`
+  return `${localizeDigits(value.toFixed(value >= 10 || value === 0 ? 0 : 1))}%`
 }
 
 type TrafficSplitProps = {
@@ -701,7 +702,7 @@ function TrafficKindMenu({
         </ContextMenuItem>
         <ContextMenuItem
           disabled={!hasData}
-          onSelect={() => copyToClipboard('Share', formatShare(sharePercent))}
+          onSelect={() => copyToClipboard('Share of total', formatShare(sharePercent))}
         >
           <ContextMenuIcon icon={Copy} />
           {t('Copy share')}

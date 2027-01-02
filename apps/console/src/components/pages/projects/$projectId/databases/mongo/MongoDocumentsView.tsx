@@ -28,6 +28,7 @@ import { RefreshButton } from '@/components/global/shared/RefreshButton'
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
 import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
 import { ToolbarCountBadge } from '@/components/global/shared/ToolbarCountBadge'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -493,7 +494,7 @@ export function MongoDocumentsView({
           ? t('1 document deleted')
           : t('{count} documents deleted').replace(
               '{count}',
-              result.n.toLocaleString(),
+              result.n.toLocaleString(getIntlLocale()),
             ),
       )
       setSelected(new Map())
@@ -594,7 +595,7 @@ export function MongoDocumentsView({
         : t('Count unavailable')
       : total === 1
         ? t('1 document')
-        : t('{count} documents').replace('{count}', total.toLocaleString())
+        : t('{count} documents').replace('{count}', total.toLocaleString(getIntlLocale()))
 
   const results = (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
@@ -678,7 +679,7 @@ export function MongoDocumentsView({
             <span className="hidden text-[12px] text-muted-foreground tabular-nums @[62rem]:inline">
               {summaryText}
               {page && summaryText ? <span className="mx-1.5">·</span> : null}
-              {page ? `${page.durationMs.toLocaleString()} ms` : null}
+              {page ? `${page.durationMs.toLocaleString(getIntlLocale())} ms` : null}
             </span>
             <ToggleGroup
               type="single"
@@ -924,7 +925,7 @@ export function MongoDocumentsView({
                 ? t('1 document selected')
                 : t('{count} documents selected').replace(
                     '{count}',
-                    selected.size.toLocaleString(),
+                    selected.size.toLocaleString(getIntlLocale()),
                   )}
             </Badge>
             <div className="flex items-center gap-2">
@@ -1040,7 +1041,7 @@ export function MongoDocumentsView({
               ? t('Are you sure you want to delete this document?')
               : t('Are you sure you want to delete {count} documents?').replace(
                   '{count}',
-                  selected.size.toLocaleString(),
+                  selected.size.toLocaleString(getIntlLocale()),
                 )}{' '}
             {t('This action cannot be undone.')}
           </>

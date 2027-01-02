@@ -150,7 +150,7 @@ export function IdInput({
               <Input
                 id={id}
                 type="text"
-                placeholder={placeholder}
+                placeholder={t(placeholder)}
                 value={inputValue}
                 onChange={handleInputChange}
                 maxLength={maxLength}

@@ -7,6 +7,8 @@ import {
 } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { formatBitrate, formatResolution } from '@/lib/utils/video-format'
+import type { SupportedLanguage } from '@/lib/i18n/active-language'
+import { localizeDigits } from '@/lib/i18n/currency'
 import type { StreamVariantInfo } from '../useStreamPlayer'
 
 /** Overlays (tooltips, menus) must portal into the pop-up document when detached. */
@@ -33,23 +35,33 @@ export function levelName(level: StreamVariantInfo | undefined): string {
   return level.height ? `${level.height}p` : formatBitrate(level.bitrate)
 }
 
-export function levelDescription(level: StreamVariantInfo | undefined): string {
+export function levelDescription(
+  level: StreamVariantInfo | undefined,
+  language?: SupportedLanguage,
+): string {
   if (!level) return '-'
-  return `${formatResolution(level.width, level.height)} · ${formatBitrate(level.bitrate)}`
+  return `${formatResolution(level.width, level.height)} · ${formatBitrate(level.bitrate, 'bps', language)}`
 }
 
-export function formatMs(ms: number | null | undefined): string {
+export function formatMs(
+  ms: number | null | undefined,
+  language?: SupportedLanguage,
+): string {
   if (ms == null || !Number.isFinite(ms)) return '-'
   if (ms < 1000) return `${Math.round(ms)} ms`
-  if (ms < 60_000) return `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)} s`
+  if (ms < 60_000) return `${localizeDigits((ms / 1000).toFixed(ms < 10_000 ? 2 : 1), language)} s`
   const m = Math.floor(ms / 60_000)
   const s = Math.round((ms % 60_000) / 1000)
   return `${m}m ${String(s).padStart(2, '0')}s`
 }
 
-export function formatPercent(ratio: number, digits = 1): string {
+export function formatPercent(
+  ratio: number,
+  digits = 1,
+  language?: SupportedLanguage,
+): string {
   if (!Number.isFinite(ratio)) return '-'
-  return `${(ratio * 100).toFixed(digits)}%`
+  return `${localizeDigits((ratio * 100).toFixed(digits), language)}%`
 }
 
 export function percentile(values: number[], p: number): number | null {

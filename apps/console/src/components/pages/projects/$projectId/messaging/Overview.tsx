@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   messagesQueryOptions,
   providersQueryOptions,
@@ -40,8 +41,8 @@ const LIST_TOTAL_LIMIT = 5000
 
 function formatListTotal(total: number) {
   return total >= LIST_TOTAL_LIMIT
-    ? `${LIST_TOTAL_LIMIT.toLocaleString()}+`
-    : total.toLocaleString()
+    ? `${LIST_TOTAL_LIMIT.toLocaleString(getIntlLocale())}+`
+    : total.toLocaleString(getIntlLocale())
 }
 
 const toTrend = (points: UsageChartPoint[]) =>
@@ -177,8 +178,8 @@ export function Overview({ projectId }: { projectId: string }) {
           {
             label: t('Providers'),
             value: t('{enabled} of {total}')
-              .replace('{enabled}', enabledProviders.length.toLocaleString())
-              .replace('{total}', (providersData?.total ?? 0).toLocaleString()),
+              .replace('{enabled}', enabledProviders.length.toLocaleString(getIntlLocale()))
+              .replace('{total}', (providersData?.total ?? 0).toLocaleString(getIntlLocale())),
             hint:
               providersData && enabledProviders.length > 0
                 ? t('enabled')

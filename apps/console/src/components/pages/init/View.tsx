@@ -27,6 +27,7 @@ import {
 } from '@/lib/init/init-presence-context'
 import { scrollToInitDayFromHash } from '@/lib/init/scroll-to-day-card'
 import { hasLikelyConsoleSession } from '@/lib/console-account-get'
+import { useT } from '@/lib/i18n/translate'
 import { consoleAccountQueryOptions } from '@/lib/react-query/hooks/auth'
 import { cn } from '@/lib/utils'
 import { EventHero } from './_components/EventHero'
@@ -420,6 +421,7 @@ export function View() {
 }
 
 function InitEmptyState() {
+  const t = useT()
   const [commandCenterOpen, setCommandCenterOpen] = useState(false)
   const preLaunch = isPreLaunchModeEnabled()
 
@@ -435,10 +437,10 @@ function InitEmptyState() {
       >
         <div className="mx-auto flex w-full max-w-7xl flex-col items-center justify-center px-4 py-24 sm:px-6">
           <p className="text-[15px] font-semibold text-foreground">
-            No launch events scheduled
+            {t('No launch events scheduled')}
           </p>
           <p className="mt-2 text-[13px] text-muted-foreground">
-            Check back soon for the next Appwrite product launch week.
+            {t('Check back soon for the next Appwrite product launch week.')}
           </p>
         </div>
       </ConsoleLayout>

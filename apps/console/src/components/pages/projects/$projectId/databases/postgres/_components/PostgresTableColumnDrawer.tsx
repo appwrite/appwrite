@@ -250,7 +250,7 @@ export function PostgresTableColumnDrawer({
 
     const foreignKeyError = validatePostgresForeignKeyState(foreignKeyState)
     if (foreignKeyError) {
-      toast.error(foreignKeyError)
+      toast.error(t(foreignKeyError))
       return
     }
 

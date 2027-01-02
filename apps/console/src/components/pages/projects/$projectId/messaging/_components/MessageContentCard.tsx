@@ -4,6 +4,7 @@ import { Bell, Info, Mail, Phone } from 'lucide-react'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import { EmailPreview } from '@/components/global/shared/EmailPreview'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { EmailAttachmentRow } from './EmailAttachmentRow'
@@ -204,7 +205,7 @@ function SmsContent({ content }: { content: string }) {
             ? t('1 character')
             : t('{count} characters').replace(
                 '{count}',
-                [...content].length.toLocaleString(),
+                [...content].length.toLocaleString(getIntlLocale()),
               )}
         </p>
       </div>

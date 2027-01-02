@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   DEFAULT_AUTH_SECURITY,
   projectAuthSecurityQueryOptions,
@@ -185,7 +186,7 @@ export function UsersLimitCard({
                 className="max-w-[200px]"
               />
               <p className="text-[12px] text-muted-foreground">
-                {t('Between 1 and')} {MAX_AUTH_USERS.toLocaleString()}{' '}
+                {t('Between 1 and')} {MAX_AUTH_USERS.toLocaleString(getIntlLocale())}{' '}
                 {t('users')}
               </p>
             </div>
@@ -336,7 +337,7 @@ export function SessionLengthCard({
         <div className="flex gap-3">
           <div className="space-y-2 flex-1 max-w-[200px]">
             <Label htmlFor="session-length-value" className="text-[13px]">
-              {t('Length')}
+              {t('Session length')}
             </Label>
             <div className="space-y-1">
               <Input
@@ -495,7 +496,7 @@ export function SessionsLimitCard({
             disabled={mutation.isPending}
           />
           <p className="text-[12px] text-muted-foreground">
-            {t('Between 1 and')} {MAX_AUTH_SESSIONS.toLocaleString()}{' '}
+            {t('Between 1 and')} {MAX_AUTH_SESSIONS.toLocaleString(getIntlLocale())}{' '}
             {t('sessions')}
           </p>
         </div>
@@ -628,7 +629,7 @@ export function PasswordHistoryCard({
                 disabled={mutation.isPending}
               />
               <p className="text-[12px] text-muted-foreground">
-                {t('Between 1 and')} {MAX_PASSWORD_HISTORY.toLocaleString()}{' '}
+                {t('Between 1 and')} {MAX_PASSWORD_HISTORY.toLocaleString(getIntlLocale())}{' '}
                 {t('passwords')}
               </p>
             </div>

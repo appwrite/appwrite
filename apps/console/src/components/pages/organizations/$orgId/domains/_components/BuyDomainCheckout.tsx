@@ -25,7 +25,8 @@ import { cn } from '@/lib/utils'
 import { RegistrantContact } from './RegistrantContact'
 import { useOrganizationDomainsPlanLimit } from './useOrganizationDomainsPlanLimit'
 import { useRegistrant } from './useRegistrant'
-import { useT } from '@/lib/i18n/translate'
+import { translate, useT } from '@/lib/i18n/translate'
+import { formatDollars } from '@/lib/i18n/currency'
 
 export type BuyDomainSelection = {
   domain: string
@@ -38,15 +39,17 @@ export type BuyDomainSelection = {
 }
 
 function formatUsd(amount: number) {
-  return amount.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
+  return formatDollars(
+    amount.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }),
+  )
 }
 
 function renewalPeriodSuffix(periodYears: number) {
-  if (periodYears <= 1) return '/yr'
-  return `/${periodYears} yrs`
+  if (periodYears <= 1) return translate('/yr')
+  return translate('/{count} yrs').replace('{count}', String(periodYears))
 }
 
 /** Right-column order summary for the buy-domain checkout wizard. */
@@ -108,7 +111,7 @@ export function BuyDomainPurchaseSummary({
                   </p>
                 </div>
                 <p className="shrink-0 tabular-nums font-semibold text-foreground">
-                  ${formatUsd(selection.price!)}
+                  {formatUsd(selection.price!)}
                 </p>
               </div>
               {hasRenewal ? (
@@ -122,7 +125,7 @@ export function BuyDomainPurchaseSummary({
                     </p>
                   </div>
                   <p className="shrink-0 tabular-nums font-semibold text-foreground">
-                    ${formatUsd(selection.renewalPrice!)}
+                    {formatUsd(selection.renewalPrice!)}
                     <span className="ms-1 text-[12px] font-normal text-muted-foreground">
                       {renewalPeriodSuffix(renewalYears)}
                     </span>
@@ -145,7 +148,7 @@ export function BuyDomainPurchaseSummary({
               {t('Total due today')}
             </p>
             <p className="text-[22px] font-semibold tabular-nums tracking-tight text-foreground">
-              ${formatUsd(selection.price!)}
+              {formatUsd(selection.price!)}
             </p>
           </div>
         ) : null}

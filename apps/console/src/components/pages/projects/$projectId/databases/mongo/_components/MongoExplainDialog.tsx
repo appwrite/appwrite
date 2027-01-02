@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -19,7 +20,7 @@ import type { MongoExplainSummary, MongoPlanStage } from '@/lib/mongo/explain'
 import { toRelaxed } from '@/lib/mongo/ejson'
 
 function formatCount(value: number | null): string {
-  return value === null ? '-' : value.toLocaleString()
+  return value === null ? '-' : value.toLocaleString(getIntlLocale())
 }
 
 function Metric({
@@ -103,7 +104,7 @@ function StageCard({ stage, depth }: { stage: MongoPlanStage; depth: number }) {
           ) : null}
           {stage.executionTimeMillisEstimate !== null ? (
             <span>
-              {t('Time')}{' '}
+              {t('Execution time')}{' '}
               <span className="text-foreground">
                 {stage.executionTimeMillisEstimate} ms
               </span>
@@ -181,7 +182,7 @@ export function MongoExplainSummaryView({
             value={formatCount(summary.totalDocsExamined)}
             hint={
               summary.efficiency !== null && summary.efficiency > 1
-                ? `${summary.efficiency.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${t('per document returned')}`
+                ? `${summary.efficiency.toLocaleString(getIntlLocale(), { maximumFractionDigits: 1 })} ${t('per document returned')}`
                 : undefined
             }
           />
@@ -250,7 +251,7 @@ export function MongoExplainSummaryView({
                 <span className="font-mono font-semibold">{stage.name}</span>
                 <span className="text-muted-foreground tabular-nums">
                   {stage.nReturned !== null
-                    ? `${t('Returned')} ${stage.nReturned.toLocaleString()}`
+                    ? `${t('Returned')} ${stage.nReturned.toLocaleString(getIntlLocale())}`
                     : null}
                   {stage.executionTimeMillisEstimate !== null
                     ? ` · ${stage.executionTimeMillisEstimate} ms`

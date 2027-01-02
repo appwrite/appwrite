@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { Heart } from 'lucide-react'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { Badge } from '@/components/ui/badge'
+import { useT } from '@/lib/i18n/translate'
 import { cleanThreadRoleLabel } from '@/lib/threads/content'
 import type { DiscordMessage, ThreadMentionLookup } from '@/lib/threads/types'
 import { ThreadMarkdown } from './ThreadMarkdown'
@@ -20,6 +21,7 @@ export function MessageCard({
   mentionLookup,
   children,
 }: MessageCardProps) {
+  const t = useT()
   const role = cleanThreadRoleLabel(message.role)
 
   return (
@@ -46,7 +48,7 @@ export function MessageCard({
               )}
               {isOriginalPost ? (
                 <Badge variant="info" className="text-[10px]">
-                  Original post
+                  {t('Original post')}
                 </Badge>
               ) : null}
             </div>

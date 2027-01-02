@@ -16,6 +16,7 @@ import {
 import type { PostgresRowIdentity } from '@/lib/postgres-row-sql'
 
 import type { DatabaseArrayElementType } from '@/lib/database-array-field'
+import { translate } from '@/lib/i18n/translate'
 
 export type PostgresColumnEditMeta = {
   typeId: PostgresColumnTypeId
@@ -292,7 +293,7 @@ function parseBooleanInput(raw: string): ParseResult {
   if (['false', 'f', '0', 'no'].includes(normalized)) {
     return { ok: true, value: false }
   }
-  return { ok: false, error: 'Enter true or false.' }
+  return { ok: false, error: translate('Enter true or false.') }
 }
 
 function parseNumericInput(
@@ -304,12 +305,12 @@ function parseNumericInput(
   if (!trimmed) return { ok: true, value: null }
   const parsed = integerOnly ? Number.parseInt(trimmed, 10) : Number(trimmed)
   if (!Number.isFinite(parsed)) {
-    return { ok: false, error: 'Enter a valid number.' }
+    return { ok: false, error: translate('Enter a valid number.') }
   }
   if (meta.numericPrecision != null && integerOnly) {
     const max = 10 ** meta.numericPrecision - 1
     if (Math.abs(parsed) > max) {
-      return { ok: false, error: `Value exceeds allowed range.` }
+      return { ok: false, error: translate('Value exceeds allowed range.') }
     }
   }
   return { ok: true, value: parsed }
@@ -321,7 +322,7 @@ function parseJsonInput(raw: string): ParseResult {
   try {
     return { ok: true, value: JSON.parse(trimmed) }
   } catch {
-    return { ok: false, error: 'Enter valid JSON.' }
+    return { ok: false, error: translate('Enter valid JSON.') }
   }
 }
 
@@ -334,7 +335,7 @@ export function parseAndValidatePostgresCellInput(
   const required = isPostgresColumnRequired(column)
 
   if (!trimmed) {
-    if (required) return { ok: false, error: 'This field is required.' }
+    if (required) return { ok: false, error: translate('This field is required.') }
     return { ok: true, value: null }
   }
 
@@ -345,7 +346,7 @@ export function parseAndValidatePostgresCellInput(
   if (isDateTimeInlineFieldType(fieldType)) {
     const date = new Date(trimmed)
     if (Number.isNaN(date.getTime())) {
-      return { ok: false, error: 'Enter a valid date and time.' }
+      return { ok: false, error: translate('Enter a valid date and time.') }
     }
     return { ok: true, value: trimmed }
   }
@@ -366,7 +367,7 @@ export function parseAndValidatePostgresCellInput(
   if (meta.length != null && value.length > meta.length) {
     return {
       ok: false,
-      error: `Maximum length is ${meta.length} characters.`,
+      error: translate('Maximum length is {count} characters.').replace('{count}', String(meta.length)),
     }
   }
 
@@ -382,7 +383,7 @@ export function parseAndValidatePostgresArrayInput(
   const elementType = getPostgresArrayElementFieldType(meta.typeId)
 
   if (required && items.length === 0) {
-    return { ok: false, error: 'This field is required.' }
+    return { ok: false, error: translate('This field is required.') }
   }
 
   const validated: RowCellValue[] = []
@@ -392,7 +393,7 @@ export function parseAndValidatePostgresArrayInput(
       if (required) {
         return {
           ok: false,
-          error: `Item ${index + 1} cannot be null.`,
+          error: translate('Item {index} cannot be null.').replace('{index}', String(index + 1)),
         }
       }
       validated.push(null)
@@ -401,7 +402,7 @@ export function parseAndValidatePostgresArrayInput(
 
     if (elementType === 'boolean') {
       if (typeof item !== 'boolean') {
-        return { ok: false, error: `Item ${index + 1} must be true or false.` }
+        return { ok: false, error: translate('Item {index} must be true or false.').replace('{index}', String(index + 1)) }
       }
       validated.push(item)
       continue
@@ -413,7 +414,7 @@ export function parseAndValidatePostgresArrayInput(
       elementType === 'double'
     ) {
       if (typeof item !== 'number' && typeof item !== 'bigint') {
-        return { ok: false, error: `Item ${index + 1} must be a valid number.` }
+        return { ok: false, error: translate('Item {index} must be a valid number.').replace('{index}', String(index + 1)) }
       }
       validated.push(item)
       continue
@@ -423,7 +424,9 @@ export function parseAndValidatePostgresArrayInput(
     if (meta.length != null && stringValue.length > meta.length) {
       return {
         ok: false,
-        error: `Item ${index + 1} exceeds maximum length of ${meta.length} characters.`,
+        error: translate('Item {index} exceeds maximum length of {count} characters.')
+            .replace('{index}', String(index + 1))
+            .replace('{count}', String(meta.length)),
       }
     }
     validated.push(stringValue)

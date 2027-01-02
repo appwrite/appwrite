@@ -1585,4 +1585,24 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Runtime lifecycle': 'ランタイムのライフサイクル',
   Frozen: '凍結',
   'Not available': '利用不可',
+  'No {items}': '{items}はありません',
+  'Nothing to copy.': 'コピーする内容がありません。',
+  'Type {name} to confirm':
+    '確認のため {name} と入力してください',
+  '{name} build completed successfully.':
+    '{name} のビルドが完了しました。',
+  '{name} build failed.':
+    '{name} のビルドに失敗しました。',
+  '{name} build timed out.':
+    '{name} のビルドがタイムアウトしました。',
+  '{name} build was canceled.':
+    '{name} のビルドはキャンセルされました。',
+  '1 active key':
+    '1 件の有効なキー',
+  '{count} active keys':
+    '{count} 件の有効なキー',
+  'Unresolved':
+    '未解決',
+  'Live deployment':
+    '公開中のデプロイ',
 }

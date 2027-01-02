@@ -58,6 +58,7 @@ import {
   type ByteUnit,
 } from '@/lib/alerts/metrics'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { RecipientsField } from '@/components/global/shared/RecipientsField'
@@ -208,11 +209,11 @@ export function suggestedName(
       : definition.unit === 'percent'
         ? '%'
         : definition.unit === 'gbHours'
-          ? ' GB-hours'
+          ? ` ${t('GB-hours')}`
           : definition.suffix
-            ? ` ${definition.suffix}`
+            ? ` ${t(definition.suffix)}`
             : ''
-  return `${t(definition.label)} ${symbol} ${form.threshold.toLocaleString('en-US')}${unit}`
+  return `${t(definition.label)} ${symbol} ${localizeDigits(form.threshold.toLocaleString('en-US'))}${unit}`
 }
 
 /** The form's threshold in the metric's unit. */

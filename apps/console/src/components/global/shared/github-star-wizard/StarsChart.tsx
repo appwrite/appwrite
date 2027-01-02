@@ -12,7 +12,7 @@ import {
   SeriesChartXAxis,
   UsageChartYAxis,
 } from '@/components/global/shared/ChartXAxis'
-import { formatLocalizedDate } from '@/lib/i18n/date-format'
+import { formatLocalizedDate, getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
 import type { GitHubStarHistoryPoint } from '@/lib/marketing/github-stars-history'
@@ -101,7 +101,7 @@ export function StarsChart({ data }: { data: GitHubStarHistoryPoint[] }) {
                     {point.fullDate}
                   </p>
                   <p className="text-[13px] font-medium tabular-nums text-foreground">
-                    {point.value.toLocaleString()}{' '}
+                    {point.value.toLocaleString(getIntlLocale())}{' '}
                     <span className="font-normal text-muted-foreground">
                       {t('stars')}
                     </span>

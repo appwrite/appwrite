@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { ANALYTICS_PRODUCT_ICON } from '@/lib/analytics/product-icon'
 import {
   Bot,
@@ -96,7 +97,7 @@ function DashboardPanel() {
           </p>
           <p className="mt-1 flex items-baseline gap-1.5">
             <span dir="ltr" className="font-aeonik-pro text-[22px] leading-none tracking-tight text-foreground">
-              48.2K
+              <Digits>48.2K</Digits>
             </span>
             <span dir="ltr" className="text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
               +18%

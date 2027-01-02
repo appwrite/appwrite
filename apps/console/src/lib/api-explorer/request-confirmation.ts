@@ -1,4 +1,5 @@
 import type { ApiExplorerMethod } from './types'
+import { translate } from '@/lib/i18n/translate'
 
 export type SendRequestConfirmationCopy = {
   title: string
@@ -36,14 +37,18 @@ export function getSendRequestConfirmationCopy(
   if (httpMethod === 'delete') {
     return {
       title: 'Send delete request',
-      description: `This will call the live API for "${method.summary}" and may permanently delete data. This action cannot be undone.`,
+      description: translate(
+        'This will call the live API for "{summary}" and may permanently delete data. This action cannot be undone.',
+      ).replace('{summary}', method.summary),
       confirmVariant: 'destructive',
     }
   }
 
   return {
     title: 'Send update request',
-    description: `This will call the live API for "${method.summary}" and may modify data in your project.`,
+    description: translate(
+      'This will call the live API for "{summary}" and may modify data in your project.',
+    ).replace('{summary}', method.summary),
     confirmVariant: 'default',
   }
 }

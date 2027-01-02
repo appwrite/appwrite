@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Check, GitBranch, Lock } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { FrameworkIcon } from '@/components/global/shared/FrameworkIcon'
@@ -74,7 +75,7 @@ export function SitesHeroArt() {
         trailing={
           <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <ArtLiveDot />
-            {t('Live')}
+            {t('Online')}
           </span>
         }
       >
@@ -110,7 +111,7 @@ export function SitesHeroArt() {
                   <Check className="size-2.5" strokeWidth={3} aria-hidden />
                 </span>
                 <span className="flex-1 text-foreground">{t(step.label)}</span>
-                <span dir="ltr" className="font-mono text-[10px] text-muted-foreground">{step.duration}</span>
+                <span dir="ltr" className="font-mono text-[10px] text-muted-foreground"><Digits>{step.duration}</Digits></span>
               </li>
             ))}
             <li

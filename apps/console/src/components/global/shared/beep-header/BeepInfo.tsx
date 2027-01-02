@@ -24,6 +24,7 @@ import {
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { sdk } from '@/lib/appwrite/sdk'
 import { analyticsAttrs } from '@/lib/analytics-actions'
+import { Digits } from '@/components/global/shared/Dollars'
 import { useT } from '@/lib/i18n/translate'
 import {
   BEEP_APP_STORE_URL,
@@ -116,7 +117,9 @@ export function BeepInfo({
               }
               body={
                 <span dir="ltr">
-                  6.2 GB &gt; 5 GB · storefront-prod · Acme Inc · Frankfurt
+                  <Digits>
+                    6.2 GB &gt; 5 GB · storefront-prod · Acme Inc · Frankfurt
+                  </Digits>
                 </span>
               }
               time="just now"

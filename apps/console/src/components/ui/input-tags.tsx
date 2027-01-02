@@ -242,7 +242,7 @@ export function InputTags({
               onClick={() => handleRemove(tag)}
               disabled={disabled}
               className="shrink-0 rounded-full text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground disabled:pointer-events-none"
-              aria-label={`Remove ${tag}`}
+              aria-label={t('Remove {name}').replace('{name}', tag)}
             >
               <X className="h-3 w-3" />
             </button>
@@ -257,7 +257,7 @@ export function InputTags({
           onPaste={handlePaste}
           onBlur={handleBlur}
           disabled={disabled}
-          placeholder={value.length === 0 ? placeholder : ''}
+          placeholder={value.length === 0 ? t(placeholder) : ''}
           className="h-6 min-w-[120px] flex-1 border-0 bg-transparent p-0 text-[13px] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
         />
       </div>

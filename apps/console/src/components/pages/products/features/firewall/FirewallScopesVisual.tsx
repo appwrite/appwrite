@@ -121,7 +121,7 @@ export function FirewallScopesVisual() {
                       </Badge>
                     ) : null}
                   </div>
-                  <p className="truncate text-[11px] text-muted-foreground">{t(scope.description)}</p>
+                  <p className="text-[11px] leading-[1.35] text-muted-foreground">{t(scope.description)}</p>
                 </div>
                 <span
                   dir="ltr"

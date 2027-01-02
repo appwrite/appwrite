@@ -1,4 +1,5 @@
 import type { Models } from '@appwrite.io/console' // pragma: allowlist secret
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 
 export type MongoDatabaseSettingsCardProps = {
@@ -59,6 +60,6 @@ export function rangeReason(
   t: (text: string) => string,
 ) {
   return t('Enter a value between {min} and {max}.')
-    .replace('{min}', min.toLocaleString())
-    .replace('{max}', max.toLocaleString())
+    .replace('{min}', min.toLocaleString(getIntlLocale()))
+    .replace('{max}', max.toLocaleString(getIntlLocale()))
 }

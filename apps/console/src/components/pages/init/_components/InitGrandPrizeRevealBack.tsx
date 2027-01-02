@@ -240,7 +240,7 @@ export function InitGrandPrizeRevealBack({
       <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
         <div className="min-w-0 space-y-1">
           <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-            Grand prize · Day {grandPrize.day} · {grandPrize.dateLabel}
+            {t('Grand prize')} · {t(`Day ${grandPrize.day}`)} · {t(grandPrize.dateLabel)}
           </p>
           <h4 className="text-[18px] font-semibold tracking-tight text-foreground">
             {t('Live winner draw')}
@@ -255,7 +255,7 @@ export function InitGrandPrizeRevealBack({
           size="icon"
           className="size-8 shrink-0"
           onClick={onClose}
-          aria-label="Close winner reveal"
+          aria-label={t('Close winner reveal')}
         >
           <X className="size-4" />
         </Button>
@@ -306,7 +306,7 @@ export function InitGrandPrizeRevealBack({
             {isSpinning ? (
               <>
                 <Loader2 className="size-4 animate-spin" aria-hidden />
-                Spinning…
+                {t('Spinning…')}
               </>
             ) : winner ? (
               t('Spin again')
@@ -327,22 +327,22 @@ export function InitGrandPrizeRevealBack({
               <div className="relative aspect-[4/3] overflow-hidden bg-muted/20">
                 <img
                   src={prizeImageSrc}
-                  alt={grandPrize.visual?.imageAlt ?? grandPrize.title}
+                  alt={t(grandPrize.visual?.imageAlt ?? grandPrize.title)}
                   className="absolute inset-0 size-full object-cover object-center"
                 />
               </div>
             ) : null}
             <div className="space-y-2 p-4">
               <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                Grand prize
+                {t('Grand prize')}
               </p>
-              <p className="text-[15px] font-semibold text-foreground">{grandPrize.title}</p>
-              <p className="text-[13px] text-muted-foreground">{grandPrize.description}</p>
+              <p className="text-[15px] font-semibold text-foreground">{t(grandPrize.title)}</p>
+              <p className="text-[13px] text-muted-foreground">{t(grandPrize.description)}</p>
               {grandPrize.sessionTitle && platformMeta ? (
                 <div className="flex min-w-0 items-center gap-1.5 pt-1 text-[11px] text-muted-foreground">
                   <img src={platformMeta.icon} alt="" className="size-3 shrink-0 opacity-70" aria-hidden />
                   <span className="truncate">
-                    {platformMeta.label} · {grandPrize.sessionTitle}
+                    {platformMeta.label} · {t(grandPrize.sessionTitle)}
                   </span>
                 </div>
               ) : null}
@@ -362,7 +362,7 @@ export function InitGrandPrizeRevealBack({
                 <div className="min-w-0 space-y-1.5">
                   <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--brand-cta)]">
                     <Trophy className="size-3.5" aria-hidden />
-                    Grand prize winner
+                    {t('Grand prize winner')}
                   </div>
                   <p className="truncate text-[15px] font-semibold text-foreground" title={winner.name}>
                     {winner.name}
@@ -379,7 +379,7 @@ export function InitGrandPrizeRevealBack({
                       id={winner.ticketId}
                       size="xs"
                       maxWidth={140}
-                      copyToastLabel="Ticket ID"
+                      copyToastLabel={t('Ticket ID')}
                     />
                   ) : null}
                 </div>
@@ -391,7 +391,7 @@ export function InitGrandPrizeRevealBack({
                 </span>
                 <p className="text-[13px] leading-relaxed">
                   {isSpinning
-                    ? 'Hold tight - the wheel is spinning.'
+                    ? t('Hold tight - the wheel is spinning.')
                     : entries
                       ? t('Press spin the wheel when you are ready to draw the grand prize winner.')
                       : t('Upload the CSV first. Drop it anywhere on this card or use Upload CSV.')}

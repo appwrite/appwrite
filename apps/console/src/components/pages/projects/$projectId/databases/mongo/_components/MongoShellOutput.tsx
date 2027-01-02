@@ -9,6 +9,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import { copyToClipboard } from '@/lib/utils/context-menu'
 import {
@@ -47,7 +48,7 @@ function outputText(output: Output): string {
 }
 
 function plural(count: number, one: string, many: string): string {
-  return `${count.toLocaleString()} ${count === 1 ? one : many}`
+  return `${count.toLocaleString(getIntlLocale())} ${count === 1 ? one : many}`
 }
 
 function formatDuration(ms: number | undefined): string | null {

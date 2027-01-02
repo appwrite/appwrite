@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useParams, useRouterState } from '@tanstack/react-router'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import { useFavicon } from '@/hooks/use-favicon'
 import { useProject } from '@/lib/react-query/hooks'
@@ -168,7 +169,7 @@ export function DebugMenuFaviconPanel() {
 
   const updatedLabel = useMemo(() => {
     if (!status.updatedAt) return 'Never'
-    return new Date(status.updatedAt).toLocaleString()
+    return new Date(status.updatedAt).toLocaleString(getIntlLocale())
   }, [status.updatedAt])
 
   const isBlue = isBlueFaviconVariant(status.variant)

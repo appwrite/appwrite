@@ -11,6 +11,7 @@ import {
 import type { ComponentType, ReactNode } from 'react'
 import type { BoardProductId } from '@/components/pages/home/product-variations/useBoardProducts'
 import { Mono, MonoLogo } from '@/components/pages/home/product-variations/parts'
+import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
 /** The one material every piece is made of. */
@@ -32,6 +33,7 @@ function Pointer({ className, color }: { className?: string; color?: string }) {
 }
 
 function AuthAtom() {
+  const t = useT()
   return (
     <div className="relative">
       <div
@@ -41,7 +43,7 @@ function AuthAtom() {
         )}
       >
         <MonoLogo name="google" className="size-[4.75rem]" />
-        Continue with Google
+        {t('Continue with Google')}
       </div>
       <Pointer className="-right-3 -bottom-14 w-[4.25rem] drop-shadow-[0_10px_14px_rgb(0_0_0/0.35)]" />
     </div>
@@ -55,6 +57,7 @@ const CELLS = [
 ] as const
 
 function DatabasesAtom() {
+  const t = useT()
   return (
     <div className="relative grid grid-cols-3 [mask-image:radial-gradient(ellipse_62%_64%_at_center,black_45%,transparent)]">
       {CELLS.flatMap((row, rowIndex) =>
@@ -68,7 +71,7 @@ function DatabasesAtom() {
                 selected ? cn('z-10 text-[60px] text-foreground', SURFACE) : 'text-foreground/40',
               )}
             >
-              {value}
+              {t(value)}
               {selected ? (
                 <span className="absolute inset-0 border-[5px] border-[var(--brand-cta)]">
                   <span className="absolute -right-3 -bottom-3 size-5 border-4 border-background bg-[var(--brand-cta)]" />
@@ -115,6 +118,7 @@ const SCHEDULE = [
 ] as const
 
 function FunctionsAtom() {
+  const t = useT()
   return (
     <div className="flex flex-col items-center">
       <div className="flex gap-5">
@@ -129,19 +133,20 @@ function FunctionsAtom() {
             >
               <span className={part.value === '*' ? 'translate-y-4' : undefined}>{part.value}</span>
             </span>
-            <span className="text-[24px] text-muted-foreground">{part.field}</span>
+            <span className="text-[24px] text-muted-foreground">{t(part.field)}</span>
           </div>
         ))}
       </div>
       <p className="mt-9 flex items-center gap-4 text-[34px] tracking-[-0.02em] text-foreground">
         <span className="size-3.5 rounded-full bg-[var(--brand-cta)]" />
-        Runs every Monday at 09:00
+        {t('Runs every Monday at 09:00')}
       </p>
     </div>
   )
 }
 
 function MessagingAtom() {
+  const t = useT()
   return (
     <div className={cn('flex w-[48rem] items-center gap-8 rounded-[3.25rem] p-9 pe-11', SURFACE)}>
       <span className="flex size-[7.25rem] shrink-0 items-center justify-center rounded-[1.9rem] bg-[var(--brand-cta)] text-[62px] font-semibold text-white">
@@ -150,12 +155,12 @@ function MessagingAtom() {
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between">
           <span className="text-[38px] font-semibold tracking-[-0.025em] text-foreground">
-            Your order has shipped
+            {t('Your order has shipped')}
           </span>
-          <span className="text-[26px] text-muted-foreground">now</span>
+          <span className="text-[26px] text-muted-foreground">{t('now')}</span>
         </div>
         <p className="mt-1 text-[34px] tracking-[-0.02em] text-foreground/75">
-          It should reach you on Thursday.
+          {t('It should reach you on Thursday.')}
         </p>
       </div>
     </div>
@@ -200,11 +205,12 @@ function Flag({ children, className }: { children: ReactNode; className?: string
 }
 
 function RealtimeAtom() {
+  const t = useT()
   return (
     <p className="font-aeonik-pro relative -translate-y-7 text-[104px] max-sm:[zoom:0.88] leading-none tracking-[-0.045em] whitespace-nowrap text-foreground">
-      Launch on{' '}
+      {t('Launch on')}{' '}
       <span className="relative inline-block bg-[#7c67fe]/30 px-2 py-3 shadow-[inset_-5px_0_0_#7c67fe]">
-        Friday
+        {t('Friday')}
         <Flag className="bottom-full left-[calc(100%-5px)] bg-[#7c67fe] tracking-normal text-white">
           Ana
         </Flag>
@@ -216,6 +222,7 @@ function RealtimeAtom() {
 }
 
 function SitesAtom() {
+  const t = useT()
   return (
     <div className={cn('flex w-[50rem] items-center gap-9 rounded-[3rem] p-10 pe-12', SURFACE)}>
       <span className="flex size-[7.5rem] shrink-0 items-center justify-center rounded-[2rem] bg-foreground text-background">
@@ -225,17 +232,18 @@ function SitesAtom() {
         <p className="text-[46px] leading-tight font-medium tracking-[-0.03em] text-foreground">
           www.acme.store
         </p>
-        <p className="mt-1 text-[28px] text-muted-foreground">main, 38 seconds ago</p>
+        <p className="mt-1 text-[28px] text-muted-foreground">{t('main, 38 seconds ago')}</p>
       </div>
       <span className="flex items-center gap-4 text-[34px] tracking-[-0.02em] text-foreground">
         <span className="size-5 rounded-full bg-[#3ecf9a] shadow-[0_0_0_10px_rgb(62_207_154/0.18)]" />
-        Live
+        {t('Live')}
       </span>
     </div>
   )
 }
 
 function DomainsAtom() {
+  const t = useT()
   return (
     <div
       className={cn('flex h-[9.5rem] w-[50rem] items-center gap-8 rounded-full ps-12 pe-5', SURFACE)}
@@ -246,13 +254,14 @@ function DomainsAtom() {
         <span className="ms-1.5 h-16 w-1 bg-[var(--brand-cta)]" />
       </span>
       <span className="flex h-28 items-center rounded-full bg-foreground px-12 text-[38px] font-medium tracking-[-0.02em] text-background">
-        Buy
+        {t('Buy')}
       </span>
     </div>
   )
 }
 
 function AnalyticsAtom() {
+  const t = useT()
   const line = 'M0 330 C90 318 130 262 210 268 S330 300 400 214 S520 96 610 112 S730 70 800 26'
   return (
     <div className="relative h-[24rem] w-[50rem]">
@@ -269,9 +278,9 @@ function AnalyticsAtom() {
         <circle cx="400" cy="214" r="19" fill="#fd366e" stroke="#ffffff" strokeWidth="8" />
       </svg>
       <div className={cn('absolute top-0 left-[5.5rem] rounded-[1.9rem] px-9 pt-6 pb-7', SURFACE)}>
-        <p className="text-[25px] text-muted-foreground">Tuesday</p>
+        <p className="text-[25px] text-muted-foreground">{t('Tuesday')}</p>
         <p className="text-[46px] leading-tight font-medium tracking-[-0.03em] text-foreground tabular-nums">
-          4,218 visitors
+          {t('4,218 visitors')}
         </p>
       </div>
     </div>
@@ -279,6 +288,7 @@ function AnalyticsAtom() {
 }
 
 function MonitorsAtom() {
+  const t = useT()
   return (
     <div className={cn('flex w-[52rem] items-center gap-9 rounded-[3rem] p-10', SURFACE)}>
       <span className="flex size-28 shrink-0 items-center justify-center rounded-full bg-[var(--brand-cta)]/18">
@@ -286,25 +296,26 @@ function MonitorsAtom() {
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-[46px] leading-tight font-medium tracking-[-0.03em] text-foreground">
-          API health
+          {t('API health')}
         </p>
         <p className="mt-1 text-[28px] whitespace-nowrap text-muted-foreground tabular-nums">
-          2,410 ms, limit 2,000 ms
+          {t('2,410 ms, limit 2,000 ms')}
         </p>
       </div>
       <span className="flex h-24 items-center rounded-[1.75rem] bg-foreground px-9 text-[32px] font-medium tracking-[-0.02em] text-background">
-        Acknowledge
+        {t('Acknowledge')}
       </span>
     </div>
   )
 }
 
 function FirewallAtom() {
+  const t = useT()
   return (
     <div className="flex items-center gap-7 text-[42px] tracking-[-0.025em] whitespace-nowrap max-sm:[zoom:0.86]">
       <span className={cn('flex h-32 items-center gap-6 rounded-[2.5rem] ps-11 pe-7', SURFACE)}>
-        <span className="text-foreground">Path</span>
-        <span className="text-muted-foreground">starts with</span>
+        <span className="text-foreground">{t('Path')}</span>
+        <span className="text-muted-foreground">{t('starts with')}</span>
         <Mono className="flex h-[4.75rem] items-center rounded-[1.25rem] bg-foreground/[0.07] px-6 text-[38px] text-foreground">
           /wp-admin
         </Mono>
@@ -315,13 +326,14 @@ function FirewallAtom() {
         aria-hidden
       />
       <span className="flex h-32 items-center rounded-[2.5rem] bg-[var(--brand-cta)] px-12 font-medium text-white shadow-[0_40px_80px_-30px_rgb(253_54_110/0.7)]">
-        Deny
+        {t('Deny')}
       </span>
     </div>
   )
 }
 
 function ReviewsAtom() {
+  const t = useT()
   return (
     <div className="flex items-center gap-12">
       <span
@@ -337,9 +349,9 @@ function ReviewsAtom() {
         <span className="font-aeonik-pro text-[150px] leading-none text-foreground">S</span>
       </span>
       <div>
-        <p className="text-[28px] text-muted-foreground">Merge confidence</p>
+        <p className="text-[28px] text-muted-foreground">{t('Merge confidence')}</p>
         <p className="mt-1 text-[60px] leading-tight font-medium tracking-[-0.035em] whitespace-nowrap text-foreground">
-          Ready to merge
+          {t('Ready to merge')}
         </p>
       </div>
     </div>

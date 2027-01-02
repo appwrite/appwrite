@@ -72,6 +72,8 @@ import {
   backupsViewGridClass,
   backupsViewPoliciesColumnClass,
 } from '../_components/backups-view-container'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getDateFnsLocale, getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { toByteCount } from '@/lib/utils/byte-display-unit'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -134,9 +136,9 @@ function formatBackupSize(bytes: number | bigint | undefined) {
   if (n <= 0) return '-'
   const mb = n / (1000 * 1000)
   if (mb < 1) {
-    return `${(n / 1000).toFixed(2)} KB`
+    return `${localizeDigits((n / 1000).toFixed(2))} KB`
   }
-  return `${mb.toFixed(2)} MB`
+  return `${localizeDigits(mb.toFixed(2))} MB`
 }
 
 function getNextBackupDate(schedule: string, t: (text: string) => string) {
@@ -290,10 +292,14 @@ export function View({ projectId, databaseId }: ViewProps) {
         return
       }
       if (variables.length === 1) {
+        const [beforeName, afterName = ''] = t(
+          '{name} policy has been created',
+        ).split('{name}')
         toast.success(
           <div>
-            <b>{variables[0].name || t('Policy')}</b>{' '}
-            {t('policy has been created')}
+            {beforeName}
+            <b>{variables[0].name || t('Backup')}</b>
+            {afterName}
           </div>,
         )
       } else {
@@ -1429,7 +1435,7 @@ function CreatePolicyDialog({
                   <div className="space-y-2">
                     <Label className="text-[13px]">{t('Policy Name')}</Label>
                     <Input
-                      placeholder={`${policy.frequency} backup`}
+                      placeholder={t(`${policy.frequency} backup`)}
                       value={policy.name}
                       onChange={(e) => {
                         const updated = [...customPolicies]
@@ -1590,7 +1596,7 @@ function RestoreBackupDialog({
                 <span className="text-muted-foreground">{t('Age')}</span>
                 <span className="text-foreground">
                   {formatDistanceToNow(new Date(backup.$createdAt), {
-                    addSuffix: true,
+                    addSuffix: true, locale: getDateFnsLocale(),
                   })}
                 </span>
               </div>
@@ -1720,7 +1726,7 @@ function DeleteBackupDialog({
           <DialogTitle>{t('Delete backup')}</DialogTitle>
           <DialogDescription className="text-[13px] mt-2">
             {t('Are you sure you want to delete the backup from')}{' '}
-            <strong>{new Date(backup.$createdAt).toLocaleString()}</strong>?{' '}
+            <strong>{new Date(backup.$createdAt).toLocaleString(getIntlLocale())}</strong>?{' '}
             {t('This action cannot be undone.')}
           </DialogDescription>
         </DialogHeader>

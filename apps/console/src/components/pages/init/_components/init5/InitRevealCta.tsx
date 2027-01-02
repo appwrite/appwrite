@@ -10,6 +10,7 @@ import {
   type LaunchEventDay,
   type LaunchEventDayFilm,
 } from '@/lib/init/types'
+import type { Translator } from '@/lib/i18n/translate'
 import { INIT_EVENT_CATALOG } from '@/lib/init/init-event-catalog'
 import { scrollToInitDayCard } from '@/lib/init/scroll-to-day-card'
 import { InitFilmDialog, prefetchInitFilms } from './InitFilmDialog'
@@ -32,7 +33,10 @@ interface Reveal {
  * the event runs, the latest one revealed on a day without a launch, and
  * every film once the week is over.
  */
-export function resolveInitReveal(event: InitDisplayEvent): Reveal | null {
+export function resolveInitReveal(
+  event: InitDisplayEvent,
+  t: Translator,
+): Reveal | null {
   const revealed = event.days.filter(
     (day): day is LaunchEventDay =>
       !isLaunchEventDayLocked(day) && getLaunchEventDayFilms(day).length > 0,
@@ -42,12 +46,15 @@ export function resolveInitReveal(event: InitDisplayEvent): Reveal | null {
   const lastDay = Math.max(...event.days.map((day) => day.day))
   if (event.isRecapMode || event.currentDay > lastDay) {
     return {
-      label: 'Watch the launches',
-      title: `${INIT_EVENT_CATALOG[event.id]?.editionLabel ?? 'Init'} launches`,
+      label: t('Watch the launches'),
+      title: t('{event} launches').replace(
+        '{event}',
+        INIT_EVENT_CATALOG[event.id]?.editionLabel ?? 'Init',
+      ),
       films: revealed.flatMap(getLaunchEventDayFilms),
       poweredBy: isFilmPlayerRevealed(event),
       day: revealed[0]!.day,
-      dayLabel: 'Browse the launches',
+      dayLabel: t('Browse the launches'),
     }
   }
 
@@ -62,14 +69,20 @@ export function resolveInitReveal(event: InitDisplayEvent): Reveal | null {
   return {
     label:
       latest.day === event.currentDay
-        ? "Watch today's reveal"
-        : `Watch the ${latest.label ?? `day ${latest.day}`} reveal`,
+        ? t("Watch today's reveal")
+        : t('Watch the {day} reveal').replace(
+            '{day}',
+            t(latest.label ?? `day ${latest.day}`),
+          ),
     detail: films.map((film) => film.label).join(' & '),
     title: latest.title,
     films,
     poweredBy: isFilmPlayerRevealed(event),
     day: today.day,
-    dayLabel: `Go to ${today.label ?? `day ${today.day}`}`,
+    dayLabel: t('Go to {day}').replace(
+      '{day}',
+      t(today.label ?? `day ${today.day}`),
+    ),
   }
 }
 

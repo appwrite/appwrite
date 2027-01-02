@@ -15,6 +15,7 @@ import {
 import { useDeleteMongoDatabase } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
+import { TypeToConfirm } from '@/components/global/shared/TypeToConfirm'
 import { DisabledReason } from './DisabledReason'
 
 type MongoDatabaseDangerZoneCardProps = {
@@ -130,11 +131,7 @@ export function MongoDatabaseDangerZoneCard({
               htmlFor="mongo-delete-confirmation"
               className="text-[13px] text-muted-foreground"
             >
-              {t('Type')}{' '}
-              <span className="rounded bg-muted px-1.5 py-0.5 font-mono font-medium text-foreground">
-                {database.name}
-              </span>{' '}
-              {t('to confirm')}
+              <TypeToConfirm value={database.name} />
             </label>
             <Input
               id="mongo-delete-confirmation"

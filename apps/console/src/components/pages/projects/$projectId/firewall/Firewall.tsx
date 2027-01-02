@@ -1,6 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Shield } from 'lucide-react'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   firewallRulesQueryOptions,
   useProject,
@@ -90,8 +91,8 @@ export function Firewall({ projectId, resourceSelection }: FirewallProps) {
               <span className="min-w-0 truncate text-[11px] leading-tight">
                 <span className="text-muted-foreground">{t('Rules')} </span>
                 <span className="font-medium text-foreground">
-                  {totalRulesCount.toLocaleString()}/
-                  {wafRulesLimit.toLocaleString()}
+                  {totalRulesCount.toLocaleString(getIntlLocale())}/
+                  {wafRulesLimit.toLocaleString(getIntlLocale())}
                 </span>
               </span>
             </button>
@@ -105,7 +106,7 @@ export function Firewall({ projectId, resourceSelection }: FirewallProps) {
             <p className="mt-1.5 text-background/85">
               {t('Your plan')} ({planName}) {t('includes up to')}{' '}
               <span className="font-medium text-background">
-                {wafRulesLimit.toLocaleString()}
+                {wafRulesLimit.toLocaleString(getIntlLocale())}
               </span>{' '}
               {t('firewall rules')}.
             </p>

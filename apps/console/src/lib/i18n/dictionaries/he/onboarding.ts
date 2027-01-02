@@ -208,4 +208,6 @@ export const heOnboardingDictionary: Record<string, string> = {
     'עקוב אחרי ביקורים, צפיות במודעות ומועדפים עם Appwrite Analytics.',
   'Let people post short videos too, streamed with Appwrite Videos.':
     'אפשר לאנשים לפרסם גם סרטונים קצרים, בסטרימינג עם Appwrite Videos.',
+  'Joined Discord':
+    'הצטרפתם',
 }

@@ -61,14 +61,14 @@ export function FunctionSelector({
       return [
         {
           id: selectedFunction.$id,
-          label: selectedFunction.name || 'Unnamed function',
+          label: selectedFunction.name || t('Unnamed function'),
           runtime: selectedFunction.runtime,
         },
       ]
     }
     if (selectedSnapshot?.id === value) return [selectedSnapshot]
     return []
-  }, [selectedFunction, selectedSnapshot, value])
+  }, [selectedFunction, selectedSnapshot, t, value])
 
   const selectedLabel =
     selectedFunction?.name ||

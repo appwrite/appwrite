@@ -17,6 +17,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { formatJsonSample, type JsonSample } from '@/lib/ai/json-samples'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
@@ -177,7 +178,7 @@ export function NumberParamInput({
       ? t('{min} or more').replace('{min}', String(min))
       : t('{min} to {max}')
           .replace('{min}', String(min))
-          .replace('{max}', max.toLocaleString())
+          .replace('{max}', max.toLocaleString(getIntlLocale()))
   return (
     <Input
       id={id}

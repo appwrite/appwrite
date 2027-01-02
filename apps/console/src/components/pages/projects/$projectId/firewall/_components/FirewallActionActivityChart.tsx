@@ -22,6 +22,7 @@ import {
   overviewChartPanelChartFillClass,
 } from '@/components/pages/projects/$projectId/overview/chart-panel'
 import { WafRuleAction } from '@appwrite.io/console'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { getFirewallActionChartColor } from '@/lib/firewall/actions'
 import { formatFirewallSolveTime } from '@/lib/firewall/usage'
 import type { FirewallActionActivityPoint } from '@/lib/firewall/types'
@@ -159,7 +160,7 @@ export function FirewallActionActivityChart({
                               {valueLabel}
                             </span>
                             <span className="font-medium tabular-nums text-foreground">
-                              {point.value.toLocaleString()}
+                              {point.value.toLocaleString(getIntlLocale())}
                             </span>
                           </div>
                           {showSolveTime ? (

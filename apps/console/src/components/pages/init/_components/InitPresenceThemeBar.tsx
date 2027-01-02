@@ -4,6 +4,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { useT } from '@/lib/i18n/translate'
 import { resolveInitPresenceTheme, type InitPresenceTheme } from '@/lib/init/init-presence-theme'
 import { useInitPresence } from '@/lib/init/init-presence-context'
 import { cn } from '@/lib/utils'
@@ -24,6 +25,7 @@ export function InitPresenceThemeBar({
   /** Reserve footer height while presence theme counts are not ready yet. */
   reserveSpace?: boolean
 }) {
+  const t = useT()
   const { resolvedTheme, setTheme } = useTheme()
   const { syncPresenceTheme } = useInitPresence()
   const total = light + dark
@@ -48,7 +50,7 @@ export function InitPresenceThemeBar({
 
   const lightPercent = (light / total) * 100
   const darkPercent = 100 - lightPercent
-  const scoreLabel = `${Math.round(lightPercent)}% light · ${Math.round(darkPercent)}% dark (${light} · ${dark})`
+  const scoreLabel = `${Math.round(lightPercent)}% ${t('light')} · ${Math.round(darkPercent)}% ${t('dark')} (${light} · ${dark})`
   const activeTheme = resolveInitPresenceTheme(resolvedTheme)
 
   const handleThemeChange = (theme: InitPresenceTheme) => {
@@ -68,7 +70,7 @@ export function InitPresenceThemeBar({
               'size-6 shrink-0 rounded-md border border-border text-muted-foreground',
               activeTheme === 'light' && 'border-border bg-accent text-foreground',
             )}
-            aria-label="Light theme"
+            aria-label={t('Light theme')}
             aria-pressed={activeTheme === 'light'}
             onClick={() => handleThemeChange('light')}
           >
@@ -103,7 +105,7 @@ export function InitPresenceThemeBar({
               'size-6 shrink-0 rounded-md border border-border text-muted-foreground',
               activeTheme === 'dark' && 'border-border bg-accent text-foreground',
             )}
-            aria-label="Dark theme"
+            aria-label={t('Dark theme')}
             aria-pressed={activeTheme === 'dark'}
             onClick={() => handleThemeChange('dark')}
           >

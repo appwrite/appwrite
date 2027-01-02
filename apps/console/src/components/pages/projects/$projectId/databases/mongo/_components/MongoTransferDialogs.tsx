@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Switch } from '@/components/ui/switch'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { downloadAsFile } from '@/lib/utils/database-schema-export'
@@ -167,7 +168,7 @@ export function MongoExportDialog({
         toast.warning(
           t(
             '{count} documents exported. The export stopped early because the server cut a result short.',
-          ).replace('{count}', documents.length.toLocaleString()),
+          ).replace('{count}', documents.length.toLocaleString(getIntlLocale())),
         )
       } else {
         toast.success(
@@ -175,7 +176,7 @@ export function MongoExportDialog({
             ? t('1 document exported')
             : t('{count} documents exported').replace(
                 '{count}',
-                documents.length.toLocaleString(),
+                documents.length.toLocaleString(getIntlLocale()),
               ),
         )
       }
@@ -219,7 +220,7 @@ export function MongoExportDialog({
                 <span className="text-[13px]">
                   {t('This page')}
                   <span className="ms-1 text-muted-foreground">
-                    ({pageDocuments.length.toLocaleString()})
+                    ({pageDocuments.length.toLocaleString(getIntlLocale())})
                   </span>
                 </span>
               </label>
@@ -232,9 +233,9 @@ export function MongoExportDialog({
                     {total === null
                       ? t('up to {count}').replace(
                           '{count}',
-                          allCount.toLocaleString(),
+                          allCount.toLocaleString(getIntlLocale()),
                         )
-                      : allCount.toLocaleString()}
+                      : allCount.toLocaleString(getIntlLocale())}
                     )
                   </span>
                   {total !== null && total > MONGO_EXPORT_MAX_DOCUMENTS ? (
@@ -281,8 +282,8 @@ export function MongoExportDialog({
               />
               <p className="text-[12px] text-muted-foreground tabular-nums">
                 {t('Read {count} of {total}')
-                  .replace('{count}', progress.toLocaleString())
-                  .replace('{total}', allCount.toLocaleString())}
+                  .replace('{count}', progress.toLocaleString(getIntlLocale()))
+                  .replace('{total}', allCount.toLocaleString(getIntlLocale()))}
               </p>
             </div>
           ) : null}
@@ -416,7 +417,7 @@ export function MongoImportDialog({
             ? t('1 document imported')
             : t('{count} documents imported').replace(
                 '{count}',
-                summary.inserted.toLocaleString(),
+                summary.inserted.toLocaleString(getIntlLocale()),
               ),
         )
       }
@@ -493,7 +494,7 @@ export function MongoImportDialog({
                   ? t('1 document ready to import.')
                   : t('{count} documents ready to import.').replace(
                       '{count}',
-                      documents.length.toLocaleString(),
+                      documents.length.toLocaleString(getIntlLocale()),
                     )}
               </p>
               {documents[0] ? (
@@ -549,8 +550,8 @@ export function MongoImportDialog({
               />
               <p className="text-[12px] text-muted-foreground tabular-nums">
                 {t('Sent {count} of {total}')
-                  .replace('{count}', progress.toLocaleString())
-                  .replace('{total}', documents.length.toLocaleString())}
+                  .replace('{count}', progress.toLocaleString(getIntlLocale()))
+                  .replace('{total}', documents.length.toLocaleString(getIntlLocale()))}
               </p>
             </div>
           ) : null}
@@ -559,8 +560,8 @@ export function MongoImportDialog({
             <div className="space-y-1 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2">
               <p className="text-[12px] font-medium">
                 {t('{inserted} imported, {failed} failed')
-                  .replace('{inserted}', result.inserted.toLocaleString())
-                  .replace('{failed}', result.failed.toLocaleString())}
+                  .replace('{inserted}', result.inserted.toLocaleString(getIntlLocale()))
+                  .replace('{failed}', result.failed.toLocaleString(getIntlLocale()))}
               </p>
               {result.messages.map((message) => (
                 <p

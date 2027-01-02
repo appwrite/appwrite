@@ -1,3 +1,6 @@
+import type { SupportedLanguage } from '@/lib/i18n/active-language'
+import { localizeDigits } from '@/lib/i18n/currency'
+
 /** Formatting helpers for Videos probe metadata. */
 
 /** Video durations are reported in milliseconds. */
@@ -40,10 +43,13 @@ export function formatPlayerClock(seconds: number | undefined | null): string {
 export function formatBitrate(
   value: number | undefined | null,
   unit: 'bps' | 'kbps' = 'bps',
+  language?: SupportedLanguage,
 ): string {
   if (!value || value <= 0 || !Number.isFinite(value)) return '-'
   const bps = unit === 'kbps' ? value * 1000 : value
-  if (bps >= 1_000_000) return `${(bps / 1_000_000).toFixed(2)} Mbps`
+  if (bps >= 1_000_000) {
+    return localizeDigits(`${(bps / 1_000_000).toFixed(2)} Mbps`, language)
+  }
   if (bps >= 1000) return `${Math.round(bps / 1000)} kbps`
   return `${Math.round(bps)} bps`
 }

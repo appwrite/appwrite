@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { useT } from '@/lib/i18n/translate'
 import {
   getInitTicketHolderTitle,
   type InitTicketPrefs,
@@ -490,6 +491,7 @@ export const InitTicketCard = forwardRef<
   },
   ref,
 ) {
+  const t = useT()
   const captureRootRef = useRef<HTMLDivElement>(null)
   const ticketFrameRef = useRef<HTMLDivElement>(null)
   const interactive = !blurred && !previewOnly && !captureMode
@@ -1069,8 +1071,8 @@ export const InitTicketCard = forwardRef<
           aria-label={
             interactive && !reducedMotion
               ? isFlipped
-                ? 'Init ticket back, click to flip to front'
-                : 'Init ticket front, click to flip to back'
+                ? t('Init ticket back, click to flip to front')
+                : t('Init ticket front, click to flip to back')
               : undefined
           }
         >

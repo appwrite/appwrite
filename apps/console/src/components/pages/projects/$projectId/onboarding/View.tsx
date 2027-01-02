@@ -812,8 +812,8 @@ export function View({ initialData }: ViewProps = {}) {
                     aria-expanded={hasAnyOpen}
                     aria-label={
                       hasAnyOpen
-                        ? `Collapse all ${category.label} sections`
-                        : `Expand all ${category.label} sections`
+                        ? t('Collapse all {category} sections').replace('{category}', t(category.label))
+                        : t('Expand all {category} sections').replace('{category}', t(category.label))
                     }
                   >
                     {hasAnyOpen ? t('Collapse all') : t('Expand all')}

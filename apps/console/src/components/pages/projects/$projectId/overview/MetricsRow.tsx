@@ -1,3 +1,4 @@
+import { localizeDigits } from '@/lib/i18n/currency'
 import { cn } from '@/lib/utils'
 import { TrendingUp, TrendingDown } from 'lucide-react'
 
@@ -46,7 +47,7 @@ export function MetricsRow({ metrics, className }: MetricsRowProps) {
                   )}
                 >
                   {isPositive && '+'}
-                  {metric.change}%
+                  {localizeDigits(String(metric.change))}%
                 </span>
               </div>
             </div>

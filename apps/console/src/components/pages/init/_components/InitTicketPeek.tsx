@@ -1,5 +1,6 @@
 import type { Models } from '@appwrite.io/console'
 import { InitWordmark } from '@/components/pages/init/_components/InitWordmark'
+import { useT } from '@/lib/i18n/translate'
 import { INIT_TICKET_SECTION_HASH } from '@/lib/init/links'
 import { useInitHref } from '@/lib/init/use-init-href'
 import { cn } from '@/lib/utils'
@@ -17,7 +18,8 @@ export function InitTicketPeek({
   ticketHref = INIT_TICKET_SECTION_HASH,
   className,
 }: InitTicketPeekProps) {
-  const holderName = account?.name?.trim() || account?.email?.split('@')[0] || 'Guest'
+  const t = useT()
+  const holderName = account?.name?.trim() || account?.email?.split('@')[0] || t('Guest')
   const resolvedHref = useInitHref(ticketHref)
 
   const ticket = (
@@ -45,7 +47,7 @@ export function InitTicketPeek({
         <div className="space-y-4">
           <InitWordmark className="text-[60px] text-foreground" />
           <p className="text-[40px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-            {dateRangeLabel}
+            {t(dateRangeLabel)}
           </p>
         </div>
         <div className="border-t border-dashed border-border pt-8">
@@ -53,7 +55,7 @@ export function InitTicketPeek({
             {holderName}
           </p>
           <p className="mt-2 text-[35px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Init pass
+            {t('Init pass')}
           </p>
         </div>
       </div>
@@ -74,7 +76,7 @@ export function InitTicketPeek({
             ? { target: '_blank', rel: 'noopener noreferrer' }
             : {})}
           className="pointer-events-auto outline-none"
-          aria-label={account ? 'View your Init ticket' : 'Claim your Init ticket'}
+          aria-label={account ? t('View your Init ticket') : t('Claim your Init ticket')}
         >
           {ticket}
         </a>

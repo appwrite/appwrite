@@ -398,7 +398,7 @@ export function View({ projectId }: OAuth2ServerAppsViewProps) {
                               variant="info"
                               className="text-[10px] capitalize shrink-0"
                             >
-                              {app.type || 'confidential'}
+                              {t(app.type || 'confidential')}
                             </Badge>
                           </TableCell>
                           <TableCell className="px-4 py-3 text-[13px] text-muted-foreground">

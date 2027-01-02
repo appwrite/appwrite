@@ -1,6 +1,11 @@
 import type { Models } from '@appwrite.io/console'
-import { getCurrencySymbol } from '@/components/pages/organizations/$orgId/billing/utils'
+import {
+  formatCurrency,
+  getCurrencySymbol,
+} from '@/components/pages/organizations/$orgId/billing/utils'
 import { DEFAULT_BILLING_CURRENCY } from '@/lib/billing/currency'
+import { getActiveLanguage } from '@/lib/i18n/active-language'
+import { translate } from '@/lib/i18n/translate'
 import type { PricedText } from '@/lib/pricing/priced-text'
 
 /** Fraction-of-base-tier rates for dedicated database add-ons. */
@@ -95,14 +100,19 @@ export function getSpecificationCurrency(
   )
 }
 
+/** `$13/mo`, in the active language. */
 export function formatDedicatedMonthlyPrice(
   amount: number,
   currency: string,
 ): string {
+  if (getActiveLanguage() === 'pt-br') {
+    const price = formatCurrency(amount, currency, { trimWholeAmounts: true })
+    return `${price}${translate('/mo')}`
+  }
   const rounded = Number.isInteger(amount)
     ? amount.toFixed(0)
     : amount.toFixed(2)
-  return `${getCurrencySymbol(currency)}${rounded}/mo`
+  return `${getCurrencySymbol(currency)}${rounded}${translate('/mo')}`
 }
 
 export function formatDedicatedAddonPrice(

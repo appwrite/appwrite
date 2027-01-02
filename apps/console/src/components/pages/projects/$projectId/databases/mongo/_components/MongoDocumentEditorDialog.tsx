@@ -13,6 +13,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import {
@@ -125,7 +126,7 @@ export function MongoDocumentEditorDialog({
             ? t('Document inserted')
             : t('{count} documents inserted').replace(
                 '{count}',
-                documents.length.toLocaleString(),
+                documents.length.toLocaleString(getIntlLocale()),
               ),
         )
       } else {

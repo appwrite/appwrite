@@ -57,7 +57,9 @@ function factorLabel(
       )
     case 'slow-algorithm': {
       const algorithmLabel = algorithm?.trim().toUpperCase() || 'GIN'
-      return `${algorithmLabel} ${t('indexes take longer to build than B-tree.')}`
+      return t(
+        '{algorithm} indexes take longer to build than B-tree.',
+      ).replace('{algorithm}', algorithmLabel)
     }
     case 'partial-index':
       return t('A partial index may reduce the amount of data scanned.')

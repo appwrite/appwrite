@@ -14,6 +14,8 @@ import type {
   MongoCollectionType,
   MongoCurrentOp,
 } from './commands'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { dateMillis, isEJsonObject, toRelaxed, type EJsonObject } from './ejson'
 
 // ------------------------------------------------------------- connections --
@@ -359,7 +361,7 @@ export function summarizeMongoLatency(collections: MongoCollectionActivity[]): {
 export function formatMongoLatency(micros: number | null): string {
   if (micros == null || !Number.isFinite(micros) || micros < 0) return '-'
   const ms = micros / 1000
-  if (ms < 1) return `${ms.toFixed(2)}ms`
-  if (ms < 10) return `${ms.toFixed(1)}ms`
-  return `${Math.round(ms).toLocaleString()}ms`
+  if (ms < 1) return `${localizeDigits(ms.toFixed(2))}ms`
+  if (ms < 10) return `${localizeDigits(ms.toFixed(1))}ms`
+  return `${Math.round(ms).toLocaleString(getIntlLocale())}ms`
 }

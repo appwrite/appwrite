@@ -15,6 +15,7 @@ import {
 } from '@/lib/alerts/metrics'
 import { PROBE_TYPES } from '@/lib/alerts/probes'
 import type { ProbeType } from '@/lib/appwrite/monitors'
+import { Digits } from '@/components/global/shared/Dollars'
 import { useT } from '@/lib/i18n/translate'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { PRESETS, type AlertPreset } from './presets'
@@ -89,7 +90,7 @@ function AlertsVisual() {
             dir="ltr"
             className="text-[10px] font-mono text-muted-foreground"
           >
-            6.2 GB
+            <Digits>6.2 GB</Digits>
           </div>
         </div>
       </div>

@@ -75,7 +75,7 @@ export function MongoCollectionLayout() {
 
   const typeBadge =
     collection?.type === 'view'
-      ? t('View')
+      ? 'View'
       : collection?.type === 'timeseries'
         ? t('Time series')
         : collection?.options.capped === true

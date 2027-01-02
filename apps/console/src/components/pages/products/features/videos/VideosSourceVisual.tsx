@@ -5,6 +5,7 @@ import {
   ArtIconBadge,
   ArtPanel,
 } from '@/components/pages/products/_components/ArtParts'
+import { Digits } from '@/components/global/shared/Dollars'
 import { useT } from '@/lib/i18n/translate'
 
 const PROBED_METADATA = [
@@ -56,7 +57,7 @@ export function VideosSourceVisual() {
             <div key={item.label} className="rounded-md border border-border px-2.5 py-1.5">
               <p className="text-[10px] text-muted-foreground">{t(item.label)}</p>
               <p dir="ltr" className="font-mono text-[12px] font-medium text-foreground">
-                {item.value}
+                <Digits>{item.value}</Digits>
               </p>
             </div>
           ))}

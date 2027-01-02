@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Clock, Globe, Zap, type LucideIcon } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { RuntimeIcon } from '@/components/global/shared/RuntimeIcon'
@@ -105,7 +106,7 @@ export function FunctionsHeroArt() {
             >
               <span className="text-emerald-600 dark:text-emerald-400">{line.status}</span>
               <span className="min-w-0 flex-1 truncate text-foreground">{line.source}</span>
-              <span className="text-muted-foreground tabular-nums">{line.duration}</span>
+              <span className="text-muted-foreground tabular-nums"><Digits>{line.duration}</Digits></span>
             </li>
           ))}
         </ul>
