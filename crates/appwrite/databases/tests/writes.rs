@@ -395,15 +395,11 @@ async fn check_write_fallback() {
         ] {
             cases.push((method, format!("{path}?transactionId=tx"), body.clone(), "transaction"));
             body["transactionId"] = json!("tx");
-            // Single creates, updates, upserts and deletes named in the body are staged here, not handed off.
+            // Single writes named in the body are staged here, not handed off.
             let mut empty = body.clone();
             empty["transactionId"] = json!("");
             cases.push((method, path.clone(), empty, "transaction"));
-            if path.ends_with("crement") {
-                cases.push((method, path, body, "transaction"));
-            } else {
-                staged.push((method, path, body));
-            }
+            staged.push((method, path, body));
         }
         if base == BOOKS {
             cases.push(("PATCH", format!("{NOTES}/n2?transactionId=tx"), grant.clone(), "transaction"));
@@ -628,10 +624,11 @@ async fn check_write_fallback() {
         assert!(!answer.headers.contains_key("x-appwrite-unported-reason"), "PUT {target}");
         assert!(sent.lock().unwrap().is_empty(), "PUT {target}");
     }
-    assert_eq!(staged.len(), 8);
+    assert_eq!(staged.len(), 12);
     for (method, target, body) in staged {
         let answer = send_json(&platform, method, &target, &headers, Some(&body)).await;
-        assert_eq!(answer.kind(), "transaction_not_found", "{method} {target} {body}: {}", answer.raw);
+        let missing = if target.ends_with("crement") { "general_bad_request" } else { "transaction_not_found" };
+        assert_eq!(answer.kind(), missing, "{method} {target} {body}: {}", answer.raw);
         assert!(!answer.headers.contains_key("x-appwrite-unported-reason"), "{method} {target}");
         assert!(sent.lock().unwrap().is_empty(), "{method} {target}");
     }
