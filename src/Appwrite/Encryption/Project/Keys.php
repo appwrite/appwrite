@@ -3,6 +3,7 @@
 namespace Appwrite\Encryption\Project;
 
 use Appwrite\Encryption\Wrapper\Adapter as Wrapper;
+use Utopia\Database\Adapter;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
@@ -31,11 +32,39 @@ final class Keys
     /** @var \WeakMap<Database, array<string, array{key: string, expires: float}>>|null */
     private static ?\WeakMap $unwrapped = null;
 
+    /** @var \WeakMap<Database, Database|false>|null */
+    private static ?\WeakMap $platforms = null;
+
+    /** @var \WeakMap<Adapter, array<string, true>>|null Keys made in a transaction, by the adapter it runs on */
+    private static ?\WeakMap $uncommitted = null;
+
     public function __construct(
         private readonly Database $dbForPlatform,
         private readonly Wrapper $wrapper,
         private readonly int $ttl = self::TTL,
     ) {
+    }
+
+    /**
+     * The platform handle that reads the keys of each handle's values, or false for a platform handle, which reads
+     * its own. The `encrypt` filter fills it for a handle that share() did not. An entry lives as long as its handle.
+     *
+     * @return \WeakMap<Database, Database|false>
+     */
+    public static function platforms(): \WeakMap
+    {
+        return self::$platforms ??= new \WeakMap();
+    }
+
+    /**
+     * Read the keys of `$database`'s values through `$dbForPlatform`, so that one it has unwrapped is not read again.
+     * Both must belong to the same request or job.
+     */
+    public static function share(Database $database, Database $dbForPlatform): Database
+    {
+        self::platforms()[$database] = Owner::isPlatform($dbForPlatform, $database) ? false : $dbForPlatform;
+
+        return $database;
     }
 
     /**
@@ -55,6 +84,13 @@ final class Keys
 
         $id = $this->id($project, $version);
         $wrapped = $this->wrapper->wrap(\random_bytes(self::KEY_LENGTH), $this->context((string) $project->getSequence(), $version));
+
+        if ($this->dbForPlatform->getAdapter()->inTransaction()) {
+            self::$uncommitted ??= new \WeakMap();
+            $made = self::$uncommitted[$this->dbForPlatform->getAdapter()] ?? [];
+            $made[$id] = true;
+            self::$uncommitted[$this->dbForPlatform->getAdapter()] = $made;
+        }
 
         return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projectKeys', new Document([
             '$id' => $id,
@@ -97,11 +133,10 @@ final class Keys
     public function get(Document $project, int $version): string
     {
         $id = $this->id($project, $version);
-        self::$unwrapped ??= new \WeakMap();
 
-        $kept = self::$unwrapped[$this->dbForPlatform][$id] ?? null;
-        if ($kept !== null && $kept['expires'] > \microtime(true)) {
-            return $kept['key'];
+        $kept = $this->kept($id);
+        if ($kept !== null) {
+            return $kept;
         }
 
         $row = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $id));
@@ -112,14 +147,26 @@ final class Keys
 
         $key = $this->unwrap($row, $this->context((string) $project->getSequence(), $version));
 
-        // A key read in a transaction may be rolled back with it
-        if (!$this->dbForPlatform->getAdapter()->inTransaction()) {
+        // A key made in this transaction may be rolled back with it. Any other it reads was committed before
+        $adapter = $this->dbForPlatform->getAdapter();
+        if (!isset(self::$uncommitted[$adapter][$id]) || !$adapter->inTransaction()) {
+            self::$unwrapped ??= new \WeakMap();
             $keys = self::$unwrapped[$this->dbForPlatform] ?? [];
             $keys[$id] = ['key' => $key, 'expires' => \microtime(true) + $this->ttl];
             self::$unwrapped[$this->dbForPlatform] = $keys;
         }
 
         return $key;
+    }
+
+    /**
+     * The key of row `$id`, when this handle has unwrapped it and it has not expired.
+     */
+    private function kept(string $id): ?string
+    {
+        $kept = self::$unwrapped[$this->dbForPlatform][$id] ?? null;
+
+        return $kept !== null && $kept['expires'] > \microtime(true) ? $kept['key'] : null;
     }
 
     private function unwrap(Document $row, string $context): string
@@ -158,7 +205,8 @@ final class Keys
     {
         if ($project === Owner::CONSOLE_PROJECT) {
             $console = new Document(['$id' => Owner::CONSOLE_PROJECT, '$sequence' => Owner::CONSOLE_PROJECT]);
-            if ($this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $this->id($console, 1)))->isEmpty()) {
+            // A key this handle has unwrapped exists, so only the first value looks its row up
+            if ($this->kept($this->id($console, 1)) === null && $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $this->id($console, 1)))->isEmpty()) {
                 throw new \RuntimeException('Project console has no encryption key version, refusing to encrypt.');
             }
 

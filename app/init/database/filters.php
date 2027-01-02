@@ -337,7 +337,7 @@ Database::addFilter(
         }
 
         // One platform handle per caller handle, never one per value
-        static $platforms = new \WeakMap();
+        $platforms = Keys::platforms();
         if (!isset($platforms[$database])) {
             $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
             $platform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
@@ -367,7 +367,7 @@ Database::addFilter(
         // A value naming a project key opens only with that key, never with the server key. Its keys are read as encode reads them
         if (\is_array($value) && \array_key_exists('key', $value)) {
             // One platform handle per caller handle, never one per value
-            static $platforms = new \WeakMap();
+            $platforms = Keys::platforms();
             if (!isset($platforms[$database])) {
                 $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
                 $platform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
