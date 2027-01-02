@@ -139,6 +139,27 @@ class Jobs extends Action
         return self::USER_ARTIFACT_ERRORS[$code->value ?? ''] ?? null;
     }
 
+    private static function sourceHint(Document $project, Document $deployment, JobArtifact $artifact): ?string
+    {
+        if ($artifact->artifactId !== 'source'
+            || $artifact->artifactType !== 'download'
+            || $artifact->error?->code !== ErrorCode::DownloadHttpError
+            || \strcasecmp($artifact->error->message, 'Download failed with status 403') !== 0
+            || $deployment->getAttribute('type') === 'vcs'
+            || ($deployment->getAttribute('providerRepositoryId') ?? '') !== '') {
+            return null;
+        }
+
+        $service = $deployment->getAttribute('resourceType');
+        if (!\in_array($service, ['sites', 'functions'], true)
+            || ($project->getAttribute('services', [])[$service] ?? null) !== false) {
+            return null;
+        }
+
+        $name = $service === 'sites' ? 'Sites' : 'Functions';
+        return "The download of the source was refused. The {$name} service is switched off in this project, turn it on under Services and build again.";
+    }
+
     public static function getName(): string
     {
         return 'jobs';
@@ -649,7 +670,9 @@ class Jobs extends Action
         Bus $bus,
     ): Document {
         $failed = $artifact->status === 'failed';
-        $message = static::userMessage($deployment, $artifact) ?? self::INTERNAL_ERROR_MESSAGE;
+        $message = static::userMessage($deployment, $artifact)
+            ?? self::sourceHint($project, $deployment, $artifact)
+            ?? self::INTERNAL_ERROR_MESSAGE;
         if ($artifact->artifactId === 'manifest') {
             // A failed manifest degrades to an empty listing (detection
             // skipped), never a failed build.
