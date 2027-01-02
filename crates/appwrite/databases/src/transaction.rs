@@ -75,7 +75,47 @@ pub(crate) async fn logs(db: &Database, transaction: &Document) -> Result<Vec<Do
         Query::order_asc("", None),
         Query::limit(i64::MAX),
     ];
-    Ok(db.authorization().skip(db.find("transactionLogs", queries, PermissionType::Read)).await?)
+    let mut logs = db.authorization().skip(db.find("transactionLogs", queries, PermissionType::Read)).await?;
+    for log in &mut logs {
+        if let Some(data) = open(log) {
+            log.put("data", data);
+        }
+    }
+    Ok(logs)
+}
+
+/// `StagedData::KEY`: what sealed data is stored under, which no attribute can be named.
+const SEALED: &str = "$sealed";
+
+/// `StagedData::open()`: the data of an operation stored sealed for its own transaction, else `None`.
+fn open(log: &Document) -> Option<Value> {
+    let Some(Value::Array(fields)) = log.get("data") else { return None };
+    let Some(Value::Str(sealed)) = fields.get_str(SEALED).filter(|_| fields.len() == 1) else { return None };
+    let plain = appwrite_core::crypto::decrypt_env(std::str::from_utf8(sealed.as_bytes()).ok()?)?;
+    let opened = php_std::json::decode(&plain, Some(true), php_std::json::DEFAULT_DEPTH, Default::default()).ok()?;
+    let Value::Array(opened) = utopia_database::value::from_plain(opened) else { return None };
+    let (Some(Value::Str(of)), Some(Value::Str(transaction))) =
+        (opened.get_str("transaction"), log.get("transactionInternalId"))
+    else {
+        return None;
+    };
+    if transaction.as_bytes().is_empty() || of.as_bytes() != transaction.as_bytes() {
+        return None;
+    }
+    let Some(Value::Array(data)) = opened.get_str("data") else { return None };
+    // As the `json` filter gives data that is not sealed: what has an `$id`, and such items, are documents.
+    if data.get_str("$id").is_some() {
+        return Document::from_storage(data.clone()).ok().map(Value::from);
+    }
+    let mut decoded = Array::with_capacity(data.len());
+    for (key, item) in data.clone() {
+        let item = match item {
+            Value::Array(row) if row.get_str("$id").is_some() => Value::from(Document::from_storage(row).ok()?),
+            other => other,
+        };
+        decoded.set(key, item);
+    }
+    Some(Value::Array(decoded))
 }
 
 /// Whether `operations` stage anything in collection `table`: when none do,
