@@ -81,14 +81,37 @@ function formatByteDisplayValue(
   return `${parseFloat(value.toFixed(2))} ${unitLabel}`
 }
 
+function displayedByteValue(value: number, isBytesUnit: boolean): number {
+  if (isBytesUnit) return Math.round(value)
+  return Number.isInteger(value) ? value : parseFloat(value.toFixed(2))
+}
+
+/**
+ * Pick the readable byte unit, then promote when rounding for display would
+ * reach the next unit (999_999 bytes is "1 MB", not "1000 KB").
+ */
+function pickReadableByteUnit<T extends string>(
+  bytes: number,
+  scales: readonly UnitScale<T>[],
+): { value: number; unit: T } {
+  const picked = pickUnitWithLargestReadableValue(bytes, scales)
+  const ascending = [...scales].sort((a, b) => a.factor - b.factor)
+  const index = ascending.findIndex((scale) => scale.unit === picked.unit)
+  const next = ascending[index + 1]
+  if (!next) return picked
+  const scale = ascending[index]
+  const isBytes = index === 0
+  return displayedByteValue(bytes / scale.factor, isBytes) >=
+    next.factor / scale.factor
+    ? { value: bytes / next.factor, unit: next.unit }
+    : picked
+}
+
 export function formatDecimalBytes(bytes: number | bigint): string {
   const n = toByteCount(bytes)
   if (n <= 0) return '0 B'
 
-  const { value, unit } = pickUnitWithLargestReadableValue(
-    n,
-    DECIMAL_BYTE_SCALES,
-  )
+  const { value, unit } = pickReadableByteUnit(n, DECIMAL_BYTE_SCALES)
   const label = unit === 'bytes' ? 'B' : unit
 
   return formatByteDisplayValue(value, label, unit === 'bytes')
@@ -99,10 +122,7 @@ export function formatBinaryBytes(bytes: number | bigint): string {
   if (n < 0) return String(bytes)
   if (n === 0) return '0 B'
 
-  const { value, unit } = pickUnitWithLargestReadableValue(
-    n,
-    BINARY_BYTE_SCALES,
-  )
+  const { value, unit } = pickReadableByteUnit(n, BINARY_BYTE_SCALES)
   const label = unit === 'bytes' ? 'B' : unit.toUpperCase()
 
   return formatByteDisplayValue(value, label, unit === 'bytes')
