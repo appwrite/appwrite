@@ -230,7 +230,9 @@ fn every_route_is_its_php_action() {
                     || field_write
                     || matches!(sdk, "create" | "update" | "delete" | "createCollection" | "createTable")
                     || matches!(sdk, "createIndex" | "deleteIndex" | "deleteColumn" | "deleteAttribute")
-                    || matches!(sdk, "deleteTable" | "deleteCollection") =>
+                    || matches!(sdk, "deleteTable" | "deleteCollection")
+                    || matches!(sdk, "updateDocuments" | "upsertDocuments" | "deleteDocuments")
+                    || matches!(sdk, "updateRows" | "upsertRows" | "deleteRows") =>
             {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
                 if matches!(

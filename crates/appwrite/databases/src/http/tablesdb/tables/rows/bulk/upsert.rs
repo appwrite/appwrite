@@ -33,7 +33,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(201, "rowList")],
     sdk_aliases: &[],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
