@@ -441,6 +441,8 @@ pub trait Registrar: Send + Sync {
 
 mod namecom;
 pub use namecom::NameCom;
+mod openprovider;
+pub use openprovider::Openprovider;
 mod opensrs;
 pub use opensrs::OpenSrs;
 

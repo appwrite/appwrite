@@ -54,7 +54,7 @@ Both are off by default.
 | Feature | What it adds |
 |---|---|
 | `validators` | `validator::registrable_domain` accepts a lowercase host under a known suffix. `validator::public_domain` accepts a host or URL with a known suffix, or one you explicitly allow. |
-| `registrar` | An async interface to buy, transfer and manage domains, with adapters for Name.com and OpenSRS and an in-memory mock. |
+| `registrar` | An async interface to buy, transfer and manage domains, with adapters for Name.com, OpenSRS and Openprovider and an in-memory mock. |
 
 ## Work with a registrar
 
@@ -68,32 +68,33 @@ let quote = registrar.get_price("example.com", 1, Registration::New, 3600).await
 assert_eq!(quote.price, 12.99);
 ```
 
-Use `NameCom` or `OpenSrs` for real domains:
+Use `NameCom`, `OpenSrs` or `Openprovider` for real domains:
 
 ```rust
 use std::time::Duration;
-use utopia_domains::registrar::{NameCom, OpenSrs};
+use utopia_domains::registrar::{NameCom, OpenSrs, Openprovider};
 
 let namecom = NameCom::new("username", "token").with_timeout(Duration::from_secs(20));
 let opensrs = OpenSrs::new("key", "username", "password");
+let openprovider = Openprovider::new("username", "password");
 ```
 
-`NameCom` uses the live API by default. `OpenSrs` uses the Horizon test environment, so set `https://rr-n1-tor.opensrs.net:55443` for production.
+`NameCom` uses the live API by default. `OpenSrs` uses the Horizon test environment, so set `https://rr-n1-tor.opensrs.net:55443` for production. `Openprovider` uses the live API by default; its sandbox is `https://api.sandbox.openprovider.nl`. The Openprovider adapter is experimental. Set its `default_nameservers` before a transfer: Openprovider refuses one without nameservers, and the domain may move to them. Pass a registrant too. WHOIS privacy needs a signed contract in their control panel.
 
 - `with_endpoint` sets the HTTPS address.
-- `with_timeout` sets the total time a request may take. The default is ten seconds.
+- `with_timeout` sets the total time a request may take. Openprovider needs several requests for one purchase or transfer. The default is ten seconds.
 - `with_client` sets your own HTTP client. It must not retry, because a repeated request could buy a domain twice.
 
 ### What each registrar supports
 
-| | Name.com | OpenSRS |
-|---|---|---|
-| Ask for WHOIS privacy on purchases and transfers | Yes | Yes |
-| Refuse a .eu registrant outside the eligible countries, with `validate_registrant` and on transfer | Yes | No, accepts everyone |
-| Change WHOIS privacy later | Yes | No, returns an error |
-| Cancel pending orders | No, returns `false` | Yes, all pending and declined orders in the account |
-| Turn DNSSEC off with `remove_dnssec` | Yes | Yes |
-| List, add and remove single DS records | Yes | No, returns an error |
+| | Name.com | OpenSRS | Openprovider |
+|---|---|---|---|
+| Ask for WHOIS privacy on purchases and transfers | Yes | Yes | Yes, where the TLD allows it |
+| Refuse a .eu registrant outside the eligible countries, with `validate_registrant` and on transfer | Yes | No, accepts everyone | No, accepts everyone |
+| Change WHOIS privacy later | Yes | No, returns an error | Yes |
+| Cancel pending orders | No, returns `false` | Yes, all pending and declined orders in the account | No, returns `false` |
+| Turn DNSSEC off with `remove_dnssec` | Yes | Yes | Yes |
+| List, add and remove single DS records | Yes | No, returns an error | No, returns an error: its API takes the full key, not a DS record |
 
 DS records turn on DNSSEC for a domain. Manage them with `get_delegation_signers`, `add_delegation_signer` and `remove_delegation_signer`.
 
@@ -108,7 +109,7 @@ Name.com error messages leave out the registrar's own text, because it can conta
 Give each registrar its own cache. They store prices differently:
 
 - **Name.com** keeps separate prices for each number of years, and for new registrations, renewals and transfers. Checking availability also caches the price for the shortest term.
-- **OpenSRS** keeps one price per domain, number of years and order type. To clear one, purge a key such as `example.net_5_renewal`.
+- **OpenSRS** and **Openprovider** keep one price per domain, number of years and order type. To clear one, purge a key such as `example.net_5_renewal`.
 - **Mock** keeps one price per domain. Purge it before you ask for another term or order type.
 
 ### Differences from PHP
