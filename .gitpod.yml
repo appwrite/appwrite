@@ -1,14 +1,13 @@
 tasks:
   - name: Run Appwrite Docker Stack
     init: |
-      git submodule update --init
       docker compose build
       docker compose pull
       docker pull composer
     command: |
       docker run --rm --interactive --tty \
       --user "$(id -u):$(id -g)" \
-      --volume $PWD:/app \
+      --volume "$PWD:/app" \
       composer install \
       --ignore-platform-reqs \
       --optimize-autoloader \
