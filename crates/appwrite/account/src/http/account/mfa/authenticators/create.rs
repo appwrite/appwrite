@@ -47,9 +47,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         return Err(Error::internal("The request has no user"));
     };
     // `setLabel()` and `setIssuer()` refuse what otphp can't put in a provisioning URI.
-    let Some(label) = user.email.clone() else {
-        return Err(Error::internal("The account has no email to label the authenticator with"));
-    };
+    let label =
+        [&user.email, &user.phone].into_iter().flatten().find(|value| !value.is_empty()).unwrap_or(&user.id).clone();
     totp::validate_label(&label)?;
     let issuer = context.project().name.clone();
     totp::validate_issuer(&issuer)?;

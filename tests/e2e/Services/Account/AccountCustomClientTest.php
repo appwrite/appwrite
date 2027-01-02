@@ -9180,6 +9180,34 @@ final class AccountCustomClientTest extends Scope
 
         $delete = $this->client->call(Client::METHOD_DELETE, '/users/' . $data['id'] . '/mfa/authenticators/totp', $serverHeaders);
         $this->assertEquals(204, $delete['headers']['status-code']);
+
+        // Without an email, the phone number labels the authenticator
+        $phone = '+1' . \random_int(2000000000, 9999999999);
+        $user = $this->client->call(Client::METHOD_POST, '/users', $serverHeaders, [
+            'userId' => Id::unique(),
+            'phone' => $phone,
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+
+        $token = $this->client->call(Client::METHOD_POST, '/users/' . $user['body']['$id'] . '/tokens', $serverHeaders);
+        $this->assertEquals(201, $token['headers']['status-code']);
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, [
+            'tokenId' => $user['body']['$id'],
+            'secret' => $token['body']['secret'],
+        ]);
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $headers['cookie'] = 'a_session_' . $projectId . '=' . $session['cookies']['a_session_' . $projectId];
+
+        $authenticator = $this->client->call(Client::METHOD_POST, '/account/mfa/authenticators/totp', $headers);
+        $this->assertEquals(200, $authenticator['headers']['status-code']);
+        $this->assertStringContainsString(\rawurlencode($phone), $authenticator['body']['uri']);
     }
 
     public function testCreateMFARecoveryCodesRequiresRecentChallengeOnceMFAIsOn(): void
