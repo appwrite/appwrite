@@ -67,7 +67,8 @@ pub struct Response {
     headers_sent: bool,
     headers: Headers,
     /// Headers sent but not counted in `size`.
-    uncounted: Headers,
+    /// Boxed: every response moves through the request's futures, and few have one.
+    uncounted: Option<Box<Headers>>,
     cookies: Vec<(usize, Cookie)>,
     next_cookie: usize,
     start: Instant,
@@ -152,7 +153,7 @@ impl Response {
             sent: false,
             headers_sent: false,
             headers: Headers::new(),
-            uncounted: Headers::new(),
+            uncounted: None,
             cookies: Vec::new(),
             next_cookie: 0,
             start,
@@ -428,7 +429,7 @@ impl Response {
     /// PHP: `getSwooleResponse()->header($key, $value)`.
     pub fn set_uncounted_header(&mut self, name: &str, value: impl Into<String>) -> &mut Self {
         self.headers.remove(name);
-        self.uncounted.set(name, value);
+        self.uncounted.get_or_insert_default().set(name, value);
         self
     }
 
@@ -637,8 +638,10 @@ impl Response {
         for (name, values) in self.headers.iter() {
             self.wire.header(name, values);
         }
-        for (name, values) in self.uncounted.iter().filter(|(name, _)| !self.headers.has(name)) {
-            self.wire.header(name, values);
+        if let Some(uncounted) = &self.uncounted {
+            for (name, values) in uncounted.iter().filter(|(name, _)| !self.headers.has(name)) {
+                self.wire.header(name, values);
+            }
         }
         if self.default_content_type && !self.headers.has("content-type") {
             self.wire.header("content-type", &[content_type::HTML.to_owned()]);
