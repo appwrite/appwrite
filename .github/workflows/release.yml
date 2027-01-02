@@ -70,6 +70,7 @@ jobs:
           - task-schedule-functions
           - task-schedule-messages
           - task-stats-resources
+          - worker-builds
           - worker-executions
           - worker-functions
           - worker-jobs
@@ -164,6 +165,7 @@ jobs:
           - task-schedule-functions
           - task-schedule-messages
           - task-stats-resources
+          - worker-builds
           - worker-executions
           - worker-functions
           - worker-jobs

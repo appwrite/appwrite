@@ -14,7 +14,7 @@ pub mod artifacts;
 #[cfg(feature = "api")]
 pub mod cache;
 #[cfg(feature = "api")]
-mod comment;
+pub mod comment;
 #[cfg(feature = "api")]
 pub mod configuration;
 #[cfg(feature = "api")]
@@ -27,7 +27,7 @@ pub mod inputs;
 #[cfg(feature = "api")]
 pub mod listing;
 #[cfg(feature = "api")]
-mod locks;
+pub mod locks;
 #[cfg(feature = "api")]
 pub mod model;
 #[cfg(feature = "api")]

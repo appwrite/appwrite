@@ -275,6 +275,7 @@ readonly class Deployments
         string $repository,
         string $ref,
         string $rootDirectory = '',
+        ?Document $installation = null,
     ): Document {
         // Values stored before root directories were validated may still leave the repository
         if (!(new Directory(\PHP_INT_MAX))->isValid($rootDirectory)) {
@@ -311,6 +312,7 @@ readonly class Deployments
             // The worker reads the ref off the deployment, the way the
             // template push does
             $deployment = $this->upload($resource, $deployment->setAttribute('status', 'waiting'));
+            $this->enforceAdmission($resource, $deployment);
 
             try {
                 $queued = $this->publisherForBuilds->enqueue(new BuildMessage(
@@ -321,6 +323,7 @@ readonly class Deployments
                     template: new Document(),
                     platform: $this->platform,
                     timeout: $timeout,
+                    installation: $installation,
                 ));
                 if ($queued === false) {
                     throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to queue the build.');
@@ -351,6 +354,33 @@ readonly class Deployments
         ]);
     }
 
+    /**
+     * Runs admit() synchronously before queueing or submitting a build, marking
+     * the deployment failed with the refusal reason on rejection.
+     */
+    public function enforceAdmission(Document $resource, Document $deployment): void
+    {
+        try {
+            static::assertBuildable($resource);
+            $this->admit($resource, $deployment);
+        } catch (\Throwable $error) {
+            $buildLogs = $error instanceof Exception && $error->getCode() < 500
+                ? "\n" . $error->getMessage() . "\n"
+                : "\nAn internal error occurred while building. Please try again, and contact support if the problem persists.\n";
+
+            $this->dbForProject->updateDocuments('deployments', new Document([
+                'status' => 'failed',
+                'buildLogs' => $buildLogs,
+                'buildEndedAt' => DateTime::now(),
+            ]), [
+                Query::equal('$id', [$deployment->getId()]),
+                Query::notEqual('status', 'canceled'),
+            ]);
+
+            throw $error;
+        }
+    }
+
     private function submit(Document $resource, Document $deployment, int $timeout, ?array $source): Document
     {
         $attempt = $deployment;
@@ -373,28 +403,11 @@ readonly class Deployments
 
         // Refused before it is queued: the deployment is left failed with the
         // reason, the active deployment stays live and no job is submitted.
-        try {
+        if ($this->worker) {
             static::assertBuildable($resource);
             $this->admit($resource, $deployment);
-        } catch (\Throwable $error) {
-            if ($this->worker) {
-                throw $error;
-            }
-
-            $buildLogs = $error instanceof Exception && $error->getCode() < 500
-                ? "\n" . $error->getMessage() . "\n"
-                : "\nAn internal error occurred while building. Please try again, and contact support if the problem persists.\n";
-
-            $this->dbForProject->updateDocuments('deployments', new Document([
-                'status' => 'failed',
-                'buildLogs' => $buildLogs,
-                'buildEndedAt' => DateTime::now(),
-            ]), [
-                Query::equal('$id', [$deployment->getId()]),
-                Query::notEqual('status', 'canceled'),
-            ]);
-
-            throw $error;
+        } else {
+            $this->enforceAdmission($resource, $deployment);
         }
 
         $changes = new Document([

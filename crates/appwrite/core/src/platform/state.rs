@@ -94,7 +94,7 @@ pub struct State {
     pub(crate) continent_codes: Option<Vec<String>>,
     pub(crate) locale_currencies: Option<Vec<crate::locale::currencies::Currency>>,
     pub(crate) locale_languages: Option<Vec<crate::locale::languages::Language>>,
-    pub(crate) runtime_stages: crate::runtimes::Stages,
+    pub runtime_stages: crate::runtimes::Stages,
     /// `None` when the image does not carry the catalog.
     pub site_frameworks: Option<Vec<crate::sites::Framework>>,
     pub(crate) site_templates: Option<Vec<crate::sites::Template>>,
@@ -304,9 +304,19 @@ impl State {
         hooks: Arc<dyn Hooks>,
         telemetry: Option<Arc<dyn Telemetry>>,
     ) -> Result<Self, BootError> {
-        // The API signs tokens, so it does not start without a signing key.
-        crate::config::signing_keys(&utopia_system::env_raw)?;
         assets::verify(&config.asset(""))?;
+        Self::connect(config, hooks, telemetry).await
+    }
+
+    /// [`State::new_with_telemetry`] for a worker whose image does not carry the API's files: a list that is
+    /// missing is empty.
+    pub async fn connect(
+        config: Config,
+        hooks: Arc<dyn Hooks>,
+        telemetry: Option<Arc<dyn Telemetry>>,
+    ) -> Result<Self, BootError> {
+        // It signs tokens, so it does not start without a signing key.
+        crate::config::signing_keys(&utopia_system::env_raw)?;
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
         let telemetry = telemetry.unwrap_or_else(|| crate::telemetry::from_config(&config));
         let shadow = Shadow::from_env()?;

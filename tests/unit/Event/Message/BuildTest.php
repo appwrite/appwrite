@@ -40,4 +40,58 @@ final class BuildTest extends TestCase
         $this->assertNull(Build::fromArray($payload)->timeout);
         $this->assertNull(Build::fromArray(['type' => BUILD_TYPE_DEPLOYMENT])->timeout);
     }
+
+    public function testEnrichedFieldsRoundTripWithoutLeakingSecrets(): void
+    {
+        $message = new Build(
+            project: new Document([
+                '$id' => 'project-id',
+                '$sequence' => '42',
+                'name' => 'Demo Project',
+                'database' => 'appwrite',
+                'region' => 'fra',
+                'parentId' => 'parent-proj',
+                'environmentId' => 'env-preview',
+                '$permissions' => ['read("team:team-1")', 'write("team:team-1")'],
+            ]),
+            resource: new Document([
+                '$id' => 'site-id',
+                '$collection' => 'sites',
+                'name' => 'Demo Site',
+                'vars' => [['key' => 'SECRET', 'value' => 'do-not-leak']],
+                'varsProject' => [['key' => 'PROJ_SECRET', 'value' => 'do-not-leak']],
+            ]),
+            deployment: new Document(['$id' => 'deployment-id']),
+            type: BUILD_TYPE_DEPLOYMENT,
+            template: new Document(),
+            platform: ['apiHostname' => 'localhost'],
+            timeout: 300,
+            installation: new Document([
+                '$id' => 'inst-1',
+                'provider' => 'github',
+                'providerInstallationId' => '999',
+                'personal' => false,
+                'personalAccessToken' => 'gho_secret',
+                'personalRefreshToken' => 'ghr_secret',
+            ]),
+        );
+
+        $payload = $message->toArray();
+
+        $this->assertSame('Demo Project', $payload['project']['name']);
+        $this->assertSame('parent-proj', $payload['project']['parentId']);
+        $this->assertSame('env-preview', $payload['project']['environmentId']);
+        $this->assertSame(['team:team-1'], $payload['project']['readPermissions']);
+        $this->assertArrayNotHasKey('vars', $payload['resource']);
+        $this->assertArrayNotHasKey('varsProject', $payload['resource']);
+        $this->assertSame([
+            '$id' => 'inst-1',
+            'provider' => 'github',
+            'providerInstallationId' => '999',
+            'personal' => false,
+        ], $payload['installation']);
+
+        $restored = Build::fromArray($payload);
+        $this->assertSame('inst-1', $restored->installation?->getId());
+    }
 }

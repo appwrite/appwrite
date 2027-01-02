@@ -285,6 +285,7 @@ class Base extends Action
                 $repositoryName,
                 $ref,
                 $function->getAttribute('providerRootDirectory', ''),
+                $installation,
             );
         } else {
             $deployment = $dbForProject->createDocument('deployments', new Document([
@@ -292,6 +293,7 @@ class Base extends Action
                 ...$deployment->getArrayCopy(),
                 'status' => 'waiting',
             ]));
+            $deployments->enforceAdmission($function, $deployment);
 
             self::enqueueTemplateBuild($dbForProject, $publisherForBuilds, new BuildMessage(
                 project: $project,
@@ -300,6 +302,8 @@ class Base extends Action
                 type: BUILD_TYPE_DEPLOYMENT,
                 template: $template,
                 platform: $platform,
+                timeout: $buildTimeout,
+                installation: $installation,
             ));
         }
 
@@ -514,8 +518,11 @@ class Base extends Action
                 $repositoryName,
                 $ref,
                 $site->getAttribute('providerRootDirectory', ''),
+                $installation,
             );
         } else {
+            $deployments->enforceAdmission($site, $deployment);
+
             self::enqueueTemplateBuild($dbForProject, $publisherForBuilds, new BuildMessage(
                 project: $project,
                 resource: $site,
@@ -523,6 +530,8 @@ class Base extends Action
                 type: BUILD_TYPE_DEPLOYMENT,
                 template: $template,
                 platform: $platform,
+                timeout: $buildTimeout,
+                installation: $installation,
             ));
         }
 

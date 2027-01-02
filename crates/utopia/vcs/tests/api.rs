@@ -147,6 +147,56 @@ async fn a_path_or_ref_reaches_the_provider_whole() {
     assert!(requests[4].starts_with("GET /repositories/o/r/refs/branches/feat/%231 "), "{}", requests[4]);
 }
 
+/// AdapterCallTest's repository ids and paths: an id is one segment, and `..` never leaves a repository.
+#[tokio::test]
+async fn an_id_or_path_cannot_name_another_resource() {
+    let (endpoint, requests) = serve(200, r#"{"name":"app","path":"app","slug":"app"}"#).await;
+    let cache = || Arc::new(Cache::from_dyn(Arc::new(NoCache)));
+    let mut gitlab = GitLab::new(cache());
+    gitlab.set_endpoint(&endpoint);
+    let mut gitea = Gitea::new(cache());
+    gitea.set_endpoint(&endpoint);
+    let mut bitbucket = Bitbucket::new(cache());
+    bitbucket.set_endpoint(&endpoint);
+    let mut adapters: [(&str, Box<dyn Git>); 3] =
+        [("/api/v4/projects", Box::new(gitlab)), ("/api/v1/repositories", Box::new(gitea)), ("", Box::new(bitbucket))];
+    for (_, adapter) in &mut adapters {
+        adapter.initialize("", "", None, Some("token"), None).await.unwrap();
+    }
+    let github = github(&endpoint).await;
+    let [gitlab, gitea, bitbucket] = adapters;
+    let plain: [(&str, &dyn Git); 3] =
+        [("/repositories", &github), (gitlab.0, gitlab.1.as_ref()), (gitea.0, gitea.1.as_ref())];
+
+    for (path, adapter) in plain {
+        for (id, encoded) in [("42", "42"), ("42/app", "42%2Fapp"), ("a b", "a%20b"), ("../user", "..%2Fuser")] {
+            assert_eq!(adapter.repository_name(id).await.unwrap(), "app");
+            let request = requests.lock().unwrap().pop().unwrap();
+            assert!(request.starts_with(&format!("GET {path}/{encoded} ")), "{request}");
+        }
+        for id in ["", ".", ".."] {
+            assert!(matches!(adapter.repository_name(id).await, Err(Error::RepositoryNotFound(_))), "{path} {id}");
+        }
+    }
+    for id in ["team/app", "team%2Fapp"] {
+        assert_eq!(bitbucket.1.repository_name(id).await.unwrap(), "app");
+        let request = requests.lock().unwrap().pop().unwrap();
+        assert!(request.starts_with("GET /repositories/team/app "), "{request}");
+    }
+    for id in ["", "team", "team/", "/app", "team/app/src", "../app", "team/.."] {
+        assert!(matches!(bitbucket.1.repository_name(id).await, Err(Error::RepositoryNotFound(_))), "{id}");
+    }
+
+    for (_, adapter) in [plain[0], plain[2]] {
+        let missing = adapter.repository_content("o", "r", "../../user", "").await;
+        assert!(matches!(missing, Err(Error::FileNotFound { .. })));
+        assert!(adapter.list_repository_contents("o", "r", "../..", "").await.unwrap().is_empty());
+        assert!(matches!(adapter.commit("o", "r", "../../x").await, Err(Error::RepositoryNotFound(_))));
+        assert!(adapter.update_commit_status("r", "../x", "o", "success", "", "", "").await.is_err());
+    }
+    assert!(requests.lock().unwrap().is_empty(), "a refused id or path reaches no provider");
+}
+
 #[tokio::test]
 async fn gogs_does_not_add_a_file_to_a_missing_branch() {
     // Its API can only write to the default branch, so another is pushed to. The remote has none.

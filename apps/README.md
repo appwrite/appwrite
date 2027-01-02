@@ -16,6 +16,7 @@ Deployable applications that live in this repository but are not part of the PHP
 | [worker-functions](worker-functions) | The `v1-functions` queue worker (NATS + Redis), Rust | `appwrite/appwrite:<version>-worker-functions` |
 | [worker-jobs](worker-jobs) | Applies orchestrator build callbacks on `v1-jobs`, opt-in Rust worker | `appwrite/appwrite:<version>-worker-jobs` |
 | [worker-mails](worker-mails) | The `v1-mails` queue worker (template rendering + SMTP), Rust | `appwrite/appwrite:<version>-worker-mails` |
+| [worker-builds](worker-builds) | The `v1-builds` queue worker (pure-Rust Git Smart HTTP template pushes + Entire HTTP packaging), Rust | `appwrite/appwrite:<version>-worker-builds` |
 | [worker-maintenance](worker-maintenance) | The `v1-maintenance` queue worker (hands inactive projects' maintenance to the deletes queue), Rust | `appwrite/appwrite:<version>-worker-maintenance` |
 | [worker-screenshots](worker-screenshots) | The `v1-screenshots` queue worker (browser preview capture + storage), Rust | `appwrite/appwrite:<version>-worker-screenshots` |
 | [worker-videos](worker-videos) | The `v1-videos` queue worker (timelines, captions, HLS/DASH/CMAF renditions on ffmpeg, encrypted ones on Shaka Packager), Rust | `appwrite/appwrite:<version>-worker-videos` |

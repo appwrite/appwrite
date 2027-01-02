@@ -144,6 +144,7 @@ impl Nats {
                     envelope,
                     attempts,
                     is_last_attempt,
+                    max_attempts: Some(self.max_deliver),
                     size: message.payload.len(),
                     receipt: Receipt::Nats(message),
                     received: Instant::now(),
