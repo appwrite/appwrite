@@ -638,6 +638,15 @@ pub(crate) async fn replay<'a>(
     }
 }
 
+/// A transaction whose connection was lost before its commit: nothing of it is stored. An
+/// unconfirmed commit is not one.
+fn lost_before_commit(error: &utopia_database::Error) -> bool {
+    let chain = || std::iter::successors(Some(error), |error| error.previous());
+    error.is_a(Kind::Transaction)
+        && !chain().any(|error| error.is_a(Kind::Unconfirmed))
+        && chain().any(utopia_database::connection::is_lost)
+}
+
 /// Map a failed replay to the committing API's document and numeric errors.
 pub(crate) fn refusal(api: Api, failure: Failure<'_>) -> Error {
     let Failure { error, operation, missing_field } = failure;
@@ -647,6 +656,9 @@ pub(crate) fn refusal(api: Api, failure: Failure<'_>) -> Error {
     });
     let error = *error;
     let message = error.message().to_owned();
+    if lost_before_commit(&error) {
+        return Error::lost_before_commit(message);
+    }
     if error.is_a(Kind::NotFound) {
         if missing_field && let Some((attribute, _)) = change {
             let kind = if api == Api::Tables { ErrorType::ColumnNotFound } else { ErrorType::AttributeNotFound };
@@ -782,6 +794,8 @@ mod tests {
     use utopia_database::event::Domain;
     use utopia_database::{Attribute, Collection, Error};
 
+    use appwrite_core::platform::DatabaseFailure;
+
     use super::*;
 
     /// Refuses every purge of a document.
@@ -833,5 +847,19 @@ mod tests {
         assert_eq!((runs.into_inner(), refused.0.load(Ordering::SeqCst)), (2, 1));
         let stored = db.get_document("runs", "r1", Vec::new(), false).await.unwrap();
         assert_eq!(stored.get("run"), Some(&Value::Int(2)));
+
+        let refused = |error: Error| {
+            let failure = Failure { error: Box::new(error), operation: None, missing_field: false };
+            let answer = refusal(Api::Tables, failure);
+            (answer.kind.name(), answer.database_failure(), answer.nothing_stored())
+        };
+        let lost = || {
+            Error::transaction("the transaction was lost").with_previous(Error::database("MySQL server has gone away"))
+        };
+        assert_eq!(refused(lost()), ("general_unknown", Some(DatabaseFailure::Unreachable), true));
+        let unknown = Error::unconfirmed("the commit could not be confirmed").with_previous(lost());
+        let (_, failure, nothing_stored) = refused(unknown);
+        assert_eq!((failure, nothing_stored), (Some(DatabaseFailure::CommitUnconfirmed), false));
+        assert_eq!(refused(Error::transaction("rolled back")), ("transaction_failed", None, false));
     }
 }
