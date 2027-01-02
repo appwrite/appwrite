@@ -6,10 +6,11 @@ use appwrite_core::Result;
 use appwrite_core::config::Config;
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::database::project::{self, Project};
-use utopia_database::{Database, Document, PermissionType, Query};
+use utopia_database::{Database, Document, Operator, PermissionType, Query};
 use utopia_dsn::Dsn;
 
 use crate::event::{Delivery, Need};
+use crate::unported::Unported;
 
 const PAGE: usize = 100;
 
@@ -38,14 +39,43 @@ impl<'a> Region<'a> {
     }
 }
 
-/// Whether PHP has something to do here for `delivery`.
-pub async fn needs_work(db: &Database, region: &Region<'_>, delivery: &Delivery) -> Result<bool> {
+pub enum Work {
+    Nothing,
+    HandOver(Unported),
+    Close { number: String, repositories: Vec<String> },
+}
+
+impl Work {
+    pub fn reason(&self) -> Option<Unported> {
+        match self {
+            Self::HandOver(reason) => Some(*reason),
+            _ => None,
+        }
+    }
+
+    /// Remove only this number so concurrent changes to the other entries survive.
+    pub async fn apply(self, db: &Database) -> Result<()> {
+        if let Self::Close { number, repositories } = self {
+            for id in repositories {
+                let change =
+                    Document::from_pairs([("providerPullRequestIds", Operator::array_remove(number.as_str()).into())])?;
+                db.authorization().skip(db.update_document("repositories", &id, change)).await?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Decide before forwarding. PHP can still take the whole delivery if a lookup fails.
+pub async fn work(db: &Database, region: &Region<'_>, delivery: &Delivery) -> Result<Work> {
     let (types, external) = match &delivery.need {
-        Need::Nothing => return Ok(false),
-        Need::Work => return Ok(true),
+        Need::Nothing => return Ok(Work::Nothing),
+        Need::Work => return Ok(Work::HandOver(Unported::Work)),
         Need::Linked(types) => (Some(*types), None),
         Need::Closed { external } => (None, external.as_deref()),
     };
+    let mut repositories = Vec::new();
+    let mut matched = 0;
     let authorization = db.authorization();
 
     let mut cursor: Option<Document> = None;
@@ -53,6 +83,9 @@ pub async fn needs_work(db: &Database, region: &Region<'_>, delivery: &Delivery)
         let mut queries = vec![Query::equal("providerRepositoryId", [delivery.repository.as_str()])];
         if let Some(types) = types {
             queries.push(Query::equal("resourceType", types));
+        }
+        if external.is_some() {
+            queries.push(Query::order_desc("$createdAt", None));
         }
         queries.push(Query::limit(PAGE as i64));
         if let Some(last) = &cursor {
@@ -65,20 +98,29 @@ pub async fn needs_work(db: &Database, region: &Region<'_>, delivery: &Delivery)
             if !installations.contains(&repository.string_or_empty("installationId")) {
                 continue;
             }
-            if external.is_some_and(|number| repository.strings("providerPullRequestIds").iter().any(|id| id == number))
-            {
-                return Ok(true);
-            }
-            if is_here(db, region, &repository.string_or_empty("projectId")).await? {
-                return Ok(true);
+            if let Some(number) = external {
+                // PHP takes the newest 100 matches across all regions, including unlisted rows.
+                matched += 1;
+                if repository.strings("providerPullRequestIds").iter().any(|id| id == number) {
+                    repositories.push(repository.id().to_owned());
+                }
+                if matched == PAGE {
+                    break;
+                }
+            } else if is_here(db, region, &repository.string_or_empty("projectId")).await? {
+                return Ok(Work::HandOver(Unported::Work));
             }
         }
 
-        if page.len() < PAGE {
-            return Ok(false);
+        if matched == PAGE || page.len() < PAGE {
+            break;
         }
         cursor = page.pop();
     }
+    Ok(match external {
+        Some(number) if !repositories.is_empty() => Work::Close { number: number.to_owned(), repositories },
+        _ => Work::Nothing,
+    })
 }
 
 /// The installations of `repositories` that are the delivery's: a project may have linked the
@@ -173,13 +215,12 @@ mod tests {
         }"#;
         let delivery = Delivery::parse("push", push).unwrap();
 
-        assert!(needs_work(&db, &region(), &delivery).await.unwrap());
+        assert_eq!(work(&db, &region(), &delivery).await.unwrap().reason(), Some(Unported::Work));
     }
 
-    /// Every region takes a closed external pull request off the rows that list it, so the shadow
-    /// comparison, which runs after PHP did, cannot show this one.
+    /// The project is in another region. Only its matching installation should be touched.
     #[utopia_async::test]
-    async fn a_closed_external_pull_request_needs_work_where_a_row_lists_it() {
+    async fn a_closed_external_pull_request_is_removed_once() {
         let closed = br#"{
             "action": "closed",
             "number": 7,
@@ -192,9 +233,38 @@ mod tests {
         }"#;
         let delivery = Delivery::parse("pull_request", closed).unwrap();
 
-        for (listed, expected) in [(["7"], true), (["8"], false)] {
-            let db = linked("database_db_other", "nyc", &listed).await;
-            assert_eq!(needs_work(&db, &region(), &delivery).await.unwrap(), expected);
+        let db = linked("database_db_other", "nyc", &["7", "8", "17", "7"]).await;
+        let mut other = Delivery::parse("pull_request", closed).unwrap();
+        other.installation = "21".into();
+        assert!(matches!(work(&db, &region(), &other).await.unwrap(), Work::Nothing));
+
+        let cleanup = work(&db, &region(), &delivery).await.unwrap();
+        assert!(matches!(cleanup, Work::Close { .. }));
+        // A second pull request was allowed between lookup and cleanup.
+        let change =
+            Document::from_pairs([("providerPullRequestIds", list(["7", "8", "17", "7", "9"].map(Into::into)))])
+                .unwrap();
+        db.authorization().skip(db.update_document("repositories", "r1", change)).await.unwrap();
+        cleanup.apply(&db).await.unwrap();
+        let row = db.authorization().skip(db.get_document("repositories", "r1", vec![], false)).await.unwrap();
+        assert_eq!(row.strings("providerPullRequestIds"), ["8", "17", "9"]);
+        assert!(matches!(work(&db, &region(), &delivery).await.unwrap(), Work::Nothing));
+
+        // Only the newest 100 matches are eligible for cleanup.
+        for index in 0..=100 {
+            let repository = Document::from_pairs([
+                ("$id", format!("repo{index}").as_str().into()),
+                ("providerRepositoryId", "10".into()),
+                ("installationId", "i1".into()),
+                ("providerPullRequestIds", list(["7".into()])),
+            ])
+            .unwrap();
+            db.authorization().skip(db.create_document("repositories", repository)).await.unwrap();
         }
+        let Work::Close { repositories, .. } = work(&db, &region(), &delivery).await.unwrap() else {
+            panic!("expected cleanup");
+        };
+        assert_eq!(repositories.len(), 100);
+        assert!(!repositories.iter().any(|id| id == "repo0"));
     }
 }

@@ -9,7 +9,7 @@ use sha2::Sha256;
 use utopia_http::Method;
 
 use crate::event::{Delivery, Event};
-use crate::link::{Region, needs_work};
+use crate::link::{Region, Work, work};
 use crate::unported::Unported;
 
 pub const ROUTE: Route = route!(
@@ -30,13 +30,13 @@ struct Comparison {
     events: Vec<Event>,
 }
 
-/// Reads only, and declines before anything is sent, so PHP can always serve the delivery.
+/// Hand back before forwarding or writing so PHP never repeats either effect.
 async fn action(context: &mut Context) -> Result<Reply> {
     if context.state.is_shadow() {
         return compare(context).await;
     }
-    let (events, reason) = check(context).await?;
-    if let Some(reason) = reason {
+    let (events, local) = check(context).await?;
+    if let Some(reason) = local.reason() {
         return Err(refuse(context, reason));
     }
 
@@ -45,6 +45,10 @@ async fn action(context: &mut Context) -> Result<Reply> {
         return Err(refuse(context, Unported::Region));
     }
 
+    if matches!(local, Work::Close { .. }) {
+        context.commit();
+        local.apply(&context.platform_db()?).await?;
+    }
     Ok(context.ok(&Events { events }))
 }
 
@@ -53,35 +57,30 @@ async fn compare(context: &mut Context) -> Result<Reply> {
     if !shadow::dry_run().is_some_and(|run| run.mode() == Mode::Replay && run.wants_effects()) {
         return Err(Error::new(ErrorType::GeneralAccessForbidden));
     }
-    let (events, reason) = check(context).await?;
+    let (events, local) = check(context).await?;
 
-    Ok(context.ok(&Comparison { handed_over: reason.map(Reason::name), events }))
+    Ok(context.ok(&Comparison { handed_over: local.reason().map(Reason::name), events }))
 }
 
 /// The delivery's events, and why PHP has to serve it, if it has to.
-async fn check(context: &mut Context) -> Result<(Vec<Event>, Option<Unported>)> {
+async fn check(context: &mut Context) -> Result<(Vec<Event>, Work)> {
     let event = context.request.header_line_or("x-github-event", "");
     let signature = context.request.header_line_or("x-hub-signature-256", "");
     let secret = context.state.config.github_webhook_secret.expose();
     if !is_signed(secret, context.request.body(), &signature) {
-        return Ok((Vec::new(), Some(Unported::Signature)));
+        return Ok((Vec::new(), Work::HandOver(Unported::Signature)));
     }
     let Some(delivery) = Delivery::parse(&event, context.request.body()) else {
-        return Ok((Vec::new(), Some(Unported::Payload)));
+        return Ok((Vec::new(), Work::HandOver(Unported::Payload)));
     };
     let state = context.state.clone();
     let Some(region) = Region::new(&state.config) else {
-        return Ok((delivery.events, Some(Unported::Region)));
+        return Ok((delivery.events, Work::HandOver(Unported::Region)));
     };
 
     let db = context.platform_db()?;
-    let reason = match needs_work(&db, &region, &delivery).await {
-        Ok(false) => None,
-        Ok(true) => Some(Unported::Work),
-        Err(_) => Some(Unported::Lookup),
-    };
-
-    Ok((delivery.events, reason))
+    let local = work(&db, &region, &delivery).await.unwrap_or(Work::HandOver(Unported::Lookup));
+    Ok((delivery.events, local))
 }
 
 fn is_signed(secret: &str, body: &[u8], signature: &str) -> bool {
