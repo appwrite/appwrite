@@ -143,10 +143,8 @@ Choose from one of the providers below:
 <table border="0">
   <tr>
     <td align="center" width="100" height="100">
-      <a href="https://marketplace.digitalocean.com/apps/appwrite">
         <img width="50" height="39" src="public/images/integrations/digitalocean-logo.svg" alt="DigitalOcean Logo" />
         <br /><sub><b>DigitalOcean</b></sub>
-      </a>
     </td>
     <td align="center" width="100" height="100">
       <a href="https://gitpod.io/#https://github.com/appwrite/integration-for-gitpod">
