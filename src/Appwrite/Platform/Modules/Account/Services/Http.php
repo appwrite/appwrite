@@ -4,36 +4,13 @@ namespace Appwrite\Platform\Modules\Account\Services;
 
 use Appwrite\Platform\Modules\Account\Http\Account\Create as CreateAccount;
 use Appwrite\Platform\Modules\Account\Http\Account\Delete as DeleteAccount;
-use Appwrite\Platform\Modules\Account\Http\Account\Devices\Create as CreateDevice;
-use Appwrite\Platform\Modules\Account\Http\Account\Devices\Delete as DeleteDevice;
-use Appwrite\Platform\Modules\Account\Http\Account\Devices\Sessions\Update as UpdateDeviceSession;
-use Appwrite\Platform\Modules\Account\Http\Account\Email\Update as UpdateEmail;
 use Appwrite\Platform\Modules\Account\Http\Account\Identities\Delete as DeleteIdentity;
-use Appwrite\Platform\Modules\Account\Http\Account\JWTs\Create as CreateJWT;
-use Appwrite\Platform\Modules\Account\Http\Account\MFA\Authenticators\Create as CreateAuthenticator;
-use Appwrite\Platform\Modules\Account\Http\Account\MFA\Authenticators\Delete as DeleteAuthenticator;
-use Appwrite\Platform\Modules\Account\Http\Account\MFA\Authenticators\Update as UpdateAuthenticator;
-use Appwrite\Platform\Modules\Account\Http\Account\MFA\Challenges\Create as CreateChallenge;
-use Appwrite\Platform\Modules\Account\Http\Account\MFA\Challenges\Update as UpdateChallenge;
-use Appwrite\Platform\Modules\Account\Http\Account\MFA\RecoveryCodes\Create as CreateRecoveryCodes;
-use Appwrite\Platform\Modules\Account\Http\Account\MFA\RecoveryCodes\Update as UpdateRecoveryCodes;
-use Appwrite\Platform\Modules\Account\Http\Account\MFA\Update as UpdateMfa;
-use Appwrite\Platform\Modules\Account\Http\Account\Name\Update as UpdateName;
-use Appwrite\Platform\Modules\Account\Http\Account\Passkeys\Create as CreatePasskey;
-use Appwrite\Platform\Modules\Account\Http\Account\Passkeys\Delete as DeletePasskey;
 use Appwrite\Platform\Modules\Account\Http\Account\Passkeys\Get as GetPasskey;
-use Appwrite\Platform\Modules\Account\Http\Account\Passkeys\Update as UpdatePasskey;
-use Appwrite\Platform\Modules\Account\Http\Account\Passkeys\Verification\Update as UpdatePasskeyVerification;
-use Appwrite\Platform\Modules\Account\Http\Account\Password\Update as UpdatePassword;
-use Appwrite\Platform\Modules\Account\Http\Account\Phone\Update as UpdatePhone;
-use Appwrite\Platform\Modules\Account\Http\Account\Prefs\Update as UpdatePrefs;
 use Appwrite\Platform\Modules\Account\Http\Account\Recovery\Create as CreateRecovery;
 use Appwrite\Platform\Modules\Account\Http\Account\Recovery\OTP\Create as CreateRecoveryOTP;
 use Appwrite\Platform\Modules\Account\Http\Account\Recovery\OTP\Update as UpdateRecoveryOTP;
 use Appwrite\Platform\Modules\Account\Http\Account\Recovery\Update as UpdateRecovery;
 use Appwrite\Platform\Modules\Account\Http\Account\Sessions\Anonymous\Create as CreateAnonymousSession;
-use Appwrite\Platform\Modules\Account\Http\Account\Sessions\Bulk\Delete as DeleteSessions;
-use Appwrite\Platform\Modules\Account\Http\Account\Sessions\Delete as DeleteSession;
 use Appwrite\Platform\Modules\Account\Http\Account\Sessions\Email\Create as CreateEmailPasswordSession;
 use Appwrite\Platform\Modules\Account\Http\Account\Sessions\IdToken\Create as CreateIdTokenSession;
 use Appwrite\Platform\Modules\Account\Http\Account\Sessions\MagicURL\Update as UpdateMagicURLSession;
@@ -74,12 +51,7 @@ class Http extends Service
         $this
             ->addAction('create', CreateAccount::class)
             ->addAction('delete', DeleteAccount::class)
-            ->addAction('deleteSessions', DeleteSessions::class)
-            ->addAction('deleteSession', DeleteSession::class)
             ->addAction('updateSession', UpdateSession::class)
-            ->addAction('createDevice', CreateDevice::class)
-            ->addAction('updateDeviceSession', UpdateDeviceSession::class)
-            ->addAction('deleteDevice', DeleteDevice::class)
             ->addAction('createEmailPasswordSession', CreateEmailPasswordSession::class)
             ->addAction('createAnonymousSession', CreateAnonymousSession::class)
             ->addAction('createSession', CreateSession::class)
@@ -93,12 +65,6 @@ class Http extends Service
             ->addAction('updateMagicURLSession', UpdateMagicURLSession::class)
             ->addAction('updatePhoneSession', UpdatePhoneSession::class)
             ->addAction('createPhoneToken', CreatePhoneToken::class)
-            ->addAction('createJWT', CreateJWT::class)
-            ->addAction('updateName', UpdateName::class)
-            ->addAction('updatePassword', UpdatePassword::class)
-            ->addAction('updateEmail', UpdateEmail::class)
-            ->addAction('updatePhone', UpdatePhone::class)
-            ->addAction('updatePrefs', UpdatePrefs::class)
             ->addAction('updateStatus', UpdateStatus::class)
             ->addAction('createRecovery', CreateRecovery::class)
             ->addAction('updateRecovery', UpdateRecovery::class)
@@ -114,20 +80,8 @@ class Http extends Service
             ->addAction('deleteIdentity', DeleteIdentity::class)
             ->addAction('createEmailVerificationOTP', CreateEmailVerificationOTP::class)
             ->addAction('updateEmailVerificationOTP', UpdateEmailVerificationOTP::class)
-            ->addAction('updateMFA', UpdateMfa::class)
-            ->addAction('createMFAAuthenticator', CreateAuthenticator::class)
-            ->addAction('updateMFAAuthenticator', UpdateAuthenticator::class)
-            ->addAction('deleteMFAAuthenticator', DeleteAuthenticator::class)
-            ->addAction('createMFARecoveryCodes', CreateRecoveryCodes::class)
-            ->addAction('updateMFARecoveryCodes', UpdateRecoveryCodes::class)
-            ->addAction('createMFAChallenge', CreateChallenge::class)
-            ->addAction('updateMFAChallenge', UpdateChallenge::class)
             ->addAction('createIdTokenSession', CreateIdTokenSession::class)
-            ->addAction('createPasskey', CreatePasskey::class)
-            ->addAction('updatePasskeyVerification', UpdatePasskeyVerification::class)
             ->addAction('getPasskey', GetPasskey::class)
-            ->addAction('deletePasskey', DeletePasskey::class)
-            ->addAction('updatePasskey', UpdatePasskey::class)
             ->addAction('createPasskeyToken', CreatePasskeyToken::class)
             ->addAction('updatePasskeyToken', UpdatePasskeyToken::class)
             ->addAction('createQRToken', CreateQRToken::class)
