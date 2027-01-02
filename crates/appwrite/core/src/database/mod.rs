@@ -16,6 +16,7 @@ pub mod list_cache;
 mod loads;
 pub mod memberships;
 pub mod placement;
+pub mod plaintext;
 pub mod project;
 pub mod project_keys;
 pub mod targets;

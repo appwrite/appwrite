@@ -419,8 +419,8 @@ impl<S: PlatformStore, E: EventSink> WebhookRunner<S, E> {
                 message_span.set("webhooks.skipped_delivered", webhook.id.as_str());
                 continue;
             }
-            if let Some(err) = &webhook.http_pass_error {
-                worker_errors.push(format!("decrypt httpPass for webhook {}: {err}", webhook.id));
+            if let Some(err) = &webhook.secret_error {
+                worker_errors.push(format!("decrypt webhook {}: {err}", webhook.id));
                 continue;
             }
 
@@ -749,7 +749,7 @@ mod tests {
                 url: url.clone(),
                 http_user: "alice".into(),
                 http_pass: "secret".into(),
-                http_pass_error: None,
+                secret_error: None,
                 security: false,
                 events: vec!["users.*.create".into()],
                 signature_key: "sig-key-123".into(),
@@ -833,7 +833,7 @@ mod tests {
                     url: ok_url,
                     http_user: String::new(),
                     http_pass: String::new(),
-                    http_pass_error: None,
+                    secret_error: None,
                     security: false,
                     events: vec!["users.*.create".into()],
                     signature_key: "k1".into(),
@@ -847,7 +847,7 @@ mod tests {
                     url: fail_url,
                     http_user: String::new(),
                     http_pass: String::new(),
-                    http_pass_error: None,
+                    secret_error: None,
                     security: false,
                     events: vec!["users.*.create".into()],
                     signature_key: "k2".into(),
@@ -916,7 +916,7 @@ mod tests {
                 url,
                 http_user: String::new(),
                 http_pass: String::new(),
-                http_pass_error: None,
+                secret_error: None,
                 security: false,
                 events: vec!["users.*.create".into()],
                 signature_key: "k".into(),
@@ -987,7 +987,7 @@ mod tests {
                 url: url.clone(),
                 http_user: String::new(),
                 http_pass: String::new(),
-                http_pass_error: None,
+                secret_error: None,
                 security: false,
                 events: vec!["users.*.create".into()],
                 signature_key: "k".into(),
@@ -1069,7 +1069,7 @@ mod tests {
                 url: format!("http://127.0.0.1:{}/big", addr.port()),
                 http_user: String::new(),
                 http_pass: String::new(),
-                http_pass_error: None,
+                secret_error: None,
                 security: false,
                 events: vec!["users.*.create".into()],
                 signature_key: "k".into(),
@@ -1116,7 +1116,7 @@ mod tests {
                 url,
                 http_user: String::new(),
                 http_pass: String::new(),
-                http_pass_error: None,
+                secret_error: None,
                 security: false,
                 events: vec!["users.*.create".into()],
                 signature_key: "k".into(),
@@ -1171,7 +1171,7 @@ mod tests {
                     url: bad_url,
                     http_user: "alice".into(),
                     http_pass: String::new(),
-                    http_pass_error: Some("missing key version 9".into()),
+                    secret_error: Some("missing key version 9".into()),
                     security: false,
                     events: vec!["users.*.create".into()],
                     signature_key: "k1".into(),
@@ -1185,7 +1185,7 @@ mod tests {
                     url: good_url,
                     http_user: String::new(),
                     http_pass: String::new(),
-                    http_pass_error: None,
+                    secret_error: None,
                     security: false,
                     events: vec!["users.*.create".into()],
                     signature_key: "k2".into(),
@@ -1224,7 +1224,7 @@ mod tests {
             let mut map = store.webhooks.lock().unwrap();
             let wh = &mut map.get_mut("15").unwrap()[0];
             wh.http_pass = "fixed".into();
-            wh.http_pass_error = None;
+            wh.secret_error = None;
         }
         runner.process("pid-iso-2", 1, &msg).await.expect("retry delivers previously blocked webhook only");
         assert_eq!(good_received.lock().unwrap().len(), 1, "healthy sibling must not be redelivered");

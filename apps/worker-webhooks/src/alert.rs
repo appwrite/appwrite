@@ -43,8 +43,8 @@ pub struct WebhookRecord {
     pub url: String,
     pub http_user: String,
     pub http_pass: String,
-    /// Decryption error if `httpPass` carried an OpenSSL envelope that could not be decrypted.
-    pub http_pass_error: Option<String>,
+    /// Why `httpPass` or `signatureKey` holds an encrypted value that could not be decrypted.
+    pub secret_error: Option<String>,
     pub security: bool,
     pub events: Vec<String>,
     pub signature_key: String,
@@ -310,7 +310,7 @@ mod tests {
             url: "https://example.test/webhook".into(),
             http_user: String::new(),
             http_pass: String::new(),
-            http_pass_error: None,
+            secret_error: None,
             security: true,
             events: vec!["users.*.create".into()],
             signature_key: "secret".into(),

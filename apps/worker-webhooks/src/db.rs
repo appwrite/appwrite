@@ -144,11 +144,16 @@ impl PlatformDb {
         };
         let mut keys = HashMap::new();
         for webhook in &mut rows {
-            match self.open(&webhook.http_pass, project_internal_id, "webhooks", "httpPass", &mut keys).await {
-                Ok(plain) => webhook.http_pass = plain,
-                Err(err) => {
-                    webhook.http_pass.clear();
-                    webhook.http_pass_error = Some(err);
+            // Rows written before `signatureKey` was encrypted hold it as it is.
+            for (attribute, secret) in
+                [("httpPass", &mut webhook.http_pass), ("signatureKey", &mut webhook.signature_key)]
+            {
+                match self.open(secret, project_internal_id, "webhooks", attribute, &mut keys).await {
+                    Ok(plain) => *secret = plain,
+                    Err(err) => {
+                        secret.clear();
+                        webhook.secret_error = Some(format!("{attribute}: {err}"));
+                    }
                 }
             }
         }
@@ -718,7 +723,7 @@ fn webhook_from_mysql(row: MysqlRow) -> WebhookRecord {
         http_user: mysql_str(&row, "httpUser"),
         // Stored as is: `PlatformDb::open()` decrypts it.
         http_pass: mysql_str(&row, "httpPass"),
-        http_pass_error: None,
+        secret_error: None,
         security: mysql_bool(&row, "security"),
         events: parse_events_array(&mysql_str(&row, "events")),
         signature_key: mysql_str(&row, "signatureKey"),
@@ -736,7 +741,7 @@ fn webhook_from_pg(row: PgRow) -> WebhookRecord {
         http_user: pg_str(&row, "httpUser"),
         // Stored as is: `PlatformDb::open()` decrypts it.
         http_pass: pg_str(&row, "httpPass"),
-        http_pass_error: None,
+        secret_error: None,
         security: pg_bool(&row, "security"),
         events: parse_events_array(&pg_str(&row, "events")),
         signature_key: pg_str(&row, "signatureKey"),
@@ -884,7 +889,7 @@ fn webhook_from_mongo(row: BsonDocument) -> WebhookRecord {
         http_user: bson_str(&row, "httpUser"),
         // Stored as is: `PlatformDb::open()` decrypts it.
         http_pass: bson_str(&row, "httpPass"),
-        http_pass_error: None,
+        secret_error: None,
         security: bson_bool(&row, "security"),
         events: bson_events(&row, "events"),
         signature_key: bson_str(&row, "signatureKey"),
@@ -994,7 +999,7 @@ mod tests {
         assert_eq!(wh.id, "wh1");
         assert_eq!(wh.sequence, "65a1b2c3d4e5f60708090a0b");
         assert_eq!(wh.http_pass, "plain");
-        assert!(wh.http_pass_error.is_none());
+        assert!(wh.secret_error.is_none());
         assert!(wh.security);
         assert!(wh.enabled);
         assert_eq!(wh.attempts, 3);
