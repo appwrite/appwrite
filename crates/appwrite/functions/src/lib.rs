@@ -91,6 +91,7 @@ mod tests {
                 "updateDeploymentStatus",
                 "updateDeploymentStatus",
             ),
+            ("POST", "/v1/jobs/event", "createJobEvent", ""),
             ("POST", "/v1/functions/:functionId/executions", "createExecution", "createExecution"),
             ("GET", "/v1/functions/:functionId/executions/:executionId", "getExecution", "getExecution"),
             ("GET", "/v1/functions/:functionId/executions", "listExecutions", "listExecutions"),
@@ -111,6 +112,13 @@ mod tests {
     #[test]
     fn routes_carry_the_php_labels() {
         for route in Functions.routes() {
+            if route.name() == "createJobEvent" {
+                assert!(route.is_ready());
+                assert_eq!(route.groups(), &[Group::Api]);
+                assert_eq!(route.scopes(), &["public"]);
+                assert!(route.spec().is_none() && route.event().is_none() && route.audit().is_none());
+                continue;
+            }
             let groups: &[Group] = match route.name() {
                 "listRuntimes" | "listFunctionFrameworks" | "listTemplates" => &[Group::Api],
                 _ => GROUPS,

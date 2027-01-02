@@ -472,6 +472,8 @@ pub struct Config {
     /// `_APP_JOBS_HOST` and `_APP_JOBS_SECRET`: the OpenRuntimes jobs service builds run on.
     pub jobs_host: String,
     pub jobs_secret: utopia_config::Secret<String>,
+    /// `_APP_JOBS_QUEUE_NAME`: where the signed callback endpoint publishes.
+    pub queue_jobs: String,
     /// `_APP_VCS_GITHUB_WEBHOOK_SECRET`: what GitHub signs its webhooks with; empty when unset.
     pub github_webhook_secret: utopia_config::Secret<String>,
     pub vcs: Vcs,
@@ -865,6 +867,7 @@ impl Config {
             executor_secret: env_or("_APP_EXECUTOR_SECRET", "").into_owned().into(),
             jobs_host: env_or("_APP_JOBS_HOST", "").into_owned(),
             jobs_secret: env_or("_APP_JOBS_SECRET", "").into_owned().into(),
+            queue_jobs: env_or("_APP_JOBS_QUEUE_NAME", "v1-jobs").into_owned(),
             github_webhook_secret: env_or("_APP_VCS_GITHUB_WEBHOOK_SECRET", "").into_owned().into(),
             vcs: Vcs::from_env(),
             reviews_secret: env_or("_APP_REVIEWS_SECRET", "").into_owned().into(),

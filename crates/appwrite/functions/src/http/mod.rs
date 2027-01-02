@@ -4,6 +4,7 @@ pub mod deployments;
 pub mod executions;
 pub mod frameworks;
 pub mod functions;
+mod jobs;
 pub mod runtimes;
 pub mod specifications;
 pub mod templates;
@@ -35,6 +36,7 @@ pub const ROUTES: &[Route] = &[
     deployments::download::get::ROUTE,
     deployments::duplicate::create::ROUTE,
     deployments::status::update::ROUTE,
+    jobs::ROUTE,
     // Executions
     executions::create::ROUTE,
     executions::get::ROUTE,
