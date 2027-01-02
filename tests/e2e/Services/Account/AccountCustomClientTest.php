@@ -5484,6 +5484,97 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals(201, $response['headers']['status-code']);
     }
 
+    public function testConvertAnonymousAccountMagicURL(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $session = $this->createAnonymousSession();
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ];
+
+        $account = $this->client->call(Client::METHOD_GET, '/account', $headers);
+        $this->assertEquals(200, $account['headers']['status-code']);
+        $userId = $account['body']['$id'];
+        $this->assertEmpty($account['body']['email']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $email = uniqid() . 'magic@localhost.test';
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', $headers, [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'url' => 'http://localhost/auth/magic-url',
+        ]);
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        $mail = $this->getLastEmailByAddress($email);
+        $text = (string) ($mail['text'] ?? '');
+        $start = strpos($text, '/auth/magic-url?');
+        $this->assertNotFalse($start, 'The magic URL email must carry the link');
+        $link = strtok(substr($text, $start), "\r\n ");
+        $params = [];
+        \parse_str((string) \parse_url((string) $link, PHP_URL_QUERY), $params);
+        $this->assertSame($userId, $params['userId'] ?? null, 'The magic link must belong to the signed-in anonymous account');
+        $firstLink = $params;
+
+        $account = $this->client->call(Client::METHOD_GET, '/account', $headers);
+        $this->assertEquals(200, $account['headers']['status-code']);
+        $this->assertSame($userId, $account['body']['$id']);
+        $this->assertSame($email, $account['body']['email']);
+        $this->assertSame([$email], \array_column($account['body']['targets'], 'identifier'), 'The attached email must be registered as a target');
+
+        // A retry with a corrected address replaces the unverified one on the same account
+        $corrected = uniqid() . 'magic-corrected@localhost.test';
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', $headers, [
+            'userId' => Id::unique(),
+            'email' => $corrected,
+            'url' => 'http://localhost/auth/magic-url',
+        ]);
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        $mail = $this->getLastEmailByAddress($corrected);
+        $text = (string) ($mail['text'] ?? '');
+        $start = strpos($text, '/auth/magic-url?');
+        $this->assertNotFalse($start, 'The magic URL email must carry the link');
+        $link = strtok(substr($text, $start), "\r\n ");
+        $params = [];
+        \parse_str((string) \parse_url((string) $link, PHP_URL_QUERY), $params);
+        $this->assertSame($userId, $params['userId'] ?? null, 'The corrected magic link must belong to the same account');
+
+        $account = $this->client->call(Client::METHOD_GET, '/account', $headers);
+        $this->assertEquals(200, $account['headers']['status-code']);
+        $this->assertSame($userId, $account['body']['$id']);
+        $this->assertSame($corrected, $account['body']['email']);
+        $this->assertSame([$corrected], \array_column($account['body']['targets'], 'identifier'), 'The replaced address must not stay a target');
+
+        // The link sent to the replaced address no longer signs in
+        $stale = $this->client->call(Client::METHOD_PUT, '/account/sessions/magic-url', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], [
+            'userId' => $firstLink['userId'],
+            'secret' => $firstLink['secret'],
+        ]);
+        $this->assertEquals(401, $stale['headers']['status-code']);
+
+        $session = $this->client->call(Client::METHOD_PUT, '/account/sessions/magic-url', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], [
+            'userId' => $params['userId'],
+            'secret' => $params['secret'],
+        ]);
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $this->assertSame($userId, $session['body']['userId']);
+    }
+
     public function testConvertAnonymousAccountOAuth2(): void
     {
         // Clean up any existing user with the mock OAuth email to prevent

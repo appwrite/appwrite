@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\Account\Http\Account\Tokens\MagicURL;
 
 use Appwrite\Abuse\Limit;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\MFA\Type;
 use Appwrite\Detector\Detector;
 use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event;
@@ -16,6 +17,7 @@ use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Template\Template;
+use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\RoleId;
 use Appwrite\Utopia\Request;
@@ -96,6 +98,7 @@ class Create extends Action
             ->inject('authorization')
             ->inject('apiKey')
             ->inject('auditContext')
+            ->inject('user')
             ->callback($this->action(...));
     }
 
@@ -117,6 +120,7 @@ class Create extends Action
         Authorization $authorization,
         ?Key $apiKey,
         AuditContext $auditContext,
+        User $user,
     ): void {
         if (empty(System::getEnv('_APP_SMTP_HOST'))) {
             throw new Exception(Exception::GENERAL_SMTP_DISABLED, 'SMTP disabled');
@@ -138,9 +142,15 @@ class Create extends Action
                 throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid `userId` param: ' . $newUserId->getDescription());
             }
 
+            // A signed-in account with no phone and no verified email (an anonymous account, or one whose
+            // address was never proven) keeps its ID and data when it adds an email
+            $anonymous = !$user->isEmpty()
+                && empty($user->getAttribute('phone'))
+                && (empty($user->getAttribute('email')) || !$user->getAttribute('emailVerification', false));
+
             $limit = $project->getAttribute('auths', [])['limit'] ?? 0;
 
-            if ($limit !== 0) {
+            if ($limit !== 0 && !$anonymous) {
                 $total = $dbForProject->count('users', max: APP_LIMIT_USERS);
 
                 if ($total >= $limit) {
@@ -194,41 +204,111 @@ class Create extends Action
                 throw new Exception(Exception::USER_EMAIL_NOT_CORPORATE);
             }
 
-            $recipient = new Document([
-                '$id' => $userId,
-                '$permissions' => [
-                    Permission::read(Role::any()),
-                    Permission::update(Role::user($userId)),
-                    Permission::delete(Role::user($userId)),
-                ],
-                'email' => $email,
-                'emailVerification' => false,
-                'status' => true,
-                'password' => null,
-                'hash' => $proofForPassword->getHash()->getName(),
-                'hashOptions' => $proofForPassword->getHash()->getOptions(),
-                'passwordUpdate' => null,
-                'registration' => DateTime::now(),
-                'reset' => false,
-                'mfa' => false,
-                'prefs' => new \stdClass(),
-                'sessions' => null,
-                'tokens' => null,
-                'memberships' => null,
-                'authenticators' => null,
-                'search' => implode(' ', [$userId, $email]),
-                'accessedAt' => DateTime::now(),
-                'emailCanonical' => $emailMetadata['emailCanonical'],
-                'emailIsCanonical' => $emailMetadata['emailIsCanonical'],
-                'emailIsCorporate' => $emailMetadata['emailIsCorporate'],
-                'emailIsDisposable' => $emailMetadata['emailIsDisposable'],
-                'emailIsFree' => $emailMetadata['emailIsFree'],
-            ]);
+            if ($anonymous) {
+                // A retry with a corrected address replaces an unverified email: that address must not
+                // already be a target of another account
+                $target = $authorization->skip(fn () => $dbForProject->findOne('targets', [
+                    Query::equal('identifier', [$email]),
+                    Query::notEqual('userInternalId', [$user->getSequence()]),
+                ]));
 
-            try {
-                $recipient = $authorization->skip(fn () => $dbForProject->createDocument('users', $recipient));
-            } catch (Duplicate) {
-                throw new Exception(Exception::USER_ALREADY_EXISTS);
+                if (!$target->isEmpty()) {
+                    throw new Exception(Exception::USER_TARGET_ALREADY_EXISTS);
+                }
+
+                try {
+                    $recipient = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $email, $emailMetadata) {
+                        $current = $authorization->skip(fn () => $dbForProject->getDocument('users', $user->getId(), forUpdate: true));
+                        $lockedEmail = $current->getAttribute('email');
+
+                        $recipient = $authorization->skip(fn () => $dbForProject->updateDocument('users', $user->getId(), new Document([
+                            'email' => $email,
+                            'emailVerification' => false,
+                            ...$emailMetadata,
+                            'search' => implode(' ', \array_filter(
+                                [$user->getId(), $email, $user->getAttribute('name')],
+                                static fn ($value) => $value !== null && $value !== ''
+                            )),
+                        ])));
+
+                        $oldTarget = \array_find($current->getAttribute('targets', []), static fn (Document $target): bool => $target->getAttribute('identifier') === $lockedEmail);
+
+                        if ($oldTarget instanceof Document && !$oldTarget->isEmpty()) {
+                            $authorization->skip(fn () => $dbForProject->updateDocument('targets', $oldTarget->getId(), new Document(['identifier' => $email])));
+                        } else {
+                            $authorization->skip(fn () => User::reserveEmailTarget($dbForProject, $current, $email));
+                        }
+
+                        $sequence = $current->getSequence();
+                        if ($lockedEmail !== $email && $sequence !== '' && $sequence !== null) {
+                            // A link or code sent to the replaced address must not sign in to the account
+                            // or verify the new one
+                            $authorization->skip(fn () => $dbForProject->deleteDocuments('tokens', [
+                                Query::equal('userInternalId', [$sequence]),
+                                Query::equal('type', [
+                                    TOKEN_TYPE_RECOVERY,
+                                    TOKEN_TYPE_RECOVERY_OTP,
+                                    TOKEN_TYPE_VERIFICATION,
+                                    TOKEN_TYPE_VERIFICATION_OTP,
+                                    TOKEN_TYPE_MAGIC_URL,
+                                    TOKEN_TYPE_EMAIL,
+                                ]),
+                            ]));
+                            $authorization->skip(fn () => $dbForProject->deleteDocuments('challenges', [
+                                Query::equal('userInternalId', [$sequence]),
+                                Query::equal('type', [Type::EMAIL]),
+                            ]));
+                            // A pending invite was sent to the old address, so it must not prove the new one
+                            $authorization->skip(fn () => $dbForProject->updateDocuments('memberships', new Document(['secret' => '']), [
+                                Query::equal('userInternalId', [$sequence]),
+                                Query::equal('confirm', [false]),
+                            ]));
+                        }
+
+                        return $recipient;
+                    });
+                } catch (Duplicate) {
+                    throw new Exception(Exception::USER_ALREADY_EXISTS);
+                }
+
+                $dbForProject->purgeCachedDocument('users', $recipient->getId());
+            } else {
+                $recipient = new Document([
+                    '$id' => $userId,
+                    '$permissions' => [
+                        Permission::read(Role::any()),
+                        Permission::update(Role::user($userId)),
+                        Permission::delete(Role::user($userId)),
+                    ],
+                    'email' => $email,
+                    'emailVerification' => false,
+                    'status' => true,
+                    'password' => null,
+                    'hash' => $proofForPassword->getHash()->getName(),
+                    'hashOptions' => $proofForPassword->getHash()->getOptions(),
+                    'passwordUpdate' => null,
+                    'registration' => DateTime::now(),
+                    'reset' => false,
+                    'mfa' => false,
+                    'prefs' => new \stdClass(),
+                    'sessions' => null,
+                    'tokens' => null,
+                    'memberships' => null,
+                    'authenticators' => null,
+                    'search' => implode(' ', [$userId, $email]),
+                    'accessedAt' => DateTime::now(),
+                    'emailCanonical' => $emailMetadata['emailCanonical'],
+                    'emailIsCanonical' => $emailMetadata['emailIsCanonical'],
+                    'emailIsCorporate' => $emailMetadata['emailIsCorporate'],
+                    'emailIsDisposable' => $emailMetadata['emailIsDisposable'],
+                    'emailIsFree' => $emailMetadata['emailIsFree'],
+                ]);
+
+                try {
+                    $recipient = $authorization->skip(fn () => $dbForProject->createDocument('users', $recipient));
+                } catch (Duplicate) {
+                    throw new Exception(Exception::USER_ALREADY_EXISTS);
+                }
             }
         }
 
