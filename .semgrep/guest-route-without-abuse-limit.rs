@@ -102,6 +102,13 @@ pub const WEBHOOK: Route = route!(
     serve: Rust(action),
 );
 
+// ok: rust.appwrite.guest-route-without-abuse-limit
+pub const JOBS_CALLBACK: Route = route!(
+    Method::POST, "/v1/jobs/event", namespace: "", name: "createJobEvent", sdk: "",
+    scopes: &["public"], groups: GROUPS, labels: Labels::NONE,
+    serve: Ready(action),
+);
+
 mod server {
     // ok: rust.appwrite.guest-route-without-abuse-limit
     pub const ROUTE: Route = route!(

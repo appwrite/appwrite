@@ -465,6 +465,67 @@ impl Hooks for Failing {
     }
 }
 
+#[utopia_async::test]
+async fn signed_jobs_callbacks_enqueue_in_order_and_report_a_refused_publish() {
+    let pools = pools("jobs-event").await;
+    seed(&pools).await;
+    let callback = r#"{"id":"job-1","type":"orchestrator.job.complete","data":{"meta":{"projectId":"signed-project"},"empty":{}},"time":"2026-01-02T03:04:05Z"}"#;
+    let signature = "sha256=547353702837096bbde025224be62947b0b79d5979c6c9b47d2299bdb6c50e87";
+    let route = "/v1/jobs/event";
+    let queue = "jobs-fixture";
+    let expected = json!({
+        "project": {"$id": "signed-project"},
+        "id": "job-1",
+        "event": "orchestrator.job.complete",
+        "data": {"meta": {"projectId": "signed-project"}, "empty": []},
+        "time": "2026-01-02T03:04:05Z"
+    });
+
+    for (reject, status, publishes) in [("", 204, 2), (queue, 500, 1)] {
+        let recorder = Arc::new(Failure {
+            at: reject,
+            calls: Default::default(),
+            finished: Default::default(),
+            messages: Default::default(),
+            measured: Default::default(),
+        });
+        let api = support::configured_platform(
+            &pools,
+            None,
+            fake_redis(Commands::default()),
+            None,
+            Arc::new(Failing(recorder.clone())),
+            Arc::new(NoTelemetry),
+            |config| {
+                config.development = true;
+                config.ready_routes = true;
+                config.queue_jobs = queue.to_owned();
+                config.jobs_secret = "local-fixture-key".to_owned().into();
+            },
+        )
+        .await;
+        let headers = [
+            ("content-type", "application/cloudevents+json"),
+            ("x-appwrite-project", "console"),
+            ("x-signature-256", signature),
+        ];
+        let changed = format!(" {callback}");
+        let refused = send_body(&api, "POST", route, &headers, changed.into()).await;
+        assert_eq!(refused.refusal(), (401, "user_unauthorized"));
+        assert!(recorder.calls.lock().unwrap().is_empty());
+
+        for _ in 0..publishes {
+            let reply = send_body(&api, "POST", route, &headers, callback.into()).await;
+            assert_eq!(reply.status, status);
+            assert!(!reply.headers.contains_key("x-appwrite-unported-reason"));
+        }
+        assert_eq!(*recorder.calls.lock().unwrap(), vec![queue; publishes]);
+        assert_eq!(*recorder.messages.lock().unwrap(), vec![expected.clone(); publishes]);
+    }
+
+    remove_databases("jobs-event");
+}
+
 async fn subscribe_webhook(seeded: &support::Seeded) {
     let project = seeded.platform.get_document("projects", "p1", vec![], false).await.unwrap();
     seeded

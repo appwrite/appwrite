@@ -3,6 +3,7 @@
 pub mod cookies;
 pub mod device;
 pub mod identity;
+pub mod jobs;
 pub mod jwt;
 pub mod otp_token;
 pub mod passkeys;
