@@ -170,7 +170,7 @@ const run = (command: string[], cwd: string) => {
 // writes are mounted, with no network and no Docker socket: this runs a branch's code.
 const MOUNTS = ['app', 'src', 'packages', 'docs', 'public']
 
-const cli = (args: string[]) =>
+const cli = (entrypoint: string, args: string[]) =>
   run(
     [
       'docker',
@@ -183,9 +183,8 @@ const cli = (args: string[]) =>
       ...MOUNTS.map(
         (path) => `--volume=${join(REPOSITORY, path)}:/usr/src/code/${path}`,
       ),
-      '--entrypoint=php',
+      `--entrypoint=${entrypoint}`,
       'appwrite-dev',
-      'app/cli.php',
       ...args,
     ],
     REPOSITORY,
@@ -201,7 +200,12 @@ function main() {
     )
   }
 
-  cli(['specs', '--version=latest', '--mode=normal', '--git=no'])
+  cli('/usr/local/bin/appwrite-rust', [
+    'specs',
+    '--version=latest',
+    '--mode=normal',
+    '--output=/usr/src/code/app/config/specs',
+  ])
 
   const base = readSpec(pinned)
   const branch = readSpec(join(SPECS, 'open-api3-latest-console.json'))
@@ -215,7 +219,8 @@ function main() {
   console.log(`This branch: ${count(branch)}`)
   console.log(`Preview: ${count(preview)}`)
 
-  cli([
+  cli('php', [
+    'app/cli.php',
     'sdks',
     '--platform=console',
     '--sdk=web',
