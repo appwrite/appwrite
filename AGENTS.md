@@ -26,6 +26,7 @@ Self-hosted Backend-as-a-Service. Hybrid monolithic-microservice architecture on
 | `bin/monorepo release <name> <version>` | Tag `<name>/<version>` and push it; CI mirrors the tag and publishes the release |
 | `cargo test -p appwrite-<service>` | Rust tests for one API module, on the host: SQLite files and fakes, no containers |
 | `cargo test -p appwrite-<service> --test spec` | Check a module's Rust routes against the PHP actions they port; coverage differs by crate, see [Rust](#rust) |
+| `bin/check` | Before pushing: format and lint only what the branch changes, Rust crates with their dependents and PHP files (`--fix`, `--test`, `--apps`, `--list`) |
 | `cargo fmt --all` | Format the Rust workspace |
 | `cargo clippy -p <crate> --all-targets --all-features -- -D warnings` | Lint one crate the way CI does |
 | `docker compose up -d --build appwrite-rust` | Rebuild and restart the Rust API after a change under `crates/` |
