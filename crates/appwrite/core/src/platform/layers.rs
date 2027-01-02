@@ -26,17 +26,25 @@ use crate::telemetry::{self, HttpInstruments, Matched, Served};
 /// Gives each request its ID ([`crate::request_id`]): the one it arrived with when valid, a new
 /// one otherwise, set on the request for the layers, the routes and PHP ([`crate::fallback`]) and
 /// echoed on the response. Applied outermost, for the answers the layers give, and again inside
-/// compression, for the responses that layer writes, so every answer carries it. With `span`, the
+/// compression ([`RequestIdLayer::written`]), for the responses that layer writes, so every
+/// answer carries it. With `span`, the
 /// request runs in a `request` span with its `request.id` and `project.id`, which the lines it logs
 /// carry.
 #[derive(Clone)]
 pub(super) struct RequestIdLayer {
     span: bool,
+    /// The response is not written yet, so its size would count the header: PHP's does not.
+    written: bool,
 }
 
 impl RequestIdLayer {
     pub(super) fn new(span: bool) -> Self {
-        Self { span }
+        Self { span, written: false }
+    }
+
+    /// The one inside compression: the header goes out and is not counted as sent bytes.
+    pub(super) fn written() -> Self {
+        Self { span: false, written: true }
     }
 }
 
@@ -44,7 +52,7 @@ impl<S> Layer<S> for RequestIdLayer {
     type Service = RequestId<S>;
 
     fn layer(&self, inner: S) -> RequestId<S> {
-        RequestId { inner, span: self.span }
+        RequestId { inner, span: self.span, written: self.written }
     }
 }
 
@@ -52,6 +60,7 @@ impl<S> Layer<S> for RequestIdLayer {
 pub(super) struct RequestId<S> {
     inner: S,
     span: bool,
+    written: bool,
 }
 
 impl<S> Service<Request> for RequestId<S>
@@ -77,11 +86,16 @@ where
         } else {
             tracing::Span::none()
         };
+        let written = self.written;
         let response = span.in_scope(|| self.inner.call(request));
         Box::pin(
             async move {
                 let mut response = response.await?;
-                response.set_header(request_id::HEADER, id);
+                if written {
+                    response.set_uncounted_header(request_id::HEADER, id);
+                } else {
+                    response.set_header(request_id::HEADER, id);
+                }
                 Ok(response)
             }
             .instrument(span),
