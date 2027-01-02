@@ -7,7 +7,7 @@ Build | `Scheduler::new` with a source, a store, a clock and `Options`, then `on
 Run | `run` takes the handler and the future that stops it
 > Every `tick`, until stopped
 Elect | the claim is loaded from the store. While another instance holds a live claim, this one sleeps a tick and tries again
-Sync | once `sync` has passed, `reconcile` reads the source: the change feed, or a full snapshot every `snapshot`
+Sync | once `sync` has passed, `reconcile` reads the source: the change feed, or a full snapshot every `snapshot`. The rows that are new or changed go to `load`, up to 500 at a time, and then each to `make`
 Tick | the occurrences of the next window, below
 Deliver | each moment's occurrences go to the handler when the moment comes
 Commit | one swap in the store moves the watermark to the window's end and renews the lease
@@ -25,25 +25,30 @@ use std::sync::Arc;
 use std::time::Duration;
 use time::macros::datetime;
 use tokio::sync::Notify;
-use utopia_schedule::{BoxError, Clock, Cron, Entry, MemoryStore, Options, Row, Scheduler, Source, Store, TestClock};
+use utopia_schedule::{BoxError, Clock, Cron, Entry, Made, MemoryStore, Options, Row, Scheduler, Source, Store, TestClock};
 
 /// Functions that run every minute, by id.
 struct Functions(Vec<&'static str>);
 
 impl Source for Functions {
     type Data = ();
+    type Loaded = ();
     type Payload = String;
 
     async fn snapshot(&self) -> Result<Vec<Row<()>>, BoxError> {
         Ok(self.0.iter().map(|id| Row::new(*id, "v1", ())).collect())
     }
 
-    async fn make(&self, row: &Row<()>) -> Result<Entry<String>, BoxError> {
-        Ok(Entry::new(Cron::new("* * * * *")?, format!("run {}", row.id)))
+    async fn load(&self, _: &[&Row<()>]) -> Result<(), BoxError> {
+        Ok(())
+    }
+
+    fn make(&self, row: &Row<()>, _: &()) -> Result<Made<String>, BoxError> {
+        Ok(Entry::new(Cron::new("* * * * *")?, format!("run {}", row.id)).into())
     }
 }
 
-# tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
+# tokio::runtime::Builder::new_current_thread().enable_time().build()?.block_on(async {
 let clock = Arc::new(TestClock::new(datetime!(2026-08-18 03:00:30 UTC)));
 let store = Arc::new(MemoryStore::new());
 let mut scheduler = Scheduler::new(Functions(vec!["cleanup", "backup"]), store.clone(), clock.clone(), Options::default())?;
@@ -95,21 +100,26 @@ In the example, the scheduler is down for an hour. The window after it does not 
 # use std::time::Duration;
 # use time::macros::datetime;
 # use tokio::sync::Notify;
-# use utopia_schedule::{BoxError, Cron, Entry, Row, Source};
+# use utopia_schedule::{BoxError, Cron, Entry, Made, Row, Source};
 # struct Functions(Vec<&'static str>);
 # impl Source for Functions {
 #     type Data = ();
+#     type Loaded = ();
 #     type Payload = String;
 #     async fn snapshot(&self) -> Result<Vec<Row<()>>, BoxError> {
 #         Ok(self.0.iter().map(|id| Row::new(*id, "v1", ())).collect())
 #     }
-#     async fn make(&self, row: &Row<()>) -> Result<Entry<String>, BoxError> {
-#         Ok(Entry::new(Cron::new("* * * * *")?, format!("run {}", row.id)))
+#     async fn load(&self, _: &[&Row<()>]) -> Result<(), BoxError> {
+#         Ok(())
+#     }
+#
+#     fn make(&self, row: &Row<()>, _: &()) -> Result<Made<String>, BoxError> {
+#         Ok(Entry::new(Cron::new("* * * * *")?, format!("run {}", row.id)).into())
 #     }
 # }
 use utopia_schedule::{MemoryStore, Options, Scheduler, TestClock};
 
-# tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
+# tokio::runtime::Builder::new_current_thread().enable_time().build()?.block_on(async {
 let clock = Arc::new(TestClock::new(datetime!(2026-08-18 03:00:30 UTC)));
 let mut scheduler = Scheduler::new(Functions(vec!["cleanup"]), MemoryStore::new(), clock.clone(), Options::default())?;
 scheduler.reconcile(false).await?;
@@ -152,21 +162,26 @@ In the example, two replicas share a store. Replica `a` leads, then stops renewi
 # use std::time::Duration;
 # use time::macros::datetime;
 # use tokio::sync::Notify;
-# use utopia_schedule::{BoxError, Cron, Entry, Row, Source};
+# use utopia_schedule::{BoxError, Cron, Entry, Made, Row, Source};
 # struct Functions(Vec<&'static str>);
 # impl Source for Functions {
 #     type Data = ();
+#     type Loaded = ();
 #     type Payload = String;
 #     async fn snapshot(&self) -> Result<Vec<Row<()>>, BoxError> {
 #         Ok(self.0.iter().map(|id| Row::new(*id, "v1", ())).collect())
 #     }
-#     async fn make(&self, row: &Row<()>) -> Result<Entry<String>, BoxError> {
-#         Ok(Entry::new(Cron::new("* * * * *")?, format!("run {}", row.id)))
+#     async fn load(&self, _: &[&Row<()>]) -> Result<(), BoxError> {
+#         Ok(())
+#     }
+#
+#     fn make(&self, row: &Row<()>, _: &()) -> Result<Made<String>, BoxError> {
+#         Ok(Entry::new(Cron::new("* * * * *")?, format!("run {}", row.id)).into())
 #     }
 # }
 use utopia_schedule::{MemoryStore, Options, Scheduler, Store, TestClock};
 
-# tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
+# tokio::runtime::Builder::new_current_thread().enable_time().build()?.block_on(async {
 let clock = Arc::new(TestClock::new(datetime!(2026-08-18 03:00:30 UTC)));
 let store = Arc::new(MemoryStore::new());
 let options = |token: &str| Options { token: Some(token.into()), ..Options::default() };
@@ -202,12 +217,16 @@ Any step | reading the source, building a schedule, the handler, or the store
 | Failure | Then |
 |---|---|
 | The source cannot list its rows | The whole batch is discarded, so a failing query never reads as every schedule being removed. Memory keeps the last good view. `on_error` gets the error without a row; without `on_error`, `run` returns `Error::Source` |
-| `make` rejects a row | That row is skipped, and its previous entry, if any, stays. `on_error` gets the error and the row; without `on_error`, `run` returns it |
+| `load` fails, or takes longer than the `load` option | The rows of that batch (up to 500) are paused, below. `on_error` gets the error without a row; without `on_error`, `run` returns it once the sync is done |
+| `make` rejects a row | That row is paused, below. `on_error` gets the error and the row; without `on_error`, `run` returns it once the sync is done |
+| `make` returns `Made::Gone` | Not an error: the schedule is dropped, and the row goes to `discard`. If `discard` fails, `on_error` gets the error, and the row is loaded again before another try |
 | The handler returns an error | `run` returns `Error::Handler`. The window is not committed, so the next run hands it over again |
 | The store times out or drops its connection | The window is not committed, and the loop retries a tick later. If a retry still fails more than a lease after the first error, `run` returns the error |
 | The store fails in any other way | `run` returns the error. The window is not committed |
 | Another instance took the claim during the tick | Not an error for the caller: the commit writes nothing, and the loop goes on as a follower |
 | The clock steps backwards | Not an error: windows are empty until the clock passes the watermark again |
+
+A paused row does not run, not even on the definition it had before: that one is no longer what the source says. It is loaded again on the next sync, then after sitting out 1, 3, 7 and so on up to 29 syncs, and whenever the source lists it. Once it loads, what fell due while it was paused is handed over late, as far back as `recover`. The process keeps this in memory: one that restarts or takes over while a row cannot load covers it from the watermark on.
 
 In the example, the queue behind the handler is down for the first hand-over. `run` returns the error and the window stays uncommitted. The next run hands the same occurrence over again:
 
@@ -216,21 +235,26 @@ In the example, the queue behind the handler is down for the first hand-over. `r
 # use std::time::Duration;
 # use time::macros::datetime;
 # use tokio::sync::Notify;
-# use utopia_schedule::{BoxError, Cron, Entry, Row, Source};
+# use utopia_schedule::{BoxError, Cron, Entry, Made, Row, Source};
 # struct Functions(Vec<&'static str>);
 # impl Source for Functions {
 #     type Data = ();
+#     type Loaded = ();
 #     type Payload = String;
 #     async fn snapshot(&self) -> Result<Vec<Row<()>>, BoxError> {
 #         Ok(self.0.iter().map(|id| Row::new(*id, "v1", ())).collect())
 #     }
-#     async fn make(&self, row: &Row<()>) -> Result<Entry<String>, BoxError> {
-#         Ok(Entry::new(Cron::new("* * * * *")?, format!("run {}", row.id)))
+#     async fn load(&self, _: &[&Row<()>]) -> Result<(), BoxError> {
+#         Ok(())
+#     }
+#
+#     fn make(&self, row: &Row<()>, _: &()) -> Result<Made<String>, BoxError> {
+#         Ok(Entry::new(Cron::new("* * * * *")?, format!("run {}", row.id)).into())
 #     }
 # }
 use utopia_schedule::{Error, MemoryStore, Options, Scheduler, Store, TestClock};
 
-# tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
+# tokio::runtime::Builder::new_current_thread().enable_time().build()?.block_on(async {
 let clock = Arc::new(TestClock::new(datetime!(2026-08-18 03:00:30 UTC)));
 let store = Arc::new(MemoryStore::new());
 let mut scheduler = Scheduler::new(Functions(vec!["cleanup"]), store.clone(), clock.clone(), Options::default())?;

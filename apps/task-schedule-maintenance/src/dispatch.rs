@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use utopia_schedule::{BoxError, Entry, Interval, Occurrence, Row, Source};
+use utopia_schedule::{BoxError, Entry, Interval, Made, Occurrence, Row, Source};
 
 /// How a period is split into slices: every project of the cohort is maintained once per period,
 /// one slice per interval.
@@ -61,14 +61,19 @@ impl Slots {
 
 impl Source for Slots {
     type Data = ();
+    type Loaded = ();
     type Payload = ();
 
     async fn snapshot(&self) -> Result<Vec<Row<()>>, BoxError> {
         Ok(vec![Row::new(Self::ID, self.0.interval.to_string(), ())])
     }
 
-    async fn make(&self, _: &Row<()>) -> Result<Entry<()>, BoxError> {
-        Ok(Entry::new(Interval::new(self.0.every())?, ()))
+    async fn load(&self, _: &[&Row<()>]) -> Result<(), BoxError> {
+        Ok(())
+    }
+
+    fn make(&self, _: &Row<()>, _: &()) -> Result<Made<()>, BoxError> {
+        Ok(Entry::new(Interval::new(self.0.every())?, ()).into())
     }
 }
 

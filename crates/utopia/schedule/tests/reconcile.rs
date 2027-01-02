@@ -4,6 +4,7 @@ mod common;
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use common::*;
 use utopia_schedule::{At, Clock, Error, MemoryStore, Options, Row};
@@ -190,19 +191,216 @@ async fn a_row_that_fails_to_make_is_skipped_and_reported() {
 }
 
 #[tokio::test]
-async fn a_row_that_fails_to_make_fails_the_sync_without_a_handler_and_keeps_its_entry() {
+async fn without_a_handler_a_failed_row_fails_the_sync_after_the_others_loaded() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(vec![row("a", "v1", None), row("b", "v1", every(60))]);
+    let mut scheduler = build(&table, &Arc::new(MemoryStore::new()), &clock, "leader", Options::default());
+
+    assert!(matches!(scheduler.reconcile(false).await, Err(Error::Source(_))));
+    step(&mut scheduler).await;
+
+    clock.advance(secs(60));
+    assert_eq!(runs(&scheduler.tick().await.unwrap()), ["b@03:01:00"]);
+}
+
+#[tokio::test]
+async fn a_changed_row_that_cannot_be_built_is_paused_and_its_missed_runs_arrive_late() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(vec![row("a", "v1", every(60)), row("b", "v1", every(60))]);
+    let mut scheduler = quiet(&table, &clock, Options::default()).await;
+    step(&mut scheduler).await;
+
+    table.set(vec![row("a", "v2", None), row("b", "v1", every(60))]);
+    scheduler.reconcile(true).await.unwrap();
+    clock.advance(secs(120));
+    assert_eq!(runs(&step(&mut scheduler).await), ["b@03:01:00", "b@03:02:00"], "the old definition must not run");
+
+    // The same version loads now: what fell due while it could not runs late, once.
+    table.set(vec![row("a", "v2", every(60)), row("b", "v1", every(60))]);
+    scheduler.reconcile(true).await.unwrap();
+    clock.advance(secs(1));
+    let due = step(&mut scheduler).await;
+    assert_eq!(runs(&due), ["a@03:01:00", "a@03:02:00"]);
+    assert_eq!(due[0].version, "v2");
+    clock.advance(secs(60));
+    assert_eq!(runs(&step(&mut scheduler).await), ["a@03:03:00", "b@03:03:00"]);
+}
+
+#[tokio::test]
+async fn a_paused_row_is_covered_from_when_its_new_definition_took_effect() {
     let clock = clock("2026-08-18 03:00:30");
     let table = Table::new(vec![row("a", "v1", every(60))]);
+    let mut scheduler = quiet(&table, &clock, Options::default()).await;
+    step(&mut scheduler).await;
+
+    clock.advance(secs(60)); // 03:01:30
+    let changed = |spec| vec![row("a", "v2", spec).active_from(at("2026-08-18 03:01:20"))];
+    table.set(changed(None));
+    scheduler.reconcile(true).await.unwrap();
+    assert!(step(&mut scheduler).await.is_empty());
+
+    clock.advance(secs(60)); // 03:02:30
+    assert!(step(&mut scheduler).await.is_empty());
+    table.set(changed(every(60)));
+    scheduler.reconcile(true).await.unwrap();
+    clock.advance(secs(1));
+    assert_eq!(runs(&step(&mut scheduler).await), ["a@03:02:00"], "03:01:00 came before the change");
+}
+
+#[tokio::test]
+async fn a_one_shot_that_falls_due_while_it_cannot_load_runs_late() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(Vec::new());
+    table.feed(Vec::new());
+    let mut scheduler = quiet(&table, &clock, Options::default()).await;
+    step(&mut scheduler).await;
+
+    // The change feed reports the row in one sync only.
+    table.feed(vec![once("v1", "2026-08-18 03:00:40").active_from(at("2026-08-18 03:00:30"))]);
+    *table.unreadable.lock().unwrap() = Some("job".into());
+    scheduler.reconcile(false).await.unwrap();
+    table.feed(Vec::new());
+    clock.advance(secs(30));
+    assert!(step(&mut scheduler).await.is_empty());
+
+    *table.unreadable.lock().unwrap() = None;
+    scheduler.reconcile(false).await.unwrap();
+    clock.advance(secs(1));
+    assert_eq!(runs(&step(&mut scheduler).await), ["job@03:00:40"]);
+    clock.advance(secs(30));
+    assert!(step(&mut scheduler).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_row_paused_during_a_tick_still_owes_what_that_tick_selected() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(vec![row("a", "v1", every(60))]);
+    let mut scheduler = quiet(&table, &clock, options(1, 60)).await;
+    let due = scheduler.tick().await.unwrap();
+    assert_eq!(runs(&due), ["a@03:01:00"]);
+
+    // The row changes while the run is held for its moment, so the run is not handed over.
+    table.set(vec![row("a", "v2", None)]);
+    scheduler.reconcile(true).await.unwrap();
+    assert!(!scheduler.is_current(&due[0]));
+    scheduler.commit().await.unwrap();
+
+    clock.advance(secs(45)); // 03:01:15
+    table.set(vec![row("a", "v2", every(60))]);
+    scheduler.reconcile(true).await.unwrap();
+    assert_eq!(runs(&step(&mut scheduler).await), ["a@03:01:00", "a@03:02:00"]);
+}
+
+#[tokio::test]
+async fn late_runs_of_a_paused_row_stop_at_the_recovery_ceiling() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(vec![row("a", "v1", None)]);
+    let mut scheduler = quiet(&table, &clock, Options { recover: Some(secs(120)), ..Options::default() }).await;
+    step(&mut scheduler).await;
+
+    clock.advance(secs(3600));
+    table.set(vec![row("a", "v1", every(60))]);
+    scheduler.reconcile(true).await.unwrap();
+    assert_eq!(runs(&step(&mut scheduler).await), ["a@03:59:00", "a@04:00:00"]);
+}
+
+#[tokio::test]
+async fn a_failing_row_is_tried_on_the_next_sync_and_then_less_often() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(vec![row("bad", "v1", None)]);
+    table.feed(Vec::new());
+    let mut scheduler = quiet(&table, &clock, Options::default()).await;
+
+    let mut tried = Vec::new();
+    for sync in 1..=100 {
+        let made = table.made();
+        scheduler.reconcile(false).await.unwrap();
+        if table.made() > made {
+            tried.push(sync);
+        }
+    }
+    assert_eq!(tried, [1, 3, 7, 15, 31, 61, 91]);
+}
+
+#[tokio::test]
+async fn a_failed_load_fails_only_its_batch() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new((0..1200).map(|at| row(&format!("{at:04}"), "v1", every(60))).collect());
+    *table.unreadable.lock().unwrap() = Some("0700".into());
+    let mut scheduler = quiet(&table, &clock, Options::default()).await;
+
+    let sizes: Vec<usize> = table.loads.lock().unwrap().iter().map(Vec::len).collect();
+    assert_eq!(sizes, [500, 500, 200]);
+    assert_eq!(scheduler.count(), 700);
+
+    *table.unreadable.lock().unwrap() = None;
+    scheduler.reconcile(true).await.unwrap();
+    assert_eq!(scheduler.count(), 1200);
+    assert_eq!(table.loads.lock().unwrap().len(), 4, "only the failed batch is loaded again");
+}
+
+#[tokio::test]
+async fn a_load_that_hangs_is_dropped_and_tried_again() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(vec![row("a", "v1", every(60))]);
+    table.stuck.store(true, Ordering::Relaxed);
+    let options = Options { load: Duration::from_millis(20), ..Options::default() };
+    let mut scheduler = build(&table, &Arc::new(MemoryStore::new()), &clock, "leader", options);
+
+    let failed = scheduler.reconcile(true).await.unwrap_err();
+    assert_eq!(failed.to_string(), "the source took longer than 20ms");
+    assert_eq!(scheduler.count(), 0);
+
+    table.stuck.store(false, Ordering::Relaxed);
+    scheduler.reconcile(true).await.unwrap();
+    assert_eq!(scheduler.count(), 1);
+}
+
+#[tokio::test]
+async fn a_row_that_is_gone_is_discarded_and_no_failure() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(vec![row("a", "v1", every(60)), row("b", "v1", every(60))]);
     let mut scheduler = started(&table, &clock, Options::default()).await;
     step(&mut scheduler).await;
 
-    table.set(vec![row("a", "v2", None)]);
-    assert!(matches!(scheduler.reconcile(false).await, Err(Error::Source(_))));
+    table.gone.lock().unwrap().push("a".into());
+    table.set(vec![row("a", "v2", every(60)), row("b", "v1", every(60))]);
+    scheduler.reconcile(true).await.unwrap();
 
     clock.advance(secs(60));
-    let due = scheduler.tick().await.unwrap();
-    assert_eq!(runs(&due), ["a@03:01:00"]);
-    assert_eq!(due[0].version, "v1", "the last good definition stays");
+    assert_eq!(runs(&step(&mut scheduler).await), ["b@03:01:00"]);
+    assert_eq!(*table.discarded.lock().unwrap(), ["a"]);
+}
+
+#[tokio::test]
+async fn a_failed_read_never_discards() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(vec![row("a", "v1", None), row("b", "v1", every(60))]);
+    *table.unreadable.lock().unwrap() = Some("b".into());
+    let mut scheduler = quiet(&table, &clock, Options::default()).await;
+    *table.unreadable.lock().unwrap() = None;
+    scheduler.reconcile(true).await.unwrap();
+
+    assert_eq!(scheduler.count(), 1);
+    assert!(table.discarded.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_discard_is_tried_again_only_while_the_row_is_still_gone() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(vec![row("a", "v1", every(60)), row("b", "v1", every(60))]);
+    table.gone.lock().unwrap().extend(["a".into(), "b".into()]);
+    table.undeletable.store(true, Ordering::Relaxed);
+    table.feed(Vec::new());
+    let mut scheduler = quiet(&table, &clock, Options::default()).await;
+    assert_eq!(*table.discarded.lock().unwrap(), ["a", "b"]);
+
+    // What `b` refers to is back before the retry.
+    table.gone.lock().unwrap().retain(|id| id != "b");
+    table.undeletable.store(false, Ordering::Relaxed);
+    scheduler.reconcile(false).await.unwrap();
+    assert_eq!(*table.discarded.lock().unwrap(), ["a", "b", "a"]);
+    assert_eq!(scheduler.count(), 1);
 }
 
 #[tokio::test]
